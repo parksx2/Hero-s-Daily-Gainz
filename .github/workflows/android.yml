@@ -34,6 +34,12 @@ jobs:
           npm run build
           npx cap sync android
 
+      - name: 고정 서명 키 꺼내기 (Secret DEBUG_KEYSTORE_B64)
+        env:
+          KEY_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then echo "$KEY_B64" | base64 -d > android/app/fixed-debug.keystore; echo "고정 키 사용"; else echo "::warning::DEBUG_KEYSTORE_B64 Secret이 없어 임시 키로 서명합니다 (덮어쓰기 업데이트 불가)"; fi
+
       - name: APK 빌드 (debug)
         working-directory: android
         run: |
