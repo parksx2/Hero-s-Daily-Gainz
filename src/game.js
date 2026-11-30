@@ -3,14 +3,14 @@ import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js'
 import { icon, heroCanvas, anim } from './atlas.js';
 import { createField } from './field.js';
 import {
-  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
+  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
-  dayKey, now, pushLog, huntXpLeft, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
+  dayKey, now, pushLog, huntXpLeft, _dayIndex, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
@@ -42,10 +42,13 @@ export function runGame(root, onReset) {
   const bossPanel = h('div', { class: 'boss-panel hidden' });
   const bossBtn = h('button', { class: 'boss-btn btn', onclick: () => openBossDialog() }, icon('skull', 2), h('span', {}, '보스 도전'));
   const timerEl = h('div', { class: 'rest-timer' });
+  const exLabel = h('span', { class: 'ex-name' });
+  const exSets = h('span', { class: 'ex-sets' });
+  const exBox = h('div', { class: 'ex-box' }, h('button', { class: 'ex-pick px-box', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')), exSets);
   const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '휴식 타이머'));
   const sheet = h('div', { class: 'sheet px-box hidden' });
   const nav = h('nav', { class: 'bottom-nav' });
-  root.append(h('div', { class: 'game' }, canvas, hud, topRight, center, timerEl, bossPanel, bossBtn, timerBtn, sheet, nav));
+  root.append(h('div', { class: 'game' }, canvas, hud, topRight, center, h('div', { class: 'rest-wrap' }, exBox, timerEl), bossPanel, bossBtn, timerBtn, sheet, nav));
 
   // ── 필드 ────────────────────────────────────────────
   let dirty = false;
@@ -111,7 +114,7 @@ export function runGame(root, onReset) {
     if (st.dead && !st.boss) {
       center.append(h('div', { class: 'dead-box px-box' },
         h('b', { class: 'red' }, '캐릭터가 쓰러졌어요…'),
-        h('p', { class: 'small' }, '운동을 오래 쉬면 체력이 줄어요. 쓰러진 동안엔 경험치를 얻을 수 없어요.'),
+        h('p', { class: 'small' }, '쓰러진 동안엔 경험치를 얻을 수 없고, 부활하지 않으면 하루가 지날 때마다 레벨이 1씩 떨어져요!'),
         h('button', { class: `btn ${st.gold >= REVIVE_COST ? 'primary' : ''}`, onclick: doRevive }, '부활 ', icon('coin_anim_f0', 2), ` ${REVIVE_COST}`),
         st.gold < REVIVE_COST && h('p', { class: 'small muted' }, '골드가 부족해요. 운동 미션을 하면 골드를 받을 수 있어요.'),
       ));
@@ -149,6 +152,8 @@ export function runGame(root, onReset) {
     else startRest();
   });
   function startRest() {
+    const cur = s().current;
+    if (cur) { const k = cur.name; s().daily.sets[k] = (s().daily.sets[k] || 0) + 1; store.save(); }
     rest.running = true; rest.doneAt = 0;
     rest.endAt = Date.now() + restSec() * 1000;
     notifyAt(NOTI.REST, rest.endAt, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
@@ -159,6 +164,13 @@ export function runGame(root, onReset) {
   function updateRest() {
     const on = s().timer?.on ?? true;
     timerEl.classList.toggle('hidden', !on || tab !== 'field');
+    exBox.classList.toggle('hidden', tab !== 'field');
+    const cur = s().current;
+    exLabel.textContent = cur ? `${SPORTS[cur.sport]?.name || ''} · ${cur.name}` : '지금 하는 운동 선택';
+    exBox.classList.toggle('empty', !cur);
+    const n = cur ? (s().daily.sets[cur.name] || 0) : 0;
+    exSets.textContent = cur ? (n ? `오늘 ${n}세트 완료` : '세트가 끝나면 화면을 탭해 휴식 시작') : '';
+    exBox.classList.toggle('on-light', timerEl.classList.contains('on-light'));
     if (!on) return;
     let left = restSec();
     if (rest.running) {
@@ -201,6 +213,43 @@ export function runGame(root, onReset) {
   }
   const restTimer = setInterval(updateRest, 200);
   const brightTimer = setInterval(checkBrightness, 1500);
+
+  async function openExercisePicker() {
+    const st = s();
+    let chosen = st.current ? { ...st.current } : null;
+    const body = h('div', {});
+    const paint = () => {
+      clear(body);
+      for (const id of Object.keys(st.sports)) {
+        const list = [...(EXERCISES[id] || []), ...(st.customEx[id] || [])];
+        const input = h('input', { class: 'input', placeholder: '직접 추가 (예: 케이블 플라이)', maxlength: 16 });
+        body.append(h('div', { class: 'card px-box' },
+          h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
+          h('div', { class: 'chips' }, list.map((name) => {
+            const sets = st.daily.sets[name] || 0;
+            return h('button', { class: `chip ${chosen?.sport === id && chosen?.name === name ? 'on' : ''}`, onclick: () => { chosen = { sport: id, name }; paint(); } },
+              name, sets ? ` (${sets})` : '');
+          })),
+          h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: () => {
+            const v = input.value.trim();
+            if (!v) return;
+            st.customEx[id] = [...new Set([...(st.customEx[id] || []), v])];
+            chosen = { sport: id, name: v };
+            store.save(); paint();
+          } }, '추가')),
+        ));
+      }
+    };
+    paint();
+    const ok = await modal({ title: '지금 하는 운동', body, wide: true, actions: [
+      { label: '해제', value: 'clear' }, { label: '취소', value: false }, { label: '선택', value: true, kind: 'primary' }] });
+    if (ok === 'clear') { st.current = null; store.save(); updateRest(); return; }
+    if (!ok || !chosen) return;
+    st.current = chosen;
+    store.save();
+    updateRest();
+    toast(`${chosen.name} 시작!`);
+  }
 
   async function openTimerDialog() {
     const t = s().timer || (s().timer = { sec: 120, on: true });
@@ -685,7 +734,7 @@ export function runGame(root, onReset) {
         h('div', { class: 'row wrap' },
           act('EXP +100', () => afterXp(addXp(100))),
           act('골드 +100', () => { st.gold += 100; }),
-          act('체력 0 (사망)', () => { st.hp = 0; st.dead = true; }),
+          act('체력 0 (사망)', () => { st.hp = 0; st.dead = true; st.deadDay = _dayIndex(dayKey()); }),
           act('사냥 한도 리셋', () => { st.daily.huntXp = 0; }),
           act('오늘 미션 리셋', () => { st.daily.done = {}; }),
           act('다음 맵', () => field.forceMapChange()),

@@ -170,3 +170,12 @@ export const MAPS = [
   { name: '용암 지대', filter: 'sepia(0.5) hue-rotate(-25deg) saturate(2.2) brightness(0.9)', floors: [1, 4, 5, 6, 7, 8], props: ['floor_spikes_anim_f3', 'skull', 'column'], bg: '#2a0d08' },
   { name: '공허의 회랑', filter: 'hue-rotate(235deg) saturate(1.3) brightness(0.85)', floors: [1, 1, 2, 3, 7], props: ['column', 'skull', 'hole'], bg: '#160f26' },
 ];
+
+// ── 운동 종목별 세부 운동 (기본 화면 드롭다운) ──────────────────
+export const EXERCISES = {
+  gym: ['벤치프레스', '스쿼트', '데드리프트', '오버헤드프레스', '바벨로우', '풀업', '랫풀다운', '레그프레스', '덤벨프레스', '덤벨컬', '런지', '플랭크', '유산소'],
+  swim: ['자유형', '배영', '평영', '접영', '킥판', '인터벌'],
+  run: ['조깅', '인터벌', '템포런', '언덕 달리기', 'LSD(장거리)'],
+  tennis: ['랠리', '서브 연습', '발리', '게임'],
+  badminton: ['랠리', '스매시 연습', '하이클리어', '게임'],
+};

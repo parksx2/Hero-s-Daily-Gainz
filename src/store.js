@@ -32,6 +32,9 @@ function migrate(s) {
   s.field = { stage: 1, kills: 0, map: 0, meters: 0, mapKills: 0, ...(s.field || {}) };
   if (s.boss === undefined) s.boss = null;
   s.timer = { sec: 120, on: true, ...(s.timer || {}) };
+  s.current = s.current || null;
+  s.customEx = s.customEx || {};
+  s.daily.sets = s.daily.sets || {};
   s.daily.huntXp = s.daily.huntXp || 0;
   s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
   if (s.dev.fakeLocation === true) s.dev.fakeLocation = 'inside';
@@ -137,32 +140,55 @@ export function dailyTick() {
   const s = store.s;
   const msgs = [];
   const today = dayKey();
-  if (s.daily.date !== today) s.daily = { date: today, done: {}, huntXp: 0 };
+  if (s.daily.date !== today) s.daily = { date: today, done: {}, huntXp: 0, sets: {} };
 
   const t = dayIndex(today);
   const lastW = dayIndex(s.lastWorkoutDay);
   const lastC = dayIndex(s.lastDecayCheckDay);
   const g = grace();
-  let lost = 0;
+  let lost = 0, died = false, demoted = 0;
+  const lvBefore = s.lv, tierBefore = s.tier;
   for (let d = lastC + 1; d <= t; d++) {
-    if (d - lastW > g && !s.dead) {
+    if (s.dead) {
+      // 쓰러진 채로 하루가 지날 때마다 레벨 -1 (유예 없음)
+      if (s.deadDay == null || d > s.deadDay) {
+        if (s.lv > 1) { s.lv -= 1; demoted += 1; }
+        s.xp = 0;
+      }
+    } else if (d - lastW > g) {
       s.hp = Math.max(0, s.hp - HP_DECAY_PER_DAY);
       lost += HP_DECAY_PER_DAY;
-      if (s.hp <= 0) { s.dead = true; break; }
+      if (s.hp <= 0) { s.dead = true; s.deadDay = d; died = true; }
     }
   }
+  // 레벨이 전직 기준 아래로 내려가면 전직 단계도 내려감
+  if (demoted) s.tier = Math.min(s.tier, tierForLevel(s.lv));
   s.lastDecayCheckDay = today;
   if (lost > 0) {
     msgs.push(`${t - lastW}일째 운동 기록이 없어 체력이 ${lost} 줄었어요.`);
     pushLog(`운동 공백으로 체력 -${lost}`);
   }
-  if (s.dead && lost > 0) {
-    msgs.push('캐릭터가 쓰러졌어요… 골드로 부활시킬 수 있어요.');
+  if (died) {
+    msgs.push('캐릭터가 쓰러졌어요… 골드로 부활시키지 않으면 하루마다 레벨이 1씩 떨어져요!');
     pushLog('캐릭터 사망');
+  }
+  if (demoted) {
+    msgs.push(`쓰러진 채로 ${demoted}일이 지나 레벨이 떨어졌어요. (Lv.${lvBefore} → Lv.${s.lv})`);
+    pushLog(`레벨 강등 Lv.${lvBefore} → Lv.${s.lv}`);
+    if (s.tier < tierBefore) {
+      msgs.push('전직 기준 레벨 아래로 내려가 전직 단계도 내려갔어요. 다시 레벨을 올리면 전직할 수 있어요.');
+      pushLog('전직 단계 하락');
+    }
   }
   store.save();
   return msgs;
 }
+
+export function deadDays() { // 쓰러진 뒤 다음 강등까지 안내용
+  const s = store.s;
+  return s.dead && s.deadDay != null ? dayIndex(dayKey()) - s.deadDay : 0;
+}
+export { dayIndex as _dayIndex };
 
 export function daysUntilDecay() {
   const s = store.s;
@@ -174,6 +200,7 @@ export function revive() {
   if (!s.dead || s.gold < REVIVE_COST) return false;
   s.gold -= REVIVE_COST;
   s.dead = false;
+  s.deadDay = null;
   s.hp = REVIVE_HP;
   pushLog('부활!');
   store.save();
