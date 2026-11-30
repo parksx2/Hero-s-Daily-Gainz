@@ -228,3 +228,20 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .ex-sets { margin-top: 2px; font-size: 12px; color: var(--gold); text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
 .ex-box.on-light .ex-sets { color: #6b3a00; text-shadow: 1px 1px 0 #fff, -1px -1px 0 #fff; }
 .rest-timer::after { margin-top: 4px; }
+
+/* ── 세트 입력 / 기록 ─────────────────────────────── */
+.ex-top { display: flex; align-items: center; gap: 2px; pointer-events: auto; }
+.ex-hist { border: 0; background: rgba(43, 27, 36, 0.92); font-size: 15px; padding: 6px 8px; cursor: pointer; }
+.set-row { display: flex; gap: 4px; pointer-events: auto; margin-top: 2px; }
+.set-row:empty { display: none; }
+.mini-step { display: flex; align-items: center; background: rgba(20, 10, 15, 0.92); padding: 0; }
+.mini-step button { background: var(--panel2); color: var(--text); border: 0; font-family: Galmuri11; font-size: 15px; width: 30px; height: 32px; cursor: pointer; }
+.mini-step button:active { background: var(--hi); }
+.mini-step input { width: 52px; background: transparent; border: 0; color: var(--gold); font-family: Galmuri11; font-weight: bold; font-size: 15px; text-align: right; outline: none; -moz-appearance: textfield; }
+.mini-step input::-webkit-outer-spin-button, .mini-step input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.mini-step .u { font-size: 12px; color: var(--muted); padding: 0 6px 0 3px; white-space: nowrap; }
+.set-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.set-chip { font-family: Galmuri11; font-size: 12px; background: #140a0f; color: var(--text); border: 0; padding: 3px 7px; box-shadow: 0 0 0 2px var(--line); cursor: pointer; }
+.tl-day { font-family: Galmuri14; font-size: 15px; color: var(--gold); margin-bottom: 4px; }
+.tl-ex { padding: 6px 0; border-top: 2px dashed #46303c; }
+.tl-ex:first-of-type { border-top: 0; }

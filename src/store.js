@@ -35,6 +35,8 @@ function migrate(s) {
   s.current = s.current || null;
   s.customEx = s.customEx || {};
   s.daily.sets = s.daily.sets || {};
+  s.workLog = s.workLog || [];
+  s.setInput = s.setInput || {};
   s.daily.huntXp = s.daily.huntXp || 0;
   s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
   if (s.dev.fakeLocation === true) s.dev.fakeLocation = 'inside';
@@ -83,6 +85,8 @@ export function createSave({ nickname, cls, gender, sports }) {
     field: { stage: 1, kills: 0, map: 0, meters: 0, mapKills: 0 },
     boss: null,
     timer: { sec: 120, on: true },
+    workLog: [],
+    setInput: {},
     log: [],
     dev: { dayOffset: 0, minOffset: 0, fakeLocation: false },
   };
@@ -364,3 +368,33 @@ export function bossFinish() {
   return { ...p, ...r };
 }
 export function bossCancel() { store.s.boss = null; store.save(); }
+
+// ── 운동 기록 (세트 단위) ────────────────────────────────────
+export const exKey = (sport, ex) => `${sport}:${ex}`;
+export function logSet(sport, ex, values) {
+  const s = store.s;
+  const t = now();
+  const e = { t, day: dayKey(t), sport, ex, v: { ...values } };
+  s.workLog.unshift(e);
+  if (s.workLog.length > 3000) s.workLog.length = 3000;
+  s.setInput[exKey(sport, ex)] = { ...values };
+  store.save();
+  return e;
+}
+export function deleteSet(t) {
+  const s = store.s;
+  s.workLog = s.workLog.filter((e) => e.t !== t);
+  store.save();
+}
+export function setsToday(sport, ex) {
+  const d = dayKey();
+  return store.s.workLog.filter((e) => e.day === d && e.sport === sport && e.ex === ex);
+}
+// 오늘을 제외한 가장 최근 날의 기록 (불러오기용)
+export function lastSession(sport, ex) {
+  const d = dayKey();
+  const prev = store.s.workLog.find((e) => e.sport === sport && e.ex === ex && e.day !== d);
+  if (!prev) return null;
+  const sets = store.s.workLog.filter((e) => e.sport === sport && e.ex === ex && e.day === prev.day).reverse();
+  return { day: prev.day, sets };
+}

@@ -179,3 +179,24 @@ export const EXERCISES = {
   tennis: ['랠리', '서브 연습', '발리', '게임'],
   badminton: ['랠리', '스매시 연습', '하이클리어', '게임'],
 };
+
+// ── 세트 기록 입력 항목 (종목별 / 운동별) ────────────────────────
+// k: 저장 키, unit: 단위, step: 증감 단위, def: 처음 값
+const F_WEIGHT = { k: 'w', unit: 'kg', step: 2.5, def: 20 };
+const F_REPS = { k: 'r', unit: '회', step: 1, def: 10 };
+export const SET_FIELDS = {
+  gym: [F_WEIGHT, F_REPS],
+  swim: [{ k: 'd', unit: 'm', step: 25, def: 50 }],
+  run: [{ k: 'd', unit: 'km', step: 0.5, def: 1 }],
+  tennis: [{ k: 'm', unit: '분', step: 5, def: 10 }],
+  badminton: [{ k: 'm', unit: '분', step: 5, def: 10 }],
+};
+export const EX_FIELDS = { // 특정 운동만 다른 입력
+  '플랭크': [{ k: 's', unit: '초', step: 10, def: 60 }],
+  '유산소': [{ k: 'm', unit: '분', step: 5, def: 20 }],
+  '풀업': [{ k: 'w', unit: 'kg(추가)', step: 2.5, def: 0 }, F_REPS],
+};
+export function fieldsFor(sport, ex) { return EX_FIELDS[ex] || SET_FIELDS[sport] || [F_REPS]; }
+export function fmtSet(sport, ex, v) {
+  return fieldsFor(sport, ex).map((f) => `${v[f.k] ?? 0}${f.unit}`).join(' × ');
+}

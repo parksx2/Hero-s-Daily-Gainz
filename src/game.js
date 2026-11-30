@@ -3,14 +3,14 @@ import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js'
 import { icon, heroCanvas, anim } from './atlas.js';
 import { createField } from './field.js';
 import {
-  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
+  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
-  dayKey, now, pushLog, huntXpLeft, _dayIndex, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
+  dayKey, now, pushLog, huntXpLeft, _dayIndex, logSet, deleteSet, setsToday, lastSession, exKey, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
@@ -44,7 +44,13 @@ export function runGame(root, onReset) {
   const timerEl = h('div', { class: 'rest-timer' });
   const exLabel = h('span', { class: 'ex-name' });
   const exSets = h('span', { class: 'ex-sets' });
-  const exBox = h('div', { class: 'ex-box' }, h('button', { class: 'ex-pick px-box', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')), exSets);
+  const setRow = h('div', { class: 'set-row' });
+  const exBox = h('div', { class: 'ex-box' },
+    h('div', { class: 'ex-top' },
+      h('button', { class: 'ex-pick px-box', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')),
+      h('button', { class: 'ex-hist px-box', onclick: () => openLastRecord() }, '📜')),
+    setRow, exSets);
+  let setRowKey = '';
   const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '휴식 타이머'));
   const sheet = h('div', { class: 'sheet px-box hidden' });
   const nav = h('nav', { class: 'bottom-nav' });
@@ -153,7 +159,10 @@ export function runGame(root, onReset) {
   });
   function startRest() {
     const cur = s().current;
-    if (cur) { const k = cur.name; s().daily.sets[k] = (s().daily.sets[k] || 0) + 1; store.save(); }
+    if (cur) {
+      const e = logSet(cur.sport, cur.name, curValues());
+      toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`);
+    }
     rest.running = true; rest.doneAt = 0;
     rest.endAt = Date.now() + restSec() * 1000;
     notifyAt(NOTI.REST, rest.endAt, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
@@ -168,8 +177,9 @@ export function runGame(root, onReset) {
     const cur = s().current;
     exLabel.textContent = cur ? `${SPORTS[cur.sport]?.name || ''} · ${cur.name}` : '지금 하는 운동 선택';
     exBox.classList.toggle('empty', !cur);
-    const n = cur ? (s().daily.sets[cur.name] || 0) : 0;
-    exSets.textContent = cur ? (n ? `오늘 ${n}세트 완료` : '세트가 끝나면 화면을 탭해 휴식 시작') : '';
+    const n = cur ? setsToday(cur.sport, cur.name).length : 0;
+    exSets.textContent = cur ? (n ? `오늘 ${n}세트 완료 · 세트 끝나면 화면 탭` : '세트가 끝나면 화면을 탭 → 기록 + 휴식 시작') : '';
+    paintSetRow();
     exBox.classList.toggle('on-light', timerEl.classList.contains('on-light'));
     if (!on) return;
     let left = restSec();
@@ -214,6 +224,73 @@ export function runGame(root, onReset) {
   const restTimer = setInterval(updateRest, 200);
   const brightTimer = setInterval(checkBrightness, 1500);
 
+  // 현재 운동의 입력값 (없으면 지난 기록 → 기본값)
+  function curValues() {
+    const cur = s().current;
+    if (!cur) return {};
+    const key = exKey(cur.sport, cur.name);
+    const saved = s().setInput[key];
+    if (saved) return { ...saved };
+    const last = lastSession(cur.sport, cur.name);
+    const v = {};
+    for (const f of fieldsFor(cur.sport, cur.name)) v[f.k] = last ? last.sets[last.sets.length - 1].v[f.k] ?? f.def : f.def;
+    return v;
+  }
+  function paintSetRow() {
+    const cur = s().current;
+    const key = cur ? `${exKey(cur.sport, cur.name)}|${JSON.stringify(curValues())}` : '';
+    if (key === setRowKey) return;
+    setRowKey = key;
+    clear(setRow);
+    if (!cur) return;
+    const vals = curValues();
+    for (const f of fieldsFor(cur.sport, cur.name)) {
+      const set = (nv) => {
+        vals[f.k] = Math.max(0, Math.round(nv * 100) / 100);
+        s().setInput[exKey(cur.sport, cur.name)] = { ...vals };
+        store.save();
+        setRowKey = ''; paintSetRow();
+      };
+      setRow.append(h('div', { class: 'mini-step px-box' },
+        h('button', { onclick: () => set(vals[f.k] - f.step) }, '−'),
+        h('input', { type: 'number', inputmode: 'decimal', value: vals[f.k], onchange: (e) => { const n = parseFloat(e.target.value); if (!isNaN(n)) set(n); } }),
+        h('span', { class: 'u' }, f.unit),
+        h('button', { onclick: () => set(vals[f.k] + f.step) }, '+')));
+    }
+  }
+  async function openLastRecord() {
+    const cur = s().current;
+    if (!cur) return openExercisePicker();
+    const last = lastSession(cur.sport, cur.name);
+    const all = s().workLog.filter((e) => e.sport === cur.sport && e.ex === cur.name);
+    const f0 = fieldsFor(cur.sport, cur.name)[0];
+    const best = all.reduce((b, e) => (!b || (e.v[f0.k] || 0) > (b.v[f0.k] || 0) ? e : b), null);
+    const today = setsToday(cur.sport, cur.name).reverse();
+    const v = await modal({
+      title: `📜 ${cur.name} 기록`, wide: true,
+      body: h('div', {},
+        h('p', { class: 'small muted' }, `총 ${new Set(all.map((e) => e.day)).size}일 · ${all.length}세트`),
+        best && h('p', {}, '최고 기록: ', h('b', { class: 'gold' }, fmtSet(best.sport, best.ex, best.v)), h('span', { class: 'muted small' }, ` (${best.day.slice(5).replace('-', '/')})`)),
+        h('label', {}, '지난번'),
+        last ? h('div', {}, h('p', { class: 'small' }, `${last.day.slice(5).replace('-', '/')} · ${last.sets.length}세트`),
+          h('div', { class: 'set-chips' }, last.sets.map((e, i) => h('span', { class: 'set-chip' }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`))))
+          : h('p', { class: 'small muted' }, '이전 기록이 없어요.'),
+        h('label', {}, '오늘'),
+        today.length ? h('div', { class: 'set-chips' }, today.map((e, i) => h('span', { class: 'set-chip' }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`)))
+          : h('p', { class: 'small muted' }, '아직 없어요.'),
+      ),
+      actions: [
+        { label: '닫기', value: false },
+        ...(last ? [{ label: '지난번 값 불러오기', value: 'last', kind: 'primary' }] : []),
+      ],
+    });
+    if (v === 'last' && last) {
+      s().setInput[exKey(cur.sport, cur.name)] = { ...last.sets[last.sets.length - 1].v };
+      store.save(); setRowKey = ''; paintSetRow();
+      toast(`불러옴: ${fmtSet(cur.sport, cur.name, last.sets[last.sets.length - 1].v)}`);
+    }
+  }
+
   async function openExercisePicker() {
     const st = s();
     let chosen = st.current ? { ...st.current } : null;
@@ -226,7 +303,7 @@ export function runGame(root, onReset) {
         body.append(h('div', { class: 'card px-box' },
           h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
           h('div', { class: 'chips' }, list.map((name) => {
-            const sets = st.daily.sets[name] || 0;
+            const sets = setsToday(id, name).length;
             return h('button', { class: `chip ${chosen?.sport === id && chosen?.name === name ? 'on' : ''}`, onclick: () => { chosen = { sport: id, name }; paint(); } },
               name, sets ? ` (${sets})` : '');
           })),
@@ -247,8 +324,10 @@ export function runGame(root, onReset) {
     if (!ok || !chosen) return;
     st.current = chosen;
     store.save();
+    setRowKey = '';
     updateRest();
-    toast(`${chosen.name} 시작!`);
+    const last = lastSession(chosen.sport, chosen.name);
+    toast(last ? `지난 기록 불러옴 (${last.day.slice(5).replace('-', '/')}): ${fmtSet(chosen.sport, chosen.name, last.sets[last.sets.length - 1].v)} · ${last.sets.length}세트` : `${chosen.name} 시작!`);
   }
 
   async function openTimerDialog() {
@@ -409,6 +488,7 @@ export function runGame(root, onReset) {
     { id: 'field', label: '모험', icon: 'floor_stairs' },
     { id: 'mission', label: '미션', icon: 'chest_full_open_anim_f0' },
     { id: 'goal', label: '목표', icon: 'flask_big_red' },
+    { id: 'log', label: '기록', icon: 'wall_banner_yellow' },
     { id: 'char', label: '캐릭터', icon: null },
     { id: 'settings', label: '설정', icon: 'lever_left' },
   ];
@@ -431,6 +511,7 @@ export function runGame(root, onReset) {
     if (tab === 'mission') sheet.append(missionTab());
     if (tab === 'goal') sheet.append(goalTab());
     if (tab === 'char') sheet.append(charTab());
+    if (tab === 'log') sheet.append(logTab());
     if (tab === 'settings') sheet.append(settingsTab());
     if (tab === 'debug') sheet.append(debugTab());
     if (tab !== lastTab) sheet.scrollTop = 0;
@@ -564,6 +645,98 @@ export function runGame(root, onReset) {
     if (v <= m.cur) return toast('목표는 현재보다 높아야 해요');
     setNewGoal(id, meta.id, v);
     toast(`새 목표 ${v}${meta.unit} 설정!`);
+    refreshTab();
+  }
+
+  // ── 기록 탭 (타임라인) ─────────────────────────────────
+  let logFilter = null; // exKey 또는 null(전체)
+  function logTab() {
+    const log = s().workLog;
+    const exs = [...new Map(log.map((e) => [exKey(e.sport, e.ex), e])).values()];
+    const list = logFilter ? log.filter((e) => exKey(e.sport, e.ex) === logFilter) : log;
+    // 날짜 → 운동 → 세트
+    const days = new Map();
+    for (const e of list) {
+      if (!days.has(e.day)) days.set(e.day, new Map());
+      const m = days.get(e.day); const k = exKey(e.sport, e.ex);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(e);
+    }
+    const wd = ['일', '월', '화', '수', '목', '금', '토'];
+    const dayLabel = (d) => { const [y, mo, da] = d.split('-').map(Number); return `${mo}/${da} (${wd[new Date(y, mo - 1, da).getDay()]})`; };
+    let summary = null;
+    if (logFilter && list.length) {
+      const e0 = list[0]; const f0 = fieldsFor(e0.sport, e0.ex)[0];
+      const best = list.reduce((b, e) => ((e.v[f0.k] || 0) > (b.v[f0.k] || 0) ? e : b), list[0]);
+      summary = h('div', { class: 'card px-box small' },
+        h('b', {}, `${e0.ex} 요약`),
+        h('p', {}, `운동한 날 ${days.size}일 · 총 ${list.length}세트`),
+        h('p', {}, '최고 기록: ', h('b', { class: 'gold' }, fmtSet(best.sport, best.ex, best.v)), ` (${dayLabel(best.day)})`),
+        h('p', {}, `최근: ${dayLabel(list[0].day)}`));
+    }
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, '운동 기록'), h('button', { class: 'btn sm', onclick: addRecordManually }, '+ 기록 추가')),
+      h('p', { class: 'small muted' }, '휴식 타이머를 시작할 때마다 세트가 자동 기록돼요. 세트를 누르면 지울 수 있어요.'),
+      exs.length > 0 && h('div', { class: 'chips' },
+        h('button', { class: `chip ${!logFilter ? 'on' : ''}`, onclick: () => { logFilter = null; refreshTab(); } }, '전체'),
+        exs.map((e) => h('button', { class: `chip ${logFilter === exKey(e.sport, e.ex) ? 'on' : ''}`, onclick: () => { logFilter = exKey(e.sport, e.ex); refreshTab(); } }, e.ex))),
+      summary,
+      !list.length && h('p', { class: 'muted center' }, '아직 기록이 없어요. 기본 화면에서 운동을 고르고, 세트가 끝나면 화면을 탭해보세요.'),
+      [...days.entries()].slice(0, 60).map(([d, m]) => h('div', { class: 'card px-box' },
+        h('div', { class: 'tl-day' }, dayLabel(d)),
+        [...m.values()].map((sets) => {
+          const e0 = sets[0];
+          const ordered = [...sets].reverse();
+          const vol = e0.sport === 'gym' ? ordered.reduce((a, e) => a + (e.v.w || 0) * (e.v.r || 0), 0) : 0;
+          return h('div', { class: 'tl-ex' },
+            h('div', { class: 'row space' }, h('b', {}, `${SPORTS[e0.sport]?.name || ''} · ${e0.ex}`), h('span', { class: 'small muted' }, `${sets.length}세트${vol ? ` · 볼륨 ${vol.toLocaleString()}kg` : ''}`)),
+            h('div', { class: 'set-chips' }, ordered.map((e, i) => h('button', { class: 'set-chip', onclick: async () => {
+              const ok = await modal({ title: '세트 기록', body: h('p', {}, `${dayLabel(e.day)} ${e.ex} ${i + 1}세트: `, h('b', {}, fmtSet(e.sport, e.ex, e.v))), actions: [{ label: '닫기', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
+              if (ok) { deleteSet(e.t); refreshTab(); }
+            } }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`))));
+        }),
+      )),
+    );
+  }
+  async function addRecordManually() {
+    const st = s();
+    const ids = Object.keys(st.sports);
+    let sport = st.current?.sport || ids[0];
+    let ex = st.current?.name || (EXERCISES[sport] || [])[0];
+    let back = 0; let count = 1;
+    let vals = {};
+    const body = h('div', {});
+    const paint = () => {
+      clear(body);
+      const exList = [...(EXERCISES[sport] || []), ...(st.customEx[sport] || [])];
+      if (!exList.includes(ex)) ex = exList[0];
+      const fs = fieldsFor(sport, ex);
+      const last = lastSession(sport, ex);
+      for (const f of fs) if (vals[f.k] == null) vals[f.k] = st.setInput[exKey(sport, ex)]?.[f.k] ?? (last ? last.sets[last.sets.length - 1].v[f.k] : f.def);
+      const d = dayKey(now() - back * 86400000);
+      body.append(
+        h('label', {}, '종목'),
+        h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; vals = {}; paint(); } }, SPORTS[id].name))),
+        h('label', {}, '운동'),
+        h('div', { class: 'chips' }, exList.map((n) => h('button', { class: `chip ${ex === n ? 'on' : ''}`, onclick: () => { ex = n; vals = {}; paint(); } }, n))),
+        h('label', {}, '날짜'),
+        h('div', { class: 'chips' }, [0, 1, 2, 3, 4, 5, 6].map((b) => h('button', { class: `chip ${back === b ? 'on' : ''}`, onclick: () => { back = b; paint(); } }, b === 0 ? '오늘' : `${b}일 전`))),
+        h('p', { class: 'small muted' }, d),
+        ...fs.map((f) => h('div', { class: 'metric' }, h('label', {}, f.unit), stepper({ value: vals[f.k], step: f.step, unit: f.unit, onchange: (v) => { vals[f.k] = v; } }))),
+        h('label', {}, '세트 수'),
+        stepper({ value: count, step: 1, min: 1, unit: '세트', onchange: (v) => { count = v; } }),
+      );
+    };
+    paint();
+    const ok = await modal({ title: '기록 추가', body, wide: true, actions: [{ label: '취소', value: false }, { label: '추가', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    const t0 = now() - back * 86400000;
+    for (let i = 0; i < count; i++) {
+      st.workLog.push({ t: t0 - (count - i) * 1000, day: dayKey(t0), sport, ex, v: { ...vals } });
+    }
+    st.workLog.sort((a, b) => b.t - a.t);
+    store.save();
+    toast(`${ex} ${count}세트 추가`);
     refreshTab();
   }
 
