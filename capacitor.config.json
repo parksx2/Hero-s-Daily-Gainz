@@ -1,0 +1,6 @@
+{
+  "appId": "com.example.fitquest",
+  "appName": "득근 퀘스트",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#1a0f14" }
+}

@@ -1,0 +1,220 @@
+// 최초 실행: 운동 선택 → 개인 설정 → 목표 → 장소 → 캐릭터
+import { h, clear, modal, stepper, toast } from './ui.js';
+import { icon, heroCanvas, anim } from './atlas.js';
+import { SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, GOAL_LOCK_DAYS, GOAL_XP, REWARD } from './data.js';
+import { createSave } from './store.js';
+import { pickPlace } from './placePicker.js';
+
+export function runOnboarding(root, onDone) {
+  const ob = { picked: [], sports: {}, cls: 'warrior', gender: 'm', nickname: '' };
+  const steps = [title, chooseSports, setupSports, setupGoals, setupPlaces, chooseHero];
+  let i = 0;
+
+  function go(n) { i = n; render(); }
+  function render() {
+    clear(root);
+    const total = steps.length - 1;
+    root.append(h('div', { class: 'ob' },
+      i > 0 && h('div', { class: 'ob-top' },
+        h('button', { class: 'btn sm ghost', onclick: () => go(i - 1) }, '◀ 이전'),
+        h('div', { class: 'ob-prog' }, Array.from({ length: total }, (_, k) => h('i', { class: k < i ? 'on' : '' }))),
+      ),
+      steps[i](),
+    ));
+    root.scrollTop = 0;
+  }
+
+  // 0. 타이틀
+  function title() {
+    const heroes = h('div', { class: 'title-heroes' },
+      Object.values(CLASSES).map((c, k) => heroCanvas({ body: `${c.body}_m`, weapon: c.weapons[0], scale: 3, frame: k })));
+    return h('div', { class: 'ob-title' },
+      h('div', { class: 'logo' }, h('span', { class: 'l1' }, '득근'), h('span', { class: 'l2' }, '퀘스트')),
+      h('p', { class: 'muted' }, '운동하면 캐릭터가 자란다.'),
+      heroes,
+      h('button', { class: 'btn primary big', onclick: () => go(1) }, '모험 시작'),
+      h('p', { class: 'muted small' }, '헬스 · 수영 · 러닝 · 테니스 · 배드민턴'),
+    );
+  }
+
+  // 1. 운동 선택
+  function chooseSports() {
+    const grid = h('div', { class: 'sport-grid' });
+    const paint = () => {
+      clear(grid);
+      for (const [id, s] of Object.entries(SPORTS)) {
+        const on = ob.picked.includes(id);
+        grid.append(h('button', {
+          class: `sport-card px-box ${on ? 'on' : ''}`,
+          onclick: () => { ob.picked = on ? ob.picked.filter((x) => x !== id) : [...ob.picked, id]; paint(); },
+        }, icon(s.icon, 3), h('b', {}, s.name), h('span', { class: 'check' }, on ? '✔' : '')));
+      }
+    };
+    paint();
+    return h('div', { class: 'ob-step' },
+      h('h2', {}, '지금 하고 있는 운동은?'),
+      h('p', { class: 'muted' }, '여러 개 골라도 돼요. 나중에 설정에서 추가할 수 있어요.'),
+      grid,
+      h('button', {
+        class: 'btn primary big', onclick: () => {
+          if (!ob.picked.length) return toast('운동을 하나 이상 골라주세요');
+          for (const id of ob.picked) {
+            if (!ob.sports[id]) {
+              const metrics = {};
+              for (const m of SPORTS[id].metrics) metrics[m.id] = { cur: m.def, goal: roundTo(m.def * 1.25, m.step, m.def + m.step) };
+              ob.sports[id] = { freq: 3, metrics, place: null };
+            }
+          }
+          for (const id of Object.keys(ob.sports)) if (!ob.picked.includes(id)) delete ob.sports[id];
+          go(2);
+        },
+      }, '다음'),
+    );
+  }
+
+  // 2. 개인 설정: 주 몇 회 + 현재 운동량
+  function setupSports() {
+    return h('div', { class: 'ob-step' },
+      h('h2', {}, '내 운동량 알려주기'),
+      h('p', { class: 'muted' }, '지금 실력 그대로 적어주세요. 이게 "평소 운동" 미션의 기준이 돼요.'),
+      ob.picked.map((id) => {
+        const s = SPORTS[id], cfg = ob.sports[id];
+        return h('div', { class: 'card px-box' },
+          h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, s.name)),
+          h('label', {}, '일주일에 몇 번 하나요?'),
+          freqChips(cfg),
+          s.metrics.map((m) => h('div', { class: 'metric' },
+            h('label', {}, `${m.name} (현재)`),
+            stepper({ value: cfg.metrics[m.id].cur, step: m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].cur = v; } }),
+          )),
+        );
+      }),
+      h('button', {
+        class: 'btn primary big', onclick: () => {
+          // 목표가 현재보다 작으면 자동 보정
+          for (const id of ob.picked) for (const m of SPORTS[id].metrics) {
+            const x = ob.sports[id].metrics[m.id];
+            if (x.goal <= x.cur) x.goal = roundTo(x.cur * 1.25, m.step, x.cur + m.step);
+          }
+          go(3);
+        },
+      }, '다음'),
+    );
+  }
+
+  function freqChips(cfg) {
+    const box = h('div', { class: 'chips' });
+    const paint = () => {
+      clear(box);
+      for (let n = 1; n <= 7; n++) {
+        box.append(h('button', { class: `chip ${cfg.freq === n ? 'on' : ''}`, onclick: () => { cfg.freq = n; paint(); } }, `${n}회`));
+      }
+    };
+    paint();
+    return box;
+  }
+
+  // 3. 목표 설정 (+ 7일 잠금 경고)
+  function setupGoals() {
+    return h('div', { class: 'ob-step' },
+      h('h2', {}, '목표 정하기'),
+      h('p', { class: 'muted' }, `목표를 달성하면 평소 운동의 ${REWARD.goalMultiplier}배인 ${GOAL_XP}XP를 받아요.`),
+      ob.picked.map((id) => {
+        const s = SPORTS[id], cfg = ob.sports[id];
+        return h('div', { class: 'card px-box' },
+          h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, s.name)),
+          s.metrics.map((m) => h('div', { class: 'metric' },
+            h('label', {}, `${m.name}: 지금 ${cfg.metrics[m.id].cur}${m.unit} → 목표`),
+            stepper({ value: cfg.metrics[m.id].goal, step: m.step, min: cfg.metrics[m.id].cur + m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].goal = v; } }),
+          )),
+        );
+      }),
+      h('button', {
+        class: 'btn primary big', onclick: async () => {
+          const ok = await modal({
+            title: '⚠ 잠깐!',
+            body: h('div', {},
+              h('p', {}, `한 번 설정한 목표는 `, h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안 변경할 수 없어요.`)),
+              h('p', {}, '목표는 하루아침에 달성할 수 없으니, 그동안 목표 달성 버튼도 잠겨 있어요.'),
+              h('p', { class: 'muted' }, '정말 이 목표로 시작할까요?'),
+            ),
+            actions: [{ label: '다시 볼게요', value: false }, { label: '이 목표로 확정', value: true, kind: 'primary' }],
+          });
+          if (ok) go(ob.picked.some((id) => SPORTS[id].place) ? 4 : 5);
+        },
+      }, '목표 확정'),
+    );
+  }
+
+  // 4. 장소 등록 (GPS 출석용)
+  function setupPlaces() {
+    const box = h('div', {});
+    const paint = () => {
+      clear(box);
+      for (const id of ob.picked.filter((x) => SPORTS[x].place)) {
+        const s = SPORTS[id], cfg = ob.sports[id];
+        box.append(h('div', { class: 'card px-box' },
+          h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, `${s.name} · ${s.placeLabel}`)),
+          cfg.place ? h('p', {}, '📍 ', h('b', {}, cfg.place.name)) : h('p', { class: 'muted' }, '아직 등록 안 함'),
+          h('button', { class: 'btn', onclick: async () => { const p = await pickPlace(id, cfg.place); if (p) { cfg.place = p; paint(); } } },
+            cfg.place ? '장소 바꾸기' : `${s.placeLabel} 등록`),
+        ));
+      }
+    };
+    paint();
+    return h('div', { class: 'ob-step' },
+      h('h2', {}, '운동 장소 등록'),
+      h('p', { class: 'muted' }, `등록한 장소 근처에서 "출석"을 누르면 GPS로 확인해 +${REWARD.attend.xp}XP를 줘요. 나중에 등록해도 돼요.`),
+      box,
+      h('button', { class: 'btn primary big', onclick: () => go(5) }, '다음'),
+    );
+  }
+
+  // 5. 캐릭터 선택
+  function chooseHero() {
+    const grid = h('div', { class: 'class-grid' });
+    const path = h('div', { class: 'tier-path' });
+    const genderBox = h('div', { class: 'chips' });
+    const paint = () => {
+      clear(grid);
+      for (const [id, c] of Object.entries(CLASSES)) {
+        grid.append(h('button', { class: `class-card px-box ${ob.cls === id ? 'on' : ''}`, onclick: () => { ob.cls = id; paint(); } },
+          heroCanvas({ body: `${c.body}_${ob.gender}`, weapon: c.weapons[0], scale: 3 }),
+          h('b', {}, c.name), h('span', { class: 'small muted' }, c.desc)));
+      }
+      clear(genderBox);
+      [['m', '남'], ['f', '여']].forEach(([g, label]) => genderBox.append(
+        h('button', { class: `chip ${ob.gender === g ? 'on' : ''}`, onclick: () => { ob.gender = g; paint(); } }, label)));
+      clear(path);
+      const c = CLASSES[ob.cls];
+      c.titles.forEach((t, k) => path.append(h('div', { class: 'tier' },
+        heroCanvas({ body: `${c.body}_${ob.gender}`, weapon: c.weapons[k], aura: TIER_AURA[k], scale: 2 }),
+        h('b', {}, t), h('span', { class: 'small muted' }, `Lv.${JOB_LEVELS[k]}`))));
+    };
+    paint();
+    const name = h('input', { class: 'input', maxlength: 10, placeholder: '닉네임 (최대 10자)', value: ob.nickname, oninput: (e) => { ob.nickname = e.target.value; } });
+    return h('div', { class: 'ob-step' },
+      h('h2', {}, '직업 선택'),
+      grid,
+      h('label', {}, '성별'), genderBox,
+      h('label', {}, '전직 루트'), path,
+      h('label', {}, '닉네임'), name,
+      h('button', {
+        class: 'btn primary big', onclick: () => {
+          const nick = ob.nickname.trim();
+          if (!nick) return toast('닉네임을 적어주세요');
+          createSave({ nickname: nick, cls: ob.cls, gender: ob.gender, sports: ob.sports });
+          onDone();
+        },
+      }, '캐릭터 생성'),
+    );
+  }
+
+  render();
+}
+
+export function roundTo(v, step, min) {
+  const r = Math.round(Math.round(v / step) * step * 100) / 100;
+  return Math.max(r, min);
+}
+export { anim };
