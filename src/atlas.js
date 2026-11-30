@@ -5,6 +5,8 @@ import naFloorUrl from './assets/na/tileset_floor.png?url';
 import naVillageUrl from './assets/na/tileset_village_abandoned.png?url';
 import dcUrl from './assets/dcss/dcss_tiles.png?url';
 import { DC_TILES } from './assets/dcss/dcss_tiles.js';
+import caveUrl from './assets/cave/cave_tiles.png?url';
+import { CAVE_TILES } from './assets/cave/cave_tiles.js';
 
 // Ninja Adventure(CC0) 실외 소품 영역 (tileset_village_abandoned.png)
 const NA_PROPS = {
@@ -43,7 +45,7 @@ export async function loadAtlas() {
     if (name === 'zombie_anim_f10') name = 'zombie_anim_f0'; // 원본 목록 오타 보정
     frames[name] = { x: +p[1], y: +p[2], w: +p[3], h: +p[4] };
   }
-  const [main, naFloor, naVillage, dc] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl), loadImg(dcUrl)]);
+  const [main, naFloor, naVillage, dc, cave] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl), loadImg(dcUrl), loadImg(caveUrl)]);
   sheet = main;
   // 실외 바닥 타일: naf_x_y (16x16 격자 좌표)
   for (let y = 0; y < Math.floor(naFloor.height / 16); y++) for (let x = 0; x < Math.floor(naFloor.width / 16); x++) {
@@ -52,6 +54,8 @@ export async function loadAtlas() {
   for (const [k, [x, y, w, h]] of Object.entries(NA_PROPS)) frames[`na_${k}`] = { x, y, w, h, img: naVillage };
   // 동굴 테마 타일 (DCSS, 32x32): dc_<이름>
   for (const [k, [x, y]] of Object.entries(DC_TILES)) frames[`dc_${k}`] = { x, y, w: 32, h: 32, img: dc };
+  // 이끼 동굴·용암 지대 (Ninja Adventure 재배색, 16px): cv_<이름>
+  for (const [k, [x, y, w, h]] of Object.entries(CAVE_TILES)) frames[`cv_${k}`] = { x, y, w, h, img: cave };
 }
 
 // 애니메이션 프레임 목록: name_kind_anim_fN → 없으면 name_anim_fN → 없으면 정지 이미지

@@ -57,12 +57,15 @@ export function createField(canvas, hooks) {
       const m = MAPS[mapIdx];
       const out = m.kind === 'outdoor';
       const cave = m.kind === 'cave';
-      const rows = Array.from({ length: 60 }, () => { const f = pick(m.floors); return out ? `naf_${f[0]}_${f[1]}` : cave ? `dc_${f}` : `floor_${f}`; });
-      const walls = cave ? Array.from({ length: 12 }, () => `dc_${pick(m.walls)}`) : null;
+      const pre = m.prefix || 'dc_';
+      const rows = Array.from({ length: 60 }, () => { const f = pick(m.floors); return out ? `naf_${f[0]}_${f[1]}` : cave ? `${pre}${f}` : `floor_${f}`; });
+      const walls = cave ? Array.from({ length: 12 }, () => `${pre}${pick(m.walls)}`) : null;
+      const wallBase = cave && m.wallBase ? `${pre}${pick(m.wallBase)}` : null;
+      const decal = m.decals && ix % 3 === 0 && Math.random() < (m.decalRate || 0.5) ? { name: pick(m.decals), fy: Math.random() } : null;
       const banner = m.kind === 'dungeon' && Math.random() < 0.1 ? pick(['wall_banner_red', 'wall_banner_blue', 'wall_banner_green', 'wall_banner_yellow']) : null;
-      const prop = Math.random() < (out ? 0.3 : 0.12) ? { name: out ? `na_${pick(m.props)}` : pick(m.props), fy: Math.random(), dx: Math.floor(Math.random() * 10) } : null;
+      const prop = Math.random() < (out ? 0.3 : m.tile ? 0.22 : 0.12) ? { name: out ? `na_${pick(m.props)}` : pick(m.props), fy: Math.random(), dx: Math.floor(Math.random() * 10) } : null;
       const edge = out && ix % 3 === 0 ? `na_${pick(m.edge)}` : null;
-      cols.set(key, { rows, walls, banner, prop, edge });
+      cols.set(key, { rows, walls, wallBase, decal, banner, prop, edge });
       if (cols.size > 400) cols.delete(cols.keys().next().value);
     }
     return cols.get(key);
@@ -382,12 +385,16 @@ export function createField(canvas, hooks) {
       const col = column(ix);
       const x = ix * TILE;
       if (theme.kind === 'cave') {
-        // 동굴 테마: 32px 타일을 2칸 단위로 (짝수 열에서만)
-        if (ix % 2 !== 0) continue;
+        // 동굴 테마: 타일 크기(16/32)만큼 칸을 묶어서 그림
+        const T = theme.tile || 32, step = T / TILE;
+        if (((ix % step) + step) % step !== 0) continue;
         let w = 0;
-        for (let y = wallBottom; y > -32; y -= 32) { const n = col.walls[w++ % 12]; draw(ctx, n, x, y, { anchorX: 0, src: frames[n]?.img }); }
+        for (let y = wallBottom; y > -T; y -= T) {
+          const n = y === wallBottom && col.wallBase ? col.wallBase : col.walls[w++ % 12];
+          draw(ctx, n, x, y, { anchorX: 0, src: frames[n]?.img });
+        }
         let r = 0;
-        for (let y = wallBottom; y < H + 32; y += 32) { const n = col.rows[r++ % 60]; draw(ctx, n, x, y + 32, { anchorX: 0, src: frames[n]?.img }); }
+        for (let y = wallBottom; y < H + T; y += T) { const n = col.rows[r++ % 60]; draw(ctx, n, x, y + T, { anchorX: 0, src: frames[n]?.img }); }
       } else if (out) {
         let r = 0;
         for (let y = 0; y < H + TILE; y += TILE) { const n = col.rows[r++ % 60]; draw(ctx, n, x, y + TILE, { anchorX: 0, src: srcOf(n, false) }); }
@@ -410,12 +417,17 @@ export function createField(canvas, hooks) {
         }
       }
     }
+    // 바닥 웅덩이/용암 줄기 (소품보다 먼저)
+    for (let ix = c0 - 4; ix < c1; ix++) {
+      const col = column(ix);
+      if (col.decal) { const f = frames[col.decal.name]; if (f) draw(ctx, col.decal.name, ix * TILE, wallBottom + TILE * Math.round((playTop - wallBottom + 24 + col.decal.fy * (playBottom - playTop - 8)) / TILE), { anchorX: 0, src: f.img }); }
+    }
     for (let ix = c0 - 2; ix < c1; ix++) {
       const col = column(ix);
       if (col.prop) draw(ctx, col.prop.name, ix * TILE + 8 + col.prop.dx, playTop + 10 + col.prop.fy * (playBottom - playTop - 10), { src: srcOf(col.prop.name), alpha: 0.95 });
     }
     // 벽 아래 그림자
-    if (!out) { ctx.fillStyle = theme.kind === 'cave' ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.25)'; ctx.fillRect(cam - 20, wallBottom, W + 40, theme.kind === 'cave' ? 5 : 4); }
+    if (!out) { ctx.fillStyle = theme.kind === 'cave' && !theme.tile ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.25)'; ctx.fillRect(cam - 20, wallBottom, W + 40, theme.kind === 'cave' ? 5 : 4); }
 
     // 엔티티 (y 정렬)
     const ents = [...mobs.map((m) => ({ y: m.y, m })), { y: hero.y, hero: true }];
@@ -459,6 +471,15 @@ export function createField(canvas, hooks) {
 
     // 화면 고정 요소
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    if (theme.kind === 'cave' && theme.tile) {
+      // 동굴 천장 어둠 + 가장자리 비네트
+      const tg = ctx.createLinearGradient(0, 0, 0, wallBottom + 6);
+      tg.addColorStop(0, 'rgba(8,6,10,0.85)'); tg.addColorStop(0.7, 'rgba(8,6,10,0.25)'); tg.addColorStop(1, 'rgba(8,6,10,0)');
+      ctx.fillStyle = tg; ctx.fillRect(0, 0, W, wallBottom + 6);
+      const vg = ctx.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, theme.glow || 'rgba(0,0,0,0.45)');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    }
     if (theme.kind === 'outdoor') {
       const tg = ctx.createLinearGradient(0, 0, 0, wallBottom + 10);
       tg.addColorStop(0, 'rgba(10,20,10,0.55)'); tg.addColorStop(1, 'rgba(10,20,10,0)');

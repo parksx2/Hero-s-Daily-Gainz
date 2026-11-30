@@ -1,10 +1,16 @@
 // 소리: 배경음악(파일) + 도트 효과음(코드로 합성) + 설정
-import plainUrl from './assets/music/theme_plain.ogg?url';
-import swampUrl from './assets/music/theme_swamp.ogg?url';
-import dreamUrl from './assets/music/theme_dream.ogg?url';
-import villageUrl from './assets/music/theme_lost_village.ogg?url';
-
-export const TRACKS = { plain: plainUrl, swamp: swampUrl, dream: dreamUrl, village: villageUrl };
+import fieldUrl from './assets/music/field.ogg?url';
+import dungeonUrl from './assets/music/dungeon.ogg?url';
+import desertUrl from './assets/music/desert.ogg?url';
+import caveUrl from './assets/music/cave.ogg?url';
+import snowUrl from './assets/music/snow.ogg?url';
+import iceUrl from './assets/music/ice.ogg?url';
+import swampUrl from './assets/music/swamp.ogg?url';
+import lavaUrl from './assets/music/lava.ogg?url';
+import voidUrl from './assets/music/void.ogg?url';
+import bossUrl from './assets/music/boss.ogg?url';
+// 맵마다 다른 곡 (Ninja Adventure, CC0) + 보스 사냥 중 전용 곡
+export const TRACKS = { field: fieldUrl, dungeon: dungeonUrl, desert: desertUrl, cave: caveUrl, snow: snowUrl, ice: iceUrl, swamp: swampUrl, lava: lavaUrl, void: voidUrl, boss: bossUrl };
 
 const KEY = 'fitquest.sound';
 export const sound = (() => {

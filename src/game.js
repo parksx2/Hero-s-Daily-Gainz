@@ -81,7 +81,7 @@ export function runGame(root, onReset) {
     onMapChange: (idx) => {
       const f = s().field; f.map = idx; f.meters = 0; f.mapKills = 0; f.stage += 1;
       pushLog(`${MAPS[idx].name}(으)로 이동`); dirty = true;
-      playBgm(MAPS[idx].bgm);
+      playBgm(s().boss ? 'boss' : MAPS[idx].bgm);
       setTimeout(() => checkBrightness(), 50);
     },
     bottomInset: () => nav.getBoundingClientRect().height || 70,
@@ -443,6 +443,7 @@ export function runGame(root, onReset) {
     if (!r.ok) return modal({ title: '보스에게 닿지 않아요', body: h('p', {}, `${sp.place.name}에서 약 `, h('b', {}, `${r.dist}m`), ` 떨어져 있어요. (${r.allow}m 안에서 시작할 수 있어요)`) });
     await ensureNotifyPermission();
     bossStart(sel, dur, r);
+    syncBgm();
     scheduleEndNotice();
     await startTracking();
     closeSheet();
@@ -468,6 +469,7 @@ export function runGame(root, onReset) {
     await stopTracking();
     cancelBossNotices();
     const res = bossFinish();
+    syncBgm();
     if (res.counted) { toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
     updateHud(); refreshTab();
   }
@@ -935,7 +937,7 @@ export function runGame(root, onReset) {
         h('b', {}, '크레딧'),
         h('p', {}, '그래픽: 16x16 DungeonTileset II by 0x72 (CC0)'),
         h('p', {}, '실외 맵·배경음악: Ninja Adventure by Pixel-boy & AAA (CC0)'),
-        h('p', {}, '동굴 맵 타일: Dungeon Crawl Stone Soup tiles (CC0)'),
+        h('p', {}, '얼음 동굴·공허의 회랑 타일: Dungeon Crawl Stone Soup tiles (CC0)'),
         h('p', {}, '효과음: 앱에서 직접 합성'),
         h('p', {}, '글꼴: Galmuri by Lee Minseo (SIL OFL 1.1)'),
         h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
@@ -1067,7 +1069,7 @@ export function runGame(root, onReset) {
           h('div', { class: 'row wrap' },
             act('+10분 경과', () => { st.dev.minOffset += 10; }),
             act('추적 재시작', () => startTracking()),
-            act('강제 취소', async () => { await stopTracking(); cancelBossNotices(); bossCancel(); }, 'danger'),
+            act('강제 취소', async () => { await stopTracking(); cancelBossNotices(); bossCancel(); syncBgm(); }, 'danger'),
           ))
           : h('div', { class: 'small muted' }, `진행 중인 보스 없음 · 마지막 위치 ${lastFix ? `±${Math.round(lastFix.acc)}m` : '-'}`)),
       section('카카오 키 (장소 검색·지도)',
@@ -1100,6 +1102,8 @@ export function runGame(root, onReset) {
   };
   document.addEventListener('visibilitychange', onVis);
 
+  function syncBgm() { playBgm(s().boss ? 'boss' : MAPS[s().field.map % MAPS.length].bgm); }
+
   function destroy() {
     playBgm(null);
     field.destroy(); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
@@ -1109,7 +1113,7 @@ export function runGame(root, onReset) {
   paintNav();
   updateHud();
   syncDietNotice();
-  playBgm(MAPS[s().field.map % MAPS.length].bgm);
+  syncBgm();
   if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
   const first = dailyTick();
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);
