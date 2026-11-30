@@ -1,16 +1,19 @@
 // 메인 화면: 필드 + HUD + 보스 도전 + 하단 메뉴(미션/목표/캐릭터/설정)
 import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js';
 import { icon, heroCanvas, anim } from './atlas.js';
+import { AURA_PALETTES } from './aura.js';
 import { createField } from './field.js';
 import {
   SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
+  MAX_LV, rebirthGold, SHOP, SHOP_TABS, shopItem,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
   dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
+  canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
   statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
@@ -21,7 +24,7 @@ import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily,
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
-import { sfx, playBgm, sound, saveSound } from './audio.js';
+import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 
 const BOSS_NAMES = { big_zombie: '거대 좀비', ogre: '오우거', big_demon: '대악마' };
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -62,13 +65,14 @@ export function runGame(root, onReset) {
   let obeseCache = false;
   // ── 필드 ────────────────────────────────────────────
   let dirty = false;
+  let cosCache = cosmetics();
   const field = createField(canvas, {
     getState: () => {
       const st = s();
       const b = st.boss;
       return {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
-        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache,
+        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache, cos: cosCache,
         bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossCreditedMs() >= b.durationMin * 60000 } : null,
       };
     },
@@ -78,8 +82,19 @@ export function runGame(root, onReset) {
       return r;
     },
     onMove: (m) => { s().field.meters += m; dirty = true; },
+    // 맵 순서: 한 바퀴(9개)를 다 돌 때까지 같은 맵이 다시 나오지 않게 섞어서 뽑음
+    nextMap: (cur) => {
+      const f = s().field;
+      f.bag = (f.bag || []).filter((i) => i !== cur && i < MAPS.length);
+      if (!f.bag.length) {
+        f.bag = MAPS.map((_, i) => i).filter((i) => i !== cur);
+        for (let i = f.bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f.bag[i], f.bag[j]] = [f.bag[j], f.bag[i]]; }
+      }
+      dirty = true;
+      return f.bag.shift();
+    },
     onMapChange: (idx) => {
-      const f = s().field; f.map = idx; f.meters = 0; f.mapKills = 0; f.stage += 1;
+      const f = s().field; f.map = idx; if (f.bag) f.bag = f.bag.filter((i) => i !== idx); f.meters = 0; f.mapKills = 0; f.stage += 1;
       pushLog(`${MAPS[idx].name}(으)로 이동`); dirty = true;
       playBgm(s().boss ? 'boss' : MAPS[idx].bgm);
       setTimeout(() => checkBrightness(), 50);
@@ -115,7 +130,7 @@ export function runGame(root, onReset) {
   const goldEl = h('span');
   const stageEl = h('span');
   const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
-  topRight.append(h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), goldEl), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
+  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => openTab('shop') }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
 
   let lastPortraitKey = '';
   function updateHud() {
@@ -123,25 +138,27 @@ export function runGame(root, onReset) {
     const cls = CLASSES[st.cls];
     const ob = isObese();
     obeseCache = ob;
-    const key = `${st.cls}${st.gender}${st.tier}${st.dead}${ob}`;
+    cosCache = cosmetics();
+    const key = `${st.cls}${st.gender}${st.tier}${st.dead}${ob}${JSON.stringify(st.inv.equip)}`;
     paintStatus();
     if (key !== lastPortraitKey) {
       lastPortraitKey = key;
-      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cls.weapons[st.tier], aura: TIER_AURA[st.tier], scale: 2, spread: ob ? BODY.spread : 1 }));
+      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
-    nameEl.textContent = `Lv.${st.lv} ${st.nickname} · ${cls.titles[st.tier]}`;
+    nameEl.textContent = `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${st.nickname} · ${cls.titles[st.tier]}`;
     hpFill.style.width = `${(st.hp / HP_MAX) * 100}%`;
     hpText.textContent = `HP ${st.hp}/${HP_MAX}`;
     const need = xpToNext(st.lv);
-    xpFill.style.width = `${(st.xp / need) * 100}%`;
-    xpText.textContent = `EXP ${st.xp}/${need}`;
+    xpFill.style.width = st.lv >= MAX_LV ? '100%' : `${(st.xp / need) * 100}%`;
+    xpText.textContent = st.lv >= MAX_LV ? (canRebirth() ? 'EXP MAX · 환생 가능!' : 'EXP MAX') : `EXP ${st.xp}/${need}`;
     goldEl.textContent = st.gold;
     const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
     huntEl.textContent = hx >= HUNT_XP_DAILY_CAP ? `⚔ 사냥 XP 오늘 한도 ${hx}/${HUNT_XP_DAILY_CAP}` : `⚔ 사냥 XP ${hx}/${HUNT_XP_DAILY_CAP}`;
     huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
     stageEl.textContent = st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`;
-    advChip.classList.toggle('hidden', !canAdvance());
+    advChip.classList.toggle('hidden', !canAdvance() && !canRebirth());
+    advChip.textContent = canAdvance() ? '★ 전직 가능!' : '★ 환생 가능!';
     bossBtn.classList.toggle('hidden', !!st.boss);
     updateBossPanel();
 
@@ -513,7 +530,7 @@ export function runGame(root, onReset) {
     for (const t of TABS) {
       const ic = t.id === 'char' ? icon(anim(`${CLASSES[s().cls].body}_${s().gender}`, 'idle')[0], 2) : icon(t.icon, 2);
       const badge = (t.id === 'mission' && pendingMissions() > 0) || (t.id === 'char' && canAdvance()) || (t.id === 'goal' && clearableGoals() > 0);
-      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') ? 'on' : ''}`, onclick: () => openTab(t.id) },
+      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') || (t.id === 'char' && tab === 'shop') ? 'on' : ''}`, onclick: () => openTab(t.id) },
         ic, h('span', {}, t.label), badge && h('i', { class: 'badge' })));
     }
   }
@@ -528,6 +545,7 @@ export function runGame(root, onReset) {
     if (tab === 'log') sheet.append(logTab());
     if (tab === 'settings') sheet.append(settingsTab());
     if (tab === 'debug') sheet.append(debugTab());
+    if (tab === 'shop') sheet.append(shopTab());
     if (tab !== lastTab) sheet.scrollTop = 0;
     updateRest();
     lastTab = tab;
@@ -876,27 +894,36 @@ export function runGame(root, onReset) {
     const next = st.tier < 3 ? JOB_LEVELS[st.tier + 1] : null;
     return h('div', { class: 'tab' },
       h('div', { class: 'char-top' },
-        h('div', { class: 'char-hero px-box' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[st.tier], aura: TIER_AURA[st.tier], scale: 4 })),
+        h('div', { class: 'char-hero px-box' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, pet: cosCache.pet?.pet, scale: 3 })),
         h('div', {},
           h('h3', {}, st.nickname),
           h('p', {}, h('b', { class: 'gold' }, c.titles[st.tier]), ` · ${c.name}`),
-          h('p', { class: 'small' }, `Lv.${st.lv} · 다음 레벨까지 ${xpToNext(st.lv) - st.xp}XP`),
+          h('p', { class: 'small' }, st.lv >= MAX_LV ? `Lv.${MAX_LV} (최대 레벨)` : `Lv.${st.lv} · 다음 레벨까지 ${xpToNext(st.lv) - st.xp}XP`),
+          st.rebirths > 0 && h('p', { class: 'small gold' }, `★ 환생 ${st.rebirths}회`),
           h('p', { class: 'small muted' }, `스킬: ${c.skill}`),
-          h('p', { class: 'small muted' }, next ? `다음 전직: Lv.${next}` : '최종 전직 완료!'),
+          h('p', { class: 'small muted' }, next ? `다음 전직: Lv.${next}` : st.lv >= MAX_LV ? '환생할 수 있어요!' : `최종 전직 완료! Lv.${MAX_LV}에 환생할 수 있어요`),
         ),
       ),
       canAdvance() && h('button', {
         class: 'btn primary big glow', onclick: async () => {
           const to = c.titles[st.tier + 1];
           if (advance()) {
-            await modal({ title: '★ 전직 완료 ★', body: h('div', { class: 'center' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[st.tier], aura: TIER_AURA[st.tier], scale: 5 }), h('p', {}, h('b', { class: 'gold' }, to), '(이)가 되었어요!'), h('p', { class: 'small muted' }, '공격력이 강해지고 새 무기와 오라를 얻었어요.')) });
-            lastPortraitKey = ''; updateHud(); refreshTab();
+            lastPortraitKey = ''; updateHud();
+            closeSheet();
+            field.celebrate(`★ 전직: ${to} ★`, st.tier);
+            await new Promise((r) => setTimeout(r, 2000));
+            const cos = cosmetics();
+            await modal({ title: '★ 전직 완료 ★', body: h('div', { class: 'center' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cos.weapon, tier: st.tier, auraKey: cos.aura, scale: 4 }), h('p', {}, h('b', { class: 'gold' }, to), '(이)가 되었어요!'), h('p', { class: 'small muted' }, ['', '바닥에 마법진이 생기고 빛가루가 올라와요.', '몸 뒤로 불꽃 오라가 타올라요.', '빛기둥과 광륜, 주위를 도는 별이 생겼어요.'][st.tier], ' 공격력도 강해졌어요.')) });
           }
         },
       }, `★ ${c.titles[st.tier + 1]}(으)로 전직하기`),
+      canRebirth() && h('button', { class: 'btn primary big glow', onclick: doRebirth }, `✦ 환생하기 (+${rebirthGold(st.rebirths)}G)`),
+      h('div', { class: 'card px-box' },
+        h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, '꾸미기 · 펫'), h('button', { class: 'btn sm primary', onclick: () => openTab('shop') }, '상점 가기')),
+        h('div', { class: 'small' }, `펫: ${cosCache.pet?.name || '없음'} · 무기: ${shopItem(st.inv.equip.weapon)?.name || '기본'} · 오라 색: ${shopItem(st.inv.equip.aura)?.name || '기본'} · 발자국: ${shopItem(st.inv.equip.trail)?.name || '없음'}`)),
       h('label', {}, '전직 루트'),
       h('div', { class: 'tier-path' }, c.titles.map((t, k) => h('div', { class: `tier ${k <= st.tier ? 'got' : ''} ${k === st.tier ? 'cur' : ''}` },
-        heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[k], aura: TIER_AURA[k], scale: 2 }),
+        heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[k], tier: k, scale: 2 }),
         h('b', {}, t), h('span', { class: 'small muted' }, k <= st.tier ? '획득' : `Lv.${JOB_LEVELS[k]}`)))),
       h('label', {}, '기록'),
       h('div', { class: 'stats' },
@@ -908,6 +935,76 @@ export function runGame(root, onReset) {
     );
   }
   const stat = (k, v) => h('div', { class: 'stat px-box' }, h('b', {}, v), h('span', { class: 'small muted' }, k));
+
+  // ── 환생 ────────────────────────────────────────────
+  async function doRebirth() {
+    const st = s();
+    let pick = null;
+    const opts = h('div', { class: 'rebirth-opts' });
+    const paint = () => { clear(opts); for (const [id, c] of Object.entries(CLASSES)) opts.append(h('button', { class: `rebirth-opt px-box ${pick === id ? 'on' : ''}`, onclick: () => { pick = id; paint(); } }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[0], scale: 2 }), h('b', {}, c.name), id === st.cls && h('span', { class: 'small muted' }, '지금 직업'))); };
+    paint();
+    const ok = await modal({
+      title: '✦ 환생 ✦',
+      body: h('div', {},
+        h('p', {}, `Lv.1 견습으로 돌아가 새 직업으로 다시 시작해요. 환생 보상으로 `, h('b', { class: 'gold' }, `${rebirthGold(st.rebirths)}G`), '를 받아요.'),
+        h('p', { class: 'small muted' }, '골드·상점 아이템·펫·기록은 그대로 남고, 이름 옆에 환생 별(★)이 붙어요.'),
+        h('label', {}, '다음 직업'), opts),
+      actions: [{ label: '취소', value: false }, { label: '환생하기', value: true, kind: 'primary' }],
+    });
+    if (!ok) return;
+    if (!pick) return toast('다음 직업을 골라주세요');
+    const r = rebirth(pick);
+    if (!r) return;
+    lastPortraitKey = ''; updateHud(); closeSheet();
+    field.celebrate(`✦ 환생 ${r.n}회차 · ${CLASSES[pick].name} ✦`, 3);
+    toast(`환생 보상 +${r.gold}G`, 'good');
+  }
+
+  // ── 상점 ────────────────────────────────────────────
+  let shopCat = 'pet';
+  function shopTab() {
+    const st = s();
+    const cls = CLASSES[st.cls];
+    const preview = (it) => {
+      if (it.kind === 'pet') return icon(`pet_${it.pet}_0`, 3);
+      if (it.kind === 'weapon') return icon(it.weapon, 2);
+      if (it.kind === 'potion') return icon(it.icon, 3);
+      if (it.kind === 'aura') { const p = AURA_PALETTES[it.aura]; return h('div', { class: 'aura-swatch', style: { background: `radial-gradient(circle, ${p.light} 0 25%, ${p.main} 26% 60%, ${p.deep} 61%)` } }); }
+      return h('div', { class: 'trail-swatch' }, { star: '✦✧✦', heart: '♥♡♥', fire: '▲▴▲', rainbow: '▬▬▬' }[it.trail]);
+    };
+    const action = (it) => {
+      if (it.kind === 'potion') {
+        const n = st.inv.potions[it.id] || 0;
+        return h('div', { class: 'row' },
+          h('button', { class: 'btn sm', onclick: () => { const r = buyItem(it.id); toast(r.ok ? `${it.name} 샀어요` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab(); } }, `구매 ${it.price}G`),
+          h('button', { class: 'btn sm primary', disabled: !n, onclick: () => { const r = usePotion(it.id); toast(r.ok ? `체력 +${r.healed}` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab(); } }, `사용 (${n})`));
+      }
+      if (it.kind === 'weapon' && it.for !== cls.attack) return h('span', { class: 'small muted' }, owns(it.id) ? '보유 · 이 직업은 못 들어요' : `${{ melee: '전사·도적', arrow: '궁수', magic: '마법사' }[it.for]} 전용`);
+      if (!owns(it.id)) return h('button', { class: `btn sm ${st.gold >= it.price ? 'primary' : ''}`, onclick: async () => {
+        const ok = await modal({ title: '구매할까요?', body: h('p', {}, `${it.name} — `, h('b', { class: 'gold' }, `${it.price}G`)), actions: [{ label: '취소', value: false }, { label: '구매', value: true, kind: 'primary' }] });
+        if (!ok) return;
+        const r = buyItem(it.id); toast(r.ok ? `${it.name} 장착!` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
+      } }, `${it.price}G`);
+      const on = st.inv.equip[it.kind] === it.id;
+      return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
+    };
+    const list = SHOP.filter((it) => it.kind === shopCat);
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, '상점'), h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold))),
+      h('div', { class: 'chips' }, SHOP_TABS.map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
+      h('div', { class: 'small muted' }, {
+        pet: '펫은 옆에서 같이 싸워요. 펫이 잡아도 골드를 받고, 사냥 경험치 하루 한도는 그대로예요.',
+        weapon: '무기 겉모습만 바뀌어요 (공격력은 전직 단계로 정해져요).',
+        aura: '오라 색만 바뀌어요. 오라 모양은 전직 단계마다 화려해져요 (1차 전직부터 보여요).',
+        trail: '달릴 때 발밑에 효과가 생겨요.',
+        potion: '체력이 줄었을 때 회복해요. 쓰러진 뒤엔 부활(100G)이 필요해요.',
+      }[shopCat]),
+      h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''}` },
+        h('div', { class: 'shop-prev' }, preview(it)),
+        h('div', { class: 'shop-info' }, h('b', {}, it.name), it.desc && h('span', { class: 'small muted' }, it.desc)),
+        h('div', { class: 'shop-act' }, action(it))))),
+    );
+  }
 
   // ── 설정 탭 ─────────────────────────────────────────
   function settingsTab() {
@@ -945,18 +1042,22 @@ export function runGame(root, onReset) {
     );
   }
   function soundCard() {
-    const vols = [[0.25, '작게'], [0.5, '보통'], [0.75, '크게'], [1, '최대']];
     const onoff = (key) => h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) =>
       h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); refreshTab(); } }, l)));
-    const vol = (key) => h('div', { class: 'chips' }, vols.map(([v, l]) =>
+    const vol = (key) => h('div', { class: 'chips' }, VOLS.map(([v, l]) =>
       h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); if (key === 'sfxVol') sfx(`${s().cls}_skill`); refreshTab(); } }, l)));
     return h('div', { class: 'card px-box' },
       h('div', { class: 'card-head' }, icon('wall_fountain_top_1', 2), h('b', {}, '소리')),
       h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), onoff('bgm'), sound.bgm && vol('bgmVol'),
       h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), onoff('sfx'), sound.sfx && vol('sfxVol'),
       h('div', { class: 'small' }, '알림음 (휴식 타이머 종료·식단·보스 알림)'),
-      h('div', { class: 'chips' }, [['pixel', '도트 삐삐빅'], ['default', '폰 기본음'], ['silent', '무음']].map(([v, l]) =>
-        h('button', { class: `chip ${sound.noti === v ? 'on' : ''}`, onclick: () => { sound.noti = v; saveSound(); if (v !== 'silent') sfx('timer_end', { force: true }); refreshTab(); } }, l))),
+      h('div', { class: 'chips' }, [['pixel', '도트 알림음'], ['default', '폰 기본음'], ['silent', '무음']].map(([v, l]) =>
+        h('button', { class: `chip ${sound.noti === v ? 'on' : ''}`, onclick: async () => {
+          sound.noti = v; saveSound(); refreshTab();
+          if (v === 'pixel' && !window.Capacitor?.isNativePlatform?.()) previewDotAlert();
+          if (v !== 'silent') { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '알림음 미리듣기', v === 'pixel' ? '도트 알림음으로 울려요' : '폰 기본 알림음으로 울려요'); }
+        } }, l))),
+      h('div', { class: 'small muted' }, '고르면 실제 알림이 한 번 와요. 그 소리가 휴식 타이머 종료·식단·보스 알림에 쓰여요.'),
       h('div', { class: 'row wrap' }, ['warrior', 'archer', 'mage', 'rogue'].map((c) => h('button', { class: 'btn sm', onclick: () => { sfx(`${c}_atk`, { force: true }); setTimeout(() => sfx(`${c}_skill`, { force: true }), 350); } }, `${CLASSES[c].name} 소리`))),
     );
   }
@@ -1025,7 +1126,7 @@ export function runGame(root, onReset) {
       st.lastDecayCheckDay = dayKey(); // 오늘까지는 이미 처리된 걸로 — 다음 날짜 넘기기부터 반영
     }
     function setLevel(lv) {
-      st.lv = Math.max(1, Math.min(150, lv)); st.xp = 0;
+      st.lv = Math.max(1, Math.min(MAX_LV, lv)); st.xp = 0;
       st.tier = Math.min(st.tier, tierForLevel(st.lv));
     }
     function setBmi(bmi) {
@@ -1115,6 +1216,9 @@ export function runGame(root, onReset) {
           act('레벨업 직전 EXP', () => { st.xp = xpToNext(st.lv) - 1; }),
           act('EXP +100', () => afterXp(addXp(100))),
           act('골드 +100', () => { st.gold += 100; }),
+          act('골드 +1000', () => { st.gold += 1000; }),
+          act('환생 직전 (Lv.100 최종 전직)', () => { st.lv = MAX_LV; st.xp = 0; st.tier = 3; st.dead = false; if (st.hp <= 0) st.hp = HP_MAX; }),
+          act('전직 연출 보기', () => { tab = 'field'; setTimeout(() => field.celebrate(`★ 전직: ${CLASSES[st.cls].titles[Math.max(1, st.tier)]} ★`, Math.max(1, st.tier)), 300); }),
           act('사냥 한도 리셋', () => { st.daily.huntXp = 0; }),
           act('오늘 미션 리셋', () => { st.daily.done = {}; }),
         )),
@@ -1141,11 +1245,22 @@ export function runGame(root, onReset) {
           h('div', {}, `${SPORTS[st.boss.sport].name} · ${st.boss.durationMin}분 · 인정 ${mmss(bossCreditedMs())} · ${st.boss.lastInside ? '안' : '밖'} · 알림 ${st.boss.alerts}회`),
           h('div', { class: 'dbg-out' }, st.boss.track.slice(0, 10).map((t) => h('div', {}, `${new Date(t.t).toLocaleTimeString()} ${t.ok ? '안' : '밖'} ${t.d ?? '-'}m ±${t.acc ?? '-'}m`))),
           h('div', { class: 'row wrap' },
+            act('보스 즉사', () => {
+              const b = st.boss; b.insideMs = b.durationMin * 60000; b.lastInside = true; b.lastT = now(); b.outsideSince = null;
+              tab = 'field'; paintNav();
+              setTimeout(() => finishBoss(false), 1800); // 쓰러지는 연출을 보고 정산
+            }, 'danger'),
             act('+10분 경과', () => { st.dev.minOffset += 10; }),
             act('추적 재시작', () => startTracking()),
             act('강제 취소', async () => { await stopTracking(); cancelBossNotices(); bossCancel(); syncBgm(); }, 'danger'),
           ))
-          : h('div', { class: 'small muted' }, `진행 중인 보스 없음 · 마지막 위치 ${lastFix ? `±${Math.round(lastFix.acc)}m` : '-'}`)),
+          : h('div', { class: 'small' },
+            h('div', { class: 'muted' }, `진행 중인 보스 없음 · 마지막 위치 ${lastFix ? `±${Math.round(lastFix.acc)}m` : '-'}`),
+            h('div', { class: 'row wrap' }, act('테스트 보스 시작 (10분, 위치 확인 생략)', () => {
+              const id = Object.keys(st.sports).find((k) => st.sports[k].place);
+              if (!id) return toast('장소가 등록된 종목이 없어요');
+              bossStart(id, 10, null); syncBgm(); tab = 'field';
+            })))),
       section('카카오 키 (장소 검색·지도)',
         h('div', { class: 'small muted' }, '비워두면 OpenStreetMap을 써요. JavaScript 키는 카카오 개발자 콘솔에서 SDK 도메인에 https://localhost 등록 필요.'),
         h('label', {}, 'REST API 키'), h('input', { class: 'input', value: keys.kakaoRestKey, oninput: (e) => { keys.kakaoRestKey = e.target.value.trim(); } }),

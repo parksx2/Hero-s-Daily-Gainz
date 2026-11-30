@@ -2,7 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
-  HUNT_XP_DAILY_CAP, killXp, BOSS, bodyEval, DIET,
+  HUNT_XP_DAILY_CAP, killXp, BOSS, bodyEval, DIET, MAX_LV, rebirthGold, shopItem, CLASSES,
 } from './data.js';
 
 const KEY = 'fitquest.save.v1';
@@ -44,6 +44,10 @@ function migrate(s) {
   s.setInput = s.setInput || {};
   s.daily.huntXp = s.daily.huntXp || 0;
   s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
+  s.inv = { owned: [], potions: {}, ...(s.inv || {}) };
+  s.inv.equip = { weapon: null, aura: null, trail: null, pet: null, ...(s.inv.equip || {}) };
+  s.rebirths = s.rebirths || 0;
+  if (s.lv > MAX_LV) { s.lv = MAX_LV; s.xp = 0; }
   if (s.dev.fakeLocation === true) s.dev.fakeLocation = 'inside';
   // 종목에 새 측정 항목이 생겼거나 빠진 경우 보정
   for (const [id, sp] of Object.entries(s.sports || {})) {
@@ -111,13 +115,15 @@ export function createSave({ nickname, cls, gender, sports, body, bodyGoals, die
 export function addXp(n) {
   const s = store.s;
   if (s.dead || n <= 0) return { gained: 0, levelUps: 0 };
+  if (s.lv >= MAX_LV) { s.xp = 0; return { gained: 0, levelUps: 0, maxed: true }; }
   s.xp += n;
   let ups = 0;
-  while (s.xp >= xpToNext(s.lv)) {
+  while (s.lv < MAX_LV && s.xp >= xpToNext(s.lv)) {
     s.xp -= xpToNext(s.lv);
     s.lv += 1;
     ups += 1;
   }
+  if (s.lv >= MAX_LV) s.xp = 0;
   return { gained: n, levelUps: ups };
 }
 export function canAdvance() {
@@ -496,3 +502,62 @@ export function statuses() {
   return reasons.length ? [{ id: 'obese', name: '비만', reasons }] : [];
 }
 export function isObese() { return statuses().some((x) => x.id === 'obese'); }
+
+// ── 환생 ────────────────────────────────────────────────────
+export function canRebirth() { const s = store.s; return s.lv >= MAX_LV && s.tier >= 3 && !s.dead; }
+export function rebirth(cls) {
+  const s = store.s;
+  if (!canRebirth() || !CLASSES[cls]) return null;
+  const gold = rebirthGold(s.rebirths);
+  const from = CLASSES[s.cls].titles[3];
+  s.rebirths += 1;
+  s.gold += gold;
+  s.cls = cls; s.lv = 1; s.xp = 0; s.tier = 0; s.hp = HP_MAX;
+  pushLog(`${from} → 환생 ${s.rebirths}회차 ${CLASSES[cls].name} (+${gold}G)`);
+  store.save();
+  return { gold, n: s.rebirths };
+}
+
+// ── 상점 · 인벤토리 ──────────────────────────────────────────
+export const owns = (id) => store.s.inv.owned.includes(id);
+export function buyItem(id) {
+  const s = store.s; const it = shopItem(id);
+  if (!it) return { ok: false, msg: '없는 물건이에요' };
+  if (it.kind !== 'potion' && owns(id)) return { ok: false, msg: '이미 가지고 있어요' };
+  if (s.gold < it.price) return { ok: false, msg: `골드가 ${it.price - s.gold}G 부족해요` };
+  s.gold -= it.price;
+  if (it.kind === 'potion') s.inv.potions[id] = (s.inv.potions[id] || 0) + 1;
+  else { s.inv.owned.push(id); s.inv.equip[it.kind] = id; }
+  pushLog(`상점: ${it.name} 구매 (-${it.price}G)`);
+  store.save();
+  return { ok: true, it };
+}
+export function equipItem(kind, id) {
+  const s = store.s;
+  if (id && !owns(id)) return false;
+  s.inv.equip[kind] = id || null;
+  store.save();
+  return true;
+}
+export function usePotion(id) {
+  const s = store.s; const it = shopItem(id);
+  if (!it || !(s.inv.potions[id] > 0)) return { ok: false, msg: '물약이 없어요' };
+  if (s.dead) return { ok: false, msg: '쓰러진 상태에선 물약을 못 써요. 먼저 부활하세요' };
+  if (s.hp >= HP_MAX) return { ok: false, msg: '체력이 이미 가득해요' };
+  s.inv.potions[id] -= 1;
+  const before = s.hp; s.hp = Math.min(HP_MAX, s.hp + it.hp);
+  pushLog(`${it.name} 사용 (체력 ${before}→${s.hp})`);
+  store.save();
+  return { ok: true, healed: s.hp - before };
+}
+// 지금 보여줄 꾸미기 (직업에 안 맞는 무기 외형은 기본 무기로)
+export function cosmetics() {
+  const s = store.s; const e = s.inv.equip; const cls = CLASSES[s.cls];
+  const w = e.weapon && shopItem(e.weapon);
+  return {
+    weapon: w && w.for === cls.attack ? w.weapon : cls.weapons[s.tier],
+    aura: e.aura ? shopItem(e.aura)?.aura : null,
+    trail: e.trail ? shopItem(e.trail)?.trail : null,
+    pet: e.pet ? shopItem(e.pet) : null,
+  };
+}

@@ -256,3 +256,20 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .card-head .btn { margin-left: auto; }
 .hunt-pill { cursor: pointer; }
 .hunt-pill.capped { color: var(--red); }
+
+/* 상점 · 환생 */
+.gold-pill { cursor: pointer; }
+.gold-pill .shop-tag { font-size: 10px; color: #1a0f14; background: var(--gold); padding: 0 4px; margin-left: 4px; }
+.shop-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.shop-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.shop-item.on { outline: 2px solid var(--gold); }
+.shop-prev { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; background: #140a0f; flex: none; }
+.shop-info { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.shop-act { flex: none; }
+.shop-act .row { gap: 4px; }
+.aura-swatch { width: 34px; height: 34px; image-rendering: pixelated; }
+.trail-swatch { font-size: 14px; color: var(--gold); letter-spacing: 1px; }
+.rebirth-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rebirth-opt { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px; cursor: pointer; color: inherit; font-family: inherit; }
+.rebirth-opt.on { outline: 2px solid var(--gold); }
+.rebirth-opt canvas { width: 66px; height: 81px; }

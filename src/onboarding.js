@@ -202,7 +202,7 @@ export function runOnboarding(root, onDone) {
       clear(path);
       const c = CLASSES[ob.cls];
       c.titles.forEach((t, k) => path.append(h('div', { class: 'tier' },
-        heroCanvas({ body: `${c.body}_${ob.gender}`, weapon: c.weapons[k], aura: TIER_AURA[k], scale: 2 }),
+        heroCanvas({ body: `${c.body}_${ob.gender}`, weapon: c.weapons[k], tier: k, scale: 2 }),
         h('b', {}, t), h('span', { class: 'small muted' }, `Lv.${JOB_LEVELS[k]}`))));
     };
     paint();

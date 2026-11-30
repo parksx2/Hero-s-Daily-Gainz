@@ -12,10 +12,17 @@ import bossUrl from './assets/music/boss.ogg?url';
 // 맵마다 다른 곡 (Ninja Adventure, CC0) + 보스 사냥 중 전용 곡
 export const TRACKS = { field: fieldUrl, dungeon: dungeonUrl, desert: desertUrl, cave: caveUrl, snow: snowUrl, ice: iceUrl, swamp: swampUrl, lava: lavaUrl, void: voidUrl, boss: bossUrl };
 
+import dotAlertUrl from './assets/sfx/dot_alert.wav?url';
+
+// 볼륨 3단계
+export const VOLS = [[0.3, '작게'], [0.6, '보통'], [0.9, '크게']];
+const snapVol = (v) => VOLS.reduce((a, [x]) => (Math.abs(x - v) < Math.abs(a - v) ? x : a), 0.6);
+
 const KEY = 'fitquest.sound';
 export const sound = (() => {
   let s = { bgm: true, bgmVol: 0.5, sfx: true, sfxVol: 0.7, noti: 'pixel' };
   try { s = { ...s, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+  s.bgmVol = snapVol(s.bgmVol); s.sfxVol = snapVol(s.sfxVol);
   return s;
 })();
 export function saveSound() { try { localStorage.setItem(KEY, JSON.stringify(sound)); } catch {} applyBgm(); }
@@ -118,3 +125,9 @@ export function sfx(name, { force = false } = {}) {
   try { SFX[name]?.(); } catch {}
 }
 export const SFX_NAMES = Object.keys(SFX);
+
+// 알림음 미리듣기 (도트 알림음 파일)
+let previewEl = null;
+export function previewDotAlert() {
+  try { previewEl ||= new Audio(dotAlertUrl); previewEl.volume = 0.9; previewEl.currentTime = 0; previewEl.play().catch(() => {}); } catch {}
+}

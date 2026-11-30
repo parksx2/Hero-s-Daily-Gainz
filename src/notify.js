@@ -8,7 +8,7 @@ import { sound } from './audio.js';
 
 // 알림음 채널 (안드로이드는 채널별로 소리가 정해짐)
 const CHANNELS = {
-  pixel: { id: 'fq_pixel', name: '득근 퀘스트 (도트 알림음)', sound: 'pixel_beep.wav', importance: 4 },
+  pixel: { id: 'fq_dot', name: '득근 퀘스트 (도트 알림음)', sound: 'dot_alert.wav', importance: 4 },
   default: { id: 'fq_default', name: '득근 퀘스트 (기본 알림음)', importance: 4 },
   silent: { id: 'fq_silent', name: '득근 퀘스트 (무음)', importance: 2 },
 };
@@ -18,6 +18,8 @@ async function ensureChannels() {
   for (const c of Object.values(CHANNELS)) {
     try { await LocalNotifications.createChannel({ id: c.id, name: c.name, importance: c.importance, sound: c.sound, vibration: c.id !== 'fq_silent', visibility: 1 }); } catch (e) { dbg('noti', `채널 생성 실패 ${c.id}: ${e.message}`); }
   }
+  // 예전 도트 채널 정리 (안드로이드는 채널 소리를 나중에 못 바꿔서 새 채널로 교체)
+  try { await LocalNotifications.deleteChannel({ id: 'fq_pixel' }); } catch {}
   channelsReady = true;
 }
 const channelId = () => (CHANNELS[sound.noti] || CHANNELS.pixel).id;

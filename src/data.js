@@ -234,3 +234,48 @@ export function bodyEval(b) {
   }
   return { bmi: Math.round(bmi * 10) / 10, bmiClass, fatPct: fatPct != null ? Math.round(fatPct * 10) / 10 : null, basis, obese, muscle: b.muscle ?? null };
 }
+
+// ── 레벨 상한 · 환생 ────────────────────────────────────────
+export const MAX_LV = 100;
+// 환생 보상 골드: 1000 + 환생 횟수마다 500 추가
+export const rebirthGold = (n) => 1000 + 500 * n; // n = 이번이 몇 번째 환생인지 (0부터)
+
+// ── 상점 ──────────────────────────────────────────────────
+// kind: weapon(무기 외형) / aura(오라 색) / trail(이동 효과) / pet(같이 싸우는 펫) / potion(소모품)
+// 무기·오라·이동 효과는 꾸미기 전용(능력치 변화 없음). 펫은 사냥을 도와주지만 사냥 경험치 하루 한도는 그대로.
+export const SHOP = [
+  { id: 'potion_s', kind: 'potion', name: '회복 물약', price: 40, hp: 30, icon: 'flask_red', desc: '체력 +30 (쓰러졌을 땐 못 써요)' },
+  { id: 'potion_l', kind: 'potion', name: '큰 회복 물약', price: 100, hp: 100, icon: 'flask_big_red', desc: '체력 가득' },
+
+  { id: 'pet_cat', kind: 'pet', pet: 'cat', name: '고양이', price: 300, atk: 'dash', desc: '몬스터에게 달려들어 할퀴어요' },
+  { id: 'pet_dog', kind: 'pet', pet: 'dog', name: '강아지', price: 300, atk: 'dash', desc: '몬스터에게 달려들어 물어요' },
+  { id: 'pet_frog', kind: 'pet', pet: 'frog', name: '개구리', price: 400, atk: 'dash', desc: '폴짝 뛰어올라 몸통 박치기' },
+  { id: 'pet_lion', kind: 'pet', pet: 'lion', name: '아기 사자', price: 600, atk: 'dash', power: 1.3, desc: '더 세게 덤벼요' },
+  { id: 'pet_bat', kind: 'pet', pet: 'bat', name: '푸른 박쥐', price: 700, atk: 'shot', shot: '#8fd3ff', fly: true, desc: '날아다니며 음파를 쏴요' },
+  { id: 'pet_flam', kind: 'pet', pet: 'flam', name: '불꽃 정령', price: 900, atk: 'shot', shot: '#ff8a3d', fly: true, desc: '작은 불덩이를 던져요' },
+  { id: 'pet_panda', kind: 'pet', pet: 'panda', name: '판다', price: 1000, atk: 'dash', power: 1.6, desc: '느리지만 묵직한 한 방' },
+  { id: 'pet_dragon', kind: 'pet', pet: 'dragon', name: '아기 용', price: 2000, atk: 'shot', shot: '#ffd23d', power: 1.8, desc: '불을 뿜는 전설의 펫' },
+
+  { id: 'aura_red', kind: 'aura', aura: 'red', name: '진홍 오라', price: 500, desc: '오라 색을 붉게 (1차 전직 후 보여요)' },
+  { id: 'aura_purple', kind: 'aura', aura: 'purple', name: '보라 오라', price: 500, desc: '오라 색을 보라로' },
+  { id: 'aura_pink', kind: 'aura', aura: 'pink', name: '분홍 오라', price: 500, desc: '오라 색을 분홍으로' },
+  { id: 'aura_white', kind: 'aura', aura: 'white', name: '순백 오라', price: 800, desc: '오라 색을 하얗게' },
+  { id: 'aura_black', kind: 'aura', aura: 'black', name: '심연 오라', price: 1200, desc: '어둠의 오라' },
+
+  { id: 'trail_star', kind: 'trail', trail: 'star', name: '별가루 발자국', price: 250, desc: '달릴 때 반짝이는 별이 떨어져요' },
+  { id: 'trail_heart', kind: 'trail', trail: 'heart', name: '하트 발자국', price: 250, desc: '달릴 때 하트가 퐁퐁' },
+  { id: 'trail_fire', kind: 'trail', trail: 'fire', name: '불꽃 발자국', price: 400, desc: '지나간 자리에 불씨가 남아요' },
+  { id: 'trail_rainbow', kind: 'trail', trail: 'rainbow', name: '무지개 발자국', price: 700, desc: '일곱 빛깔 꼬리' },
+
+  { id: 'w_katana', kind: 'weapon', weapon: 'weapon_katana', name: '카타나', price: 300, for: 'melee' },
+  { id: 'w_axe', kind: 'weapon', weapon: 'weapon_double_axe', name: '양날 도끼', price: 300, for: 'melee' },
+  { id: 'w_anime', kind: 'weapon', weapon: 'weapon_anime_sword', name: '거대한 대검', price: 600, for: 'melee' },
+  { id: 'w_saw', kind: 'weapon', weapon: 'weapon_saw_sword', name: '톱날검', price: 600, for: 'melee' },
+  { id: 'w_lavish', kind: 'weapon', weapon: 'weapon_lavish_sword', name: '화려한 검', price: 1000, for: 'melee' },
+  { id: 'w_golden', kind: 'weapon', weapon: 'weapon_golden_sword', name: '황금 검', price: 1500, for: 'melee' },
+  { id: 'w_bow2', kind: 'weapon', weapon: 'weapon_bow_2', name: '장궁', price: 500, for: 'arrow' },
+  { id: 'w_staff_r', kind: 'weapon', weapon: 'weapon_red_magic_staff', name: '붉은 지팡이', price: 500, for: 'magic' },
+  { id: 'w_staff_g', kind: 'weapon', weapon: 'weapon_green_magic_staff', name: '초록 지팡이', price: 500, for: 'magic' },
+];
+export const SHOP_TABS = [['pet', '펫'], ['weapon', '무기 외형'], ['aura', '오라 색'], ['trail', '발자국'], ['potion', '물약']];
+export const shopItem = (id) => SHOP.find((x) => x.id === id);
