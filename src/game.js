@@ -26,7 +26,7 @@ import { getPosition, withinPlace, locationPermission, distanceM } from './geo.j
 import { pickPlace } from './placePicker.js';
 import { roundTo } from './onboarding.js';
 import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix } from './boss.js';
-import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, NOTI } from './notify.js';
+import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, notifyTest, NOTI } from './notify.js';
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
@@ -369,7 +369,7 @@ export function runGame(root, onReset) {
     const m = setMin();
     w.phase = 'work'; w.workStart = at; w.workEnd = m ? at + m * 60000 : 0; w.restEnd = 0; w.doneAt = 0;
     cancelNotify([NOTI.REST]);
-    if (w.workEnd) notifyAt(NOTI.WORK_END, w.workEnd, '세트 시간 끝!', `${m}분 세트를 마쳤어요. ${fmtRest(restSec())} 쉬어요.`);
+    if (document.hidden) scheduleTimerNotices();
     store.save(); updateRest();
   }
   function completeSet(at) {
@@ -387,7 +387,7 @@ export function runGame(root, onReset) {
     }
     w.phase = 'rest'; w.restEnd = at + restSec() * 1000; w.workEnd = 0;
     cancelNotify([NOTI.WORK_END]);
-    if (w.restEnd > Date.now()) notifyAt(NOTI.REST, w.restEnd, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
+    if (document.hidden) scheduleTimerNotices();
     store.save(); updateRest();
   }
   function stopSession() {
@@ -414,9 +414,9 @@ export function runGame(root, onReset) {
     if (!on) return;
     const w = ws(), nowT = Date.now();
     // 시간이 다 된 단계 넘기기 (앱이 꺼져 있던 동안 포함)
-    if (w.phase === 'work' && w.workEnd && nowT >= w.workEnd) { beep(); completeSet(w.workEnd); return; }
+    if (w.phase === 'work' && w.workEnd && nowT >= w.workEnd) { if (nowT - w.workEnd < 5000) beep(); completeSet(w.workEnd); return; }
     if (w.phase === 'rest' && nowT >= w.restEnd) {
-      beep();
+      if (nowT - w.restEnd < 5000) beep(); // 앱을 다시 열었을 때 한참 지난 건 조용히 넘김
       if (setMin()) { w.phase = 'ready'; w.doneAt = nowT; store.save(); }
       else startWork(w.restEnd);
       return;
@@ -447,9 +447,21 @@ export function runGame(root, onReset) {
       if (w.phase !== 'idle') tmCtrl.append(h('button', { class: 'btn sm', onclick: async () => { const ok = await modal({ title: '운동 타이머를 멈출까요?', body: '이미 기록한 세트는 그대로 남아요.', actions: [{ label: '취소', value: false }, { label: '멈추기', value: true, kind: 'danger' }] }); if (ok) stopSession(); } }, '■ 그만'));
     }
   }
+  // 타이머 끝 소리: 앱을 보고 있을 땐 앱이 직접 울리고, 화면을 끄거나 나가 있을 때만 시스템 알림을 예약
+  //  (전에는 둘 다 울려서, 알림음 설정과 상관없이 앱의 삐삐빅이 같이 들렸음)
   function beep() {
     try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {}
-    sfx('timer_end', { force: sound.noti !== 'silent' });
+    if (sound.noti === 'pixel') previewDotAlert();
+    else if (sound.noti === 'default') notifyNow(NOTI.REST, '⏱ 타이머 끝!', '다음 단계로 넘어가요');
+  }
+  function scheduleTimerNotices() {
+    const w = ws(); const nowT = Date.now();
+    cancelNotify([NOTI.REST, NOTI.WORK_END]);
+    if (w.phase === 'work' && w.workEnd > nowT) {
+      notifyAt(NOTI.WORK_END, w.workEnd, '세트 시간 끝!', `${setMin()}분 세트를 마쳤어요. 앱을 열면 기록되고 ${fmtRest(restSec())} 휴식이 시작돼요.`);
+      notifyAt(NOTI.REST, w.workEnd + restSec() * 1000, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
+    }
+    if (w.phase === 'rest' && w.restEnd > nowT) notifyAt(NOTI.REST, w.restEnd, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
   }
 
   // 배경 밝기에 맞춰 글자색 (맵 테마 정보 사용 — 캔버스 픽셀을 읽으면 느려져서 쓰지 않음)
@@ -1738,6 +1750,12 @@ export function runGame(root, onReset) {
           act('권한 요청', async () => toast((await ensureNotifyPermission()) ? '알림 허용됨' : '알림 권한 없음')),
           act('알림 테스트', async () => { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '보스 사냥을 종료해야 경험치가 정산돼요!', '테스트 알림이에요.'); toast('알림 보냄'); }),
         )),
+      section('알림음 비교',
+        h('p', { class: 'small muted' }, '설정과 상관없이 각 채널로 시스템 알림을 바로 보내요. 두 소리가 다르게 들려야 정상이에요. 채널 목록은 로그에 남아요.'),
+        h('div', { class: 'row wrap' },
+          act('도트 알림음 채널', async () => { await ensureNotifyPermission(); await notifyTest('pixel'); }),
+          act('폰 기본음 채널', async () => { await ensureNotifyPermission(); await notifyTest('default'); }),
+          act('앱 안에서 도트 알림음 재생', () => previewDotAlert()))),
       section('헬스 커넥트 진단',
         h('p', { class: 'small muted' }, '최근 7일 헬스 커넥트에 들어있는 걸음·거리·칼로리·운동 기록을 하트 지급 없이 그대로 읽어와요. 삼성 헬스 기록이 넘어오는지 확인용이에요.'),
         h('div', { class: 'row wrap' },
@@ -1871,7 +1889,8 @@ export function runGame(root, onReset) {
   function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
-    if (document.hidden) return;
+    if (document.hidden) { scheduleTimerNotices(); return; }
+    cancelNotify([NOTI.REST, NOTI.WORK_END]);
     tick();
     syncHealth().then((r) => { if (r?.hearts) { toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); } });
     const b = s().boss;

@@ -24,6 +24,16 @@ async function ensureChannels() {
 }
 const channelId = () => (CHANNELS[sound.noti] || CHANNELS.pixel).id;
 
+// 디버그: 설정과 상관없이 특정 채널로 알림 보내서 소리 비교
+export async function notifyTest(key) {
+  if (!native()) return false;
+  await ensureChannels();
+  const c = CHANNELS[key];
+  await LocalNotifications.schedule({ notifications: [{ id: 901 + Object.keys(CHANNELS).indexOf(key), title: `알림음 테스트: ${c.name}`, body: `채널 ${c.id}${c.sound ? ` · ${c.sound}` : ' · 폰 기본음'}`, channelId: c.id, schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true } }] });
+  try { const { channels } = await LocalNotifications.listChannels(); dbg('noti', `채널: ${channels.map((x) => `${x.id}=${x.sound || '기본'}`).join(', ')}`); } catch {}
+  return true;
+}
+
 export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, WORK_END: 105, TEST: 900 };
 
 export async function ensureNotifyPermission() {
