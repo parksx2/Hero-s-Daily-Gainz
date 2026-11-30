@@ -136,3 +136,15 @@ export async function diagnoseHealth(days = 7) {
   } catch (e) { out.push(`[운동 기록] 실패: ${e.message}`); }
   return out;
 }
+
+// 러닝 보스 정산용: 보스 시간 동안 헬스 커넥트에 기록된 러닝 거리 (삼성 헬스·워치가 잰 값)
+export async function hcRunBetween(startMs, endMs) {
+  const H = plugin();
+  if (!H || !store.s?.hc?.on) return null;
+  try {
+    const { workouts } = await H.queryWorkouts({ startDate: new Date(startMs - 5 * 60000).toISOString(), endDate: new Date(endMs + 5 * 60000).toISOString(), includeHeartRate: false, includeRoute: false, includeSteps: false });
+    const runs = (workouts || []).filter((w) => w.workoutType === 'RUNNING' || w.workoutType === 'RUNNING_TREADMILL');
+    if (!runs.length) return { found: false, km: 0, min: 0 };
+    return { found: true, km: runs.reduce((a, w) => a + (w.distance || 0), 0) / 1000, min: Math.round(runs.reduce((a, w) => a + (w.duration || 0), 0) / 60) };
+  } catch (e) { dbg('hc', `러닝 확인 실패 ${e.message}`); return null; }
+}

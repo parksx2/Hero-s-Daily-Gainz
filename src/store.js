@@ -369,15 +369,22 @@ export function bossMove(pos) {
   if (!b || b.mode !== 'move') return null;
   const t = now();
   const dt = Math.max(0, t - b.lastT);
-  let seg = 0, kmh = 0;
-  if (b.lastPos && pos.acc <= BOSS.maxAccM) {
-    seg = haversine(b.lastPos, pos);
-    kmh = dt > 0 ? (seg / 1000) / (dt / 3600000) : 0;
-    if (kmh > BOSS.maxKmh) seg = 0; // 차량 등
-    else if (seg < Math.min(8, pos.acc * 0.5)) seg = 0; // GPS 흔들림
+  // 거리: 마지막으로 '인정한 지점(기준점)'에서 GPS 오차보다 멀어졌을 때만 그만큼 더함.
+  // (예전엔 매 위치마다 기준점을 옮겨서, 5m씩 들어오는 위치가 전부 '흔들림'으로 버려져 0km였음)
+  let seg = 0, kmh = 0, moving = false;
+  const good = pos.acc <= BOSS.maxAccM;
+  if (!b.lastPos) { if (good) { b.lastPos = { lat: pos.lat, lng: pos.lng }; b.lastPosT = t; } }
+  else if (good) {
+    const d = haversine(b.lastPos, pos);
+    const since = Math.max(1, t - (b.lastPosT || b.lastT));
+    kmh = (d / 1000) / (since / 3600000);
+    const jitter = Math.max(10, Math.min(25, pos.acc)); // 오차 범위 (10~25m)
+    if (kmh > BOSS.maxKmh) { b.lastPos = { lat: pos.lat, lng: pos.lng }; b.lastPosT = t; } // 차량 등: 거리 없이 기준점만 옮김
+    else if (d >= jitter) {
+      seg = d; b.lastPos = { lat: pos.lat, lng: pos.lng }; b.lastPosT = t;
+      moving = kmh >= BOSS.stopKmh;
+    }
   }
-  if (pos.acc <= BOSS.maxAccM || !b.lastPos) b.lastPos = { lat: pos.lat, lng: pos.lng };
-  const moving = seg > 0 && kmh >= BOSS.stopKmh;
   if (moving) b.lastMoveAt = t;
   // 마지막으로 움직인 뒤 일정 시간까지는 쉬는 시간도 인정
   const credit = t - b.lastMoveAt <= BOSS.pauseGraceSec * 1000 ? dt : Math.max(0, dt - (t - b.lastMoveAt - BOSS.pauseGraceSec * 1000));

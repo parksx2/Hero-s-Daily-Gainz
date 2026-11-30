@@ -37,7 +37,7 @@ import {
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
-import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth } from './health.js';
+import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween } from './health.js';
 
 
 // ── 상점 미리보기: 움직이는 작은 캔버스 ─────────────────────
@@ -163,6 +163,13 @@ export function runGame(root, onReset) {
   const underHud = h('div', { class: 'under-hud' }, bossPanel, center, exBox);
   const gameEl = h('div', { class: 'game' }, canvas, hud, topRight, underHud, restWrap, bossBtn, timerBtn, sheet, nav);
   root.append(gameEl);
+  // 프로필(전직·환생·상태 표시)이나 오른쪽 칸이 길어지면 그 아래부터 쌓이게 위치를 맞춤
+  const placeUnderHud = () => {
+    const bottom = Math.max(hud.offsetTop + hud.offsetHeight, topRight.offsetTop + topRight.offsetHeight);
+    if (bottom > 0) underHud.style.top = `${bottom + 6}px`;
+  };
+  try { new ResizeObserver(placeUnderHud).observe(hud); new ResizeObserver(placeUnderHud).observe(topRight); } catch {}
+  requestAnimationFrame(placeUnderHud);
 
   // ── 운동 선택 + 타이머 묶음을 ✥ 손잡이로 끌어서 옮기기 (위치 기억) ──
   const POS_KEY = 'fitquest.restPos';
@@ -676,14 +683,16 @@ export function runGame(root, onReset) {
       const chip = (id) => {
         const x = st.sports[id];
         const needPlace = !isMove(id) && !x.place;
+        const needHc = isMove(id) && !s().hc?.on;
         return h('button', {
           class: `chip ${sel === id ? 'on' : ''}`, disabled: isDone(`${id}.boss`),
           onclick: async () => {
             sel = id;
             if (needPlace) { const p = await pickPlace(id, null); if (p) { x.place = p; store.save(); toast(`${SPORTS[id].name} 장소를 등록했어요`, 'good'); } }
+            if (needHc) await hcConnectFlow();
             paint();
           },
-        }, `${SPORTS[id].name}${isDone(`${id}.boss`) ? '(오늘 완료)' : needPlace ? '(장소 등록하기)' : ''}`);
+        }, `${SPORTS[id].name}${isDone(`${id}.boss`) ? '(오늘 완료)' : needPlace ? '(장소 등록하기)' : needHc ? '(헬스 커넥트 연결하기)' : ''}`);
       };
       const kids = [
         h('p', { class: 'small muted' }, move
@@ -692,6 +701,7 @@ export function runGame(root, onReset) {
         h('label', {}, '종목'),
         h('div', { class: 'chips' }, sports.map(chip)),
       ];
+      if (move && !s().hc?.on) kids.push(h('p', { class: 'small red' }, `${SPORTS[sel].name} 보스는 헬스 커넥트를 연결해야 도전할 수 있어요. 위 버튼을 눌러 연결하세요. (끝날 때 삼성 헬스·워치의 러닝 기록으로 거리를 확인해요)`));
       if (!move) {
         kids.push(sp.place
           ? h('p', { class: 'small' }, `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m) `, h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(sel, sp.place); if (p) { sp.place = p; store.save(); paint(); } } }, '변경'))
@@ -728,6 +738,7 @@ export function runGame(root, onReset) {
     if (!go) return;
     if (isDone(`${sel}.boss`)) return toast('이 종목은 오늘 이미 보스를 잡았어요');
     if (isMove(sel)) {
+      if (!s().hc?.on) return toast('헬스 커넥트를 먼저 연결해주세요');
       await ensureNotifyPermission();
       bossStartMove(sel, goalType === 'time' ? { type: 'time', min: moveMin } : { type: 'dist', km });
       syncBgm();
@@ -755,6 +766,17 @@ export function runGame(root, onReset) {
   async function finishBoss(isExit) {
     const b = s().boss;
     if (!b) return;
+    // 러닝 보스: 그 시간 동안 헬스 커넥트에 기록된 러닝이 있으면, GPS보다 길 때 그 거리·시간으로 인정
+    let hcNote = null;
+    if (b.mode === 'move') {
+      const r = await hcRunBetween(b.startAt, now());
+      if (r?.found) {
+        if (r.km * 1000 > b.distM) b.distM = r.km * 1000;
+        if (r.min * 60000 > b.insideMs) { b.insideMs = r.min * 60000; b.lastT = now(); b.lastMoveAt = now(); }
+        hcNote = `💗 헬스 커넥트 러닝 기록 확인: ${r.km.toFixed(2)}km · ${r.min}분`;
+      } else if (r) hcNote = '헬스 커넥트에 이 시간의 러닝 기록은 아직 없어요 (GPS 기록으로 정산). 삼성 헬스에서 운동 기록을 저장한 뒤 정산하면 반영돼요.';
+      store.save();
+    }
     const p = bossPreview();
     const ok = await modal({
       title: isExit ? '보스 사냥에서 나갈까요?' : '보스 사냥 종료',
@@ -762,6 +784,7 @@ export function runGame(root, onReset) {
         b.mode === 'move'
           ? h('p', {}, `달린 시간: `, h('b', {}, `${p.min}분`), ' · 거리: ', h('b', {}, `${p.km}km`))
           : h('p', {}, `장소 안에서 보낸 시간: `, h('b', {}, `${p.min}분`)),
+        hcNote && h('p', { class: 'small muted' }, hcNote),
         p.counted ? h('p', { class: 'gold' }, `정산: +${p.xp}XP · +${p.gold}G${p.cleared ? ' · 보스 처치 보너스!' : ''}`)
           : h('p', { class: 'red' }, `${BOSS.minMinutes}분 미만이라 보상이 없어요.`),
         isExit && h('p', { class: 'small muted' }, '나가면 지금까지 기록으로 정산하고 보스 사냥이 끝나요.'),
@@ -1584,6 +1607,12 @@ export function runGame(root, onReset) {
         h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
       ),
     );
+  }
+  async function hcConnectFlow() {
+    const r = await connectHealth();
+    if (r.ok) { toast('헬스 커넥트 연결!', 'good'); syncHealth().then(() => updateHud()); return true; }
+    toast(r.msg, 'bad'); if (r.settings) openHealthSettings();
+    return false;
   }
   // 헬스 커넥트 카드
   let hcBusy = false;
