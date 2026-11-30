@@ -39,7 +39,11 @@ export async function connectHealth() {
   if (!a.ok) { if (a.install) { try { await H.showHealthConnectInPlayStore(); } catch {} } return { ok: false, msg: a.why }; }
   try {
     const r = await H.requestHealthPermissions({ permissions: PERMS });
-    const granted = (r.permissions || []).some((p) => Object.values(p)[0]);
+    // 안드로이드는 { READ_STEPS: true, ... } 객체, iOS 문서는 [{ READ_STEPS: true }, ...] 배열이라 둘 다 처리
+    const pm = r?.permissions || {};
+    const vals = Array.isArray(pm) ? pm.flatMap((x) => Object.values(x)) : Object.values(pm);
+    dbg('hc', `권한 결과 ${JSON.stringify(pm)}`);
+    const granted = vals.some(Boolean);
     if (!granted) return { ok: false, msg: '권한을 허용하지 않았어요. 헬스 커넥트 앱에서 득근 퀘스트 권한을 켜주세요.', settings: true };
     const s = store.s;
     s.hc.on = true;
