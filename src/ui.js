@@ -20,6 +20,10 @@ export function h(tag, attrs = {}, ...kids) {
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
 // 모달: actions = [{label, value, kind}] → Promise<value>
+// 나중에 연 창이 항상 위에 오도록
+let zTop = 50;
+export const nextZ = () => ++zTop;
+
 export function modal({ title, body, actions = [{ label: '확인', value: true, kind: 'primary' }], icon, dismissable = true, wide = false }) {
   return new Promise((resolve) => {
     const close = (v) => { root.remove(); resolve(v); };
@@ -30,6 +34,7 @@ export function modal({ title, body, actions = [{ label: '확인', value: true, 
         h('button', { class: `btn ${a.kind || ''}`, onclick: () => close(a.value) }, a.label))),
     );
     const root = h('div', { class: 'modal-wrap', onclick: (e) => { if (dismissable && e.target === root) close(undefined); } }, box);
+    root.style.zIndex = nextZ();
     document.body.append(root);
   });
 }

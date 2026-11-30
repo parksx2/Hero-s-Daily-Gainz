@@ -14,7 +14,7 @@ import {
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
   dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
-  statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
+  statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
@@ -73,7 +73,7 @@ export function runGame(root, onReset) {
       return {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
         map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache, cos: cosCache,
-        bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossCreditedMs() >= b.durationMin * 60000 } : null,
+        bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossProgress() >= 1 } : null,
       };
     },
     onKill: (elite) => {
@@ -403,20 +403,31 @@ export function runGame(root, onReset) {
     const b = s().boss;
     bossPanel.classList.toggle('hidden', !b);
     if (!b) return;
-    const total = b.durationMin * 60000;
+    const prog = bossProgress();
     const cred = bossCreditedMs();
-    const left = Math.max(0, total - cred);
+    const done = prog >= 1;
     const bossKey = bandForLevel(s().lv).boss;
-    bossTitle.textContent = `${left <= 0 ? '☠ ' : ''}${BOSS_NAMES[bossKey] || '보스'}${left <= 0 ? ' 처치!' : ''}`;
-    bossPanel.querySelector('#boss-sport').textContent = `${SPORTS[b.sport].name} · ${b.place.name}`;
-    bossHpFill.style.width = `${(left / total) * 100}%`;
-    bossHpText.textContent = `보스 HP ${Math.ceil((left / total) * 100)}%`;
+    bossTitle.textContent = `${done ? '☠ ' : ''}${BOSS_NAMES[bossKey] || '보스'}${done ? ' 처치!' : ''}`;
+    const move = b.mode === 'move';
+    bossPanel.querySelector('#boss-sport').textContent = move ? `${SPORTS[b.sport].name} · ${b.goal.type === 'time' ? `${b.goal.min}분` : `${b.goal.km}km`} 목표` : `${SPORTS[b.sport].name} · ${b.place.name}`;
+    bossHpFill.style.width = `${(1 - prog) * 100}%`;
+    bossHpText.textContent = `보스 HP ${Math.ceil((1 - prog) * 100)}%`;
     const p = bossPreview();
+    let status;
+    if (move && b.goal.type === 'dist') status = done ? '목표 거리 달성! 종료를 눌러 정산하세요' : `${(b.distM / 1000).toFixed(2)} / ${b.goal.km}km`;
+    else { const left = Math.max(0, (move ? b.goal.min : b.durationMin) * 60000 - cred); status = left > 0 ? `남은 시간 ${mmss(left)}` : '시간 종료! 종료 버튼을 눌러 정산하세요'; }
     clear(bossTime).append(
-      h('span', {}, left > 0 ? `남은 시간 ${mmss(left)}` : '시간 종료! 종료 버튼을 눌러 정산하세요'),
-      h('span', { class: 'gold' }, ` · 인정 ${mmss(cred)} · 예상 +${p.xp}XP`),
+      h('span', {}, status),
+      h('span', { class: 'gold' }, ` · ${move ? '달린 시간' : '인정'} ${mmss(cred)}${move && b.goal.type === 'time' ? ` · ${(b.distM / 1000).toFixed(2)}km` : ''} · 예상 +${p.xp}XP`),
     );
     const last = b.track[0];
+    if (move) {
+      bossLoc.className = `small ${b.lastInside ? 'muted' : 'red'}`;
+      bossLoc.textContent = b.lastInside
+        ? `🏃 기록 중${last?.kmh != null ? ` (${last.kmh}km/h)` : ''} · 화면을 꺼도 계속 기록돼요`
+        : `⏸ ${BOSS.pauseGraceSec / 60}분 넘게 멈춰 있어요. 멈춘 시간은 빠져요. 다 달렸다면 종료를 눌러주세요.`;
+      return;
+    }
     bossLoc.className = `small ${b.lastInside ? 'muted' : 'red'}`;
     bossLoc.textContent = b.lastInside
       ? `📍 장소 안${last?.d != null ? ` (${last.d}m)` : ''} · 화면을 꺼도 계속 기록돼요`
@@ -425,35 +436,75 @@ export function runGame(root, onReset) {
 
   async function openBossDialog() {
     const st = s();
-    const sports = Object.entries(st.sports).filter(([id]) => SPORTS[id].place);
-    if (!sports.length) return modal({ title: '보스 도전', body: '보스 도전은 운동 장소(헬스장·수영장 등)가 있는 종목만 할 수 있어요. 설정에서 종목을 추가해주세요.' });
-    let sel = (sports.find(([id, sp]) => sp.place && !isDone(`${id}.boss`)) || sports[0])[0];
-    let dur = 60;
+    const sports = Object.keys(st.sports);
+    if (!sports.length) return modal({ title: '보스 도전', body: '설정에서 운동 종목을 먼저 추가해주세요.' });
+    const isMove = (id) => !SPORTS[id].place; // 러닝처럼 장소가 없는 종목
+    let sel = sports.find((id) => !isDone(`${id}.boss`) && (isMove(id) || st.sports[id].place)) || sports[0];
+    let dur = 60, goalType = 'time', moveMin = 30, km = 5;
     const body = h('div', {});
     const paint = () => {
       clear(body);
       const sp = st.sports[sel];
-      const preview = Math.round(dur * BOSS.xpPerMin * (1 + BOSS.clearBonus));
-      body.append(
-        h('p', { class: 'small muted' }, '운동하는 동안 보스와 싸워요. 장소 안에 있는 시간만큼 보스에게 데미지가 들어가고, 끝나면 경험치를 정산해요.'),
+      const move = isMove(sel);
+      const chip = (id) => {
+        const x = st.sports[id];
+        const needPlace = !isMove(id) && !x.place;
+        return h('button', {
+          class: `chip ${sel === id ? 'on' : ''}`, disabled: isDone(`${id}.boss`),
+          onclick: async () => {
+            sel = id;
+            if (needPlace) { const p = await pickPlace(id, null); if (p) { x.place = p; store.save(); toast(`${SPORTS[id].name} 장소를 등록했어요`, 'good'); } }
+            paint();
+          },
+        }, `${SPORTS[id].name}${isDone(`${id}.boss`) ? '(오늘 완료)' : needPlace ? '(장소 등록하기)' : ''}`);
+      };
+      const kids = [
+        h('p', { class: 'small muted' }, move
+          ? '달리는 동안 보스와 싸워요. 목표 시간이나 거리를 채우면 보스가 쓰러지고, 끝나면 경험치를 정산해요. 화면을 꺼도 GPS로 기록돼요.'
+          : '운동하는 동안 보스와 싸워요. 장소 안에 있는 시간만큼 보스에게 데미지가 들어가고, 끝나면 경험치를 정산해요.'),
         h('label', {}, '종목'),
-        h('div', { class: 'chips' }, sports.map(([id, x]) => h('button', {
-          class: `chip ${sel === id ? 'on' : ''}`, disabled: !x.place || isDone(`${id}.boss`),
-          onclick: () => { sel = id; paint(); },
-        }, `${SPORTS[id].name}${!x.place ? '(장소 미등록)' : isDone(`${id}.boss`) ? '(오늘 완료)' : ''}`))),
-        sp.place && h('p', { class: 'small' }, `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m)`),
-        h('label', {}, '운동할 시간 = 보스를 잡을 시간'),
-        h('div', { class: 'chips' }, BOSS.durations.map((m) => h('button', { class: `chip ${dur === m ? 'on' : ''}`, onclick: () => { dur = m; paint(); } }, `${m}분`))),
-        h('p', { class: 'small gold' }, `끝까지 하면 최대 +${preview}XP · +${dur * BOSS.goldPerMin}G · 체력 +${BOSS.hp}`),
-        h('p', { class: 'small muted' }, `${BOSS.minMinutes}분 미만은 인정되지 않아요. 설정 시간의 90% 이상 채우면 보스 처치 보너스 +${BOSS.clearBonus * 100}%.`),
-      );
+        h('div', { class: 'chips' }, sports.map(chip)),
+      ];
+      if (!move) {
+        kids.push(sp.place
+          ? h('p', { class: 'small' }, `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m) `, h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(sel, sp.place); if (p) { sp.place = p; store.save(); paint(); } } }, '변경'))
+          : h('p', { class: 'small red' }, `${SPORTS[sel].name} 장소가 없어요. 위 버튼을 눌러 등록하면 보스에 도전할 수 있어요.`));
+        const preview = Math.round(dur * BOSS.xpPerMin * (1 + BOSS.clearBonus));
+        kids.push(
+          h('label', {}, '운동할 시간 = 보스를 잡을 시간'),
+          h('div', { class: 'chips' }, BOSS.durations.map((m) => h('button', { class: `chip ${dur === m ? 'on' : ''}`, onclick: () => { dur = m; paint(); } }, `${m}분`))),
+          h('p', { class: 'small gold' }, `끝까지 하면 최대 +${preview}XP · +${dur * BOSS.goldPerMin}G · 체력 +${BOSS.hp}`),
+          h('p', { class: 'small muted' }, `${BOSS.minMinutes}분 미만은 인정되지 않아요. 설정 시간의 90% 이상 채우면 보스 처치 보너스 +${BOSS.clearBonus * 100}%.`));
+      } else {
+        const estMin = goalType === 'time' ? moveMin : Math.round(km * 6.5); // 거리 목표는 1km 6분 30초로 대략 계산
+        kids.push(
+          h('label', {}, '목표'),
+          h('div', { class: 'chips' }, [['time', '시간으로'], ['dist', '거리로']].map(([v, l]) => h('button', { class: `chip ${goalType === v ? 'on' : ''}`, onclick: () => { goalType = v; paint(); } }, l))),
+          goalType === 'time'
+            ? h('div', { class: 'chips' }, BOSS.moveDurations.map((m) => h('button', { class: `chip ${moveMin === m ? 'on' : ''}`, onclick: () => { moveMin = m; paint(); } }, `${m}분`)))
+            : h('div', { class: 'chips' }, BOSS.moveKm.map((k) => h('button', { class: `chip ${km === k ? 'on' : ''}`, onclick: () => { km = k; paint(); } }, `${k}km`))),
+          h('p', { class: 'small gold' }, goalType === 'time'
+            ? `끝까지 달리면 +${Math.round(moveMin * BOSS.xpPerMin * (1 + BOSS.clearBonus))}XP · +${moveMin * BOSS.goldPerMin}G · 체력 +${BOSS.hp}`
+            : `${km}km 달리면 보스 처치! 달린 시간 1분당 +${BOSS.xpPerMin}XP · +${BOSS.goldPerMin}G (예: ${estMin}분이면 +${Math.round(estMin * (1 + BOSS.clearBonus))}XP)`),
+          h('p', { class: 'small muted' }, `달린 시간만 인정돼요 (${BOSS.pauseGraceSec / 60}분 넘게 멈추면 그동안은 빠져요). 차·자전거처럼 시속 ${BOSS.maxKmh}km보다 빠른 구간은 거리에서 빠져요. ${BOSS.minMinutes}분 미만은 보상 없음, 목표의 90% 이상이면 처치 보너스 +${BOSS.clearBonus * 100}%.`));
+      }
+      body.append(...kids);
     };
     paint();
-    const go = await modal({ title: '☠ 보스 도전', body, wide: true, actions: [{ label: '취소', value: false }, { label: '위치 확인 후 시작', value: true, kind: 'primary' }] });
+    const go = await modal({ title: '☠ 보스 도전', body, wide: true, actions: [{ label: '취소', value: false }, { label: '시작', value: true, kind: 'primary' }] });
     if (!go) return;
+    if (isDone(`${sel}.boss`)) return toast('이 종목은 오늘 이미 보스를 잡았어요');
+    if (isMove(sel)) {
+      await ensureNotifyPermission();
+      bossStartMove(sel, goalType === 'time' ? { type: 'time', min: moveMin } : { type: 'dist', km });
+      syncBgm();
+      await startTracking();
+      closeSheet(); updateHud();
+      toast('보스 사냥 시작! 달려요!', 'good');
+      return;
+    }
     const sp = st.sports[sel];
     if (!sp.place) return toast('장소를 먼저 등록해주세요');
-    if (isDone(`${sel}.boss`)) return toast('이 종목은 오늘 이미 보스를 잡았어요');
     fakePlace = sp.place;
     const r = await checkAt(sp.place);
     if (!r) return;
@@ -475,7 +526,9 @@ export function runGame(root, onReset) {
     const ok = await modal({
       title: isExit ? '보스 사냥에서 나갈까요?' : '보스 사냥 종료',
       body: h('div', {},
-        h('p', {}, `장소 안에서 보낸 시간: `, h('b', {}, `${p.min}분`)),
+        b.mode === 'move'
+          ? h('p', {}, `달린 시간: `, h('b', {}, `${p.min}분`), ' · 거리: ', h('b', {}, `${p.km}km`))
+          : h('p', {}, `장소 안에서 보낸 시간: `, h('b', {}, `${p.min}분`)),
         p.counted ? h('p', { class: 'gold' }, `정산: +${p.xp}XP · +${p.gold}G${p.cleared ? ' · 보스 처치 보너스!' : ''}`)
           : h('p', { class: 'red' }, `${BOSS.minMinutes}분 미만이라 보상이 없어요.`),
         isExit && h('p', { class: 'small muted' }, '나가면 지금까지 기록으로 정산하고 보스 사냥이 끝나요.'),
@@ -1242,11 +1295,13 @@ export function runGame(root, onReset) {
       ),
       section('보스',
         st.boss ? h('div', { class: 'small' },
-          h('div', {}, `${SPORTS[st.boss.sport].name} · ${st.boss.durationMin}분 · 인정 ${mmss(bossCreditedMs())} · ${st.boss.lastInside ? '안' : '밖'} · 알림 ${st.boss.alerts}회`),
-          h('div', { class: 'dbg-out' }, st.boss.track.slice(0, 10).map((t) => h('div', {}, `${new Date(t.t).toLocaleTimeString()} ${t.ok ? '안' : '밖'} ${t.d ?? '-'}m ±${t.acc ?? '-'}m`))),
+          h('div', {}, st.boss.mode === 'move' ? `${SPORTS[st.boss.sport].name} · 러닝 ${st.boss.goal.type === 'time' ? `${st.boss.goal.min}분` : `${st.boss.goal.km}km`} · 달린 시간 ${mmss(bossCreditedMs())} · ${(st.boss.distM / 1000).toFixed(2)}km · ${st.boss.lastInside ? '달리는 중' : '멈춤'} (가짜 위치 '장소 안'=달리기, '장소 밖'=멈춤)` : `${SPORTS[st.boss.sport].name} · ${st.boss.durationMin}분 · 인정 ${mmss(bossCreditedMs())} · ${st.boss.lastInside ? '안' : '밖'} · 알림 ${st.boss.alerts}회`),
+          h('div', { class: 'dbg-out' }, st.boss.track.slice(0, 10).map((t) => h('div', {}, `${new Date(t.t).toLocaleTimeString()} ${st.boss.mode === 'move' ? `${t.ok ? '이동' : '정지'} +${t.d}m ${t.kmh}km/h` : `${t.ok ? '안' : '밖'} ${t.d ?? '-'}m`} ±${t.acc ?? '-'}m`))),
           h('div', { class: 'row wrap' },
             act('보스 즉사', () => {
-              const b = st.boss; b.insideMs = b.durationMin * 60000; b.lastInside = true; b.lastT = now(); b.outsideSince = null;
+              const b = st.boss; b.lastInside = true; b.lastT = now(); b.outsideSince = null;
+              if (b.mode === 'move') { b.lastMoveAt = now(); b.insideMs = Math.max(b.insideMs, (b.goal.min || Math.round(b.goal.km * 6.5)) * 60000); if (b.goal.type === 'dist') b.distM = b.goal.km * 1000; }
+              else b.insideMs = b.durationMin * 60000;
               tab = 'field'; paintNav();
               setTimeout(() => finishBoss(false), 1800); // 쓰러지는 연출을 보고 정산
             }, 'danger'),
@@ -1256,6 +1311,12 @@ export function runGame(root, onReset) {
           ))
           : h('div', { class: 'small' },
             h('div', { class: 'muted' }, `진행 중인 보스 없음 · 마지막 위치 ${lastFix ? `±${Math.round(lastFix.acc)}m` : '-'}`),
+            h('div', { class: 'row wrap' }, act('테스트 러닝 보스 (1km, 가짜 달리기)', async () => {
+              st.dev.fakeLocation = 'inside';
+              bossStartMove(Object.keys(st.sports).find((k) => !SPORTS[k].place) || 'run', { type: 'dist', km: 1 });
+              syncBgm(); await startTracking(); tab = 'field';
+              toast('가짜 위치: 10초마다 약 28m씩 달려요');
+            })),
             h('div', { class: 'row wrap' }, act('테스트 보스 시작 (10분, 위치 확인 생략)', () => {
               const id = Object.keys(st.sports).find((k) => st.sports[k].place);
               if (!id) return toast('장소가 등록된 종목이 없어요');
@@ -1287,7 +1348,7 @@ export function runGame(root, onReset) {
     if (document.hidden) return;
     tick();
     const b = s().boss;
-    if (b && !b.lastInside) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, '장소를 벗어난 상태예요. 운동이 끝났다면 종료를 눌러주세요.')) }), 300);
+    if (b && !b.lastInside) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, b.mode === 'move' ? '한동안 움직임이 없어요. 다 달렸다면 종료를 눌러주세요.' : '장소를 벗어난 상태예요. 운동이 끝났다면 종료를 눌러주세요.')) }), 300);
   };
   document.addEventListener('visibilitychange', onVis);
 

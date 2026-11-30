@@ -344,6 +344,62 @@ export function bossStart(sportId, durationMin, pos) {
   pushLog(`${SPORTS[sportId].name} 보스 도전 시작 (${durationMin}분)`);
   store.save();
 }
+// 러닝 등 이동형 보스: goal = { type: 'time', min } | { type: 'dist', km }
+export function bossStartMove(sportId, goal) {
+  const s = store.s;
+  const t = now();
+  s.boss = {
+    sport: sportId, mode: 'move', goal, place: null,
+    durationMin: goal.type === 'time' ? goal.min : 0,
+    startAt: t, lastT: t, lastInside: true, insideMs: 0, distM: 0, lastPos: null, lastMoveAt: t, doneNotified: false,
+    outsideSince: null, alerts: 0, lastAlertAt: 0, track: [],
+  };
+  pushLog(`${SPORTS[sportId].name} 보스 도전 시작 (${goal.type === 'time' ? `${goal.min}분` : `${goal.km}km`})`);
+  store.save();
+}
+// 위치가 들어올 때마다: 거리 누적 + 움직인 시간 인정 (오래 멈추면 그 시간은 제외)
+export function bossMove(pos) {
+  const b = store.s.boss;
+  if (!b || b.mode !== 'move') return null;
+  const t = now();
+  const dt = Math.max(0, t - b.lastT);
+  let seg = 0, kmh = 0;
+  if (b.lastPos && pos.acc <= BOSS.maxAccM) {
+    seg = haversine(b.lastPos, pos);
+    kmh = dt > 0 ? (seg / 1000) / (dt / 3600000) : 0;
+    if (kmh > BOSS.maxKmh) seg = 0; // 차량 등
+    else if (seg < Math.min(8, pos.acc * 0.5)) seg = 0; // GPS 흔들림
+  }
+  if (pos.acc <= BOSS.maxAccM || !b.lastPos) b.lastPos = { lat: pos.lat, lng: pos.lng };
+  const moving = seg > 0 && kmh >= BOSS.stopKmh;
+  if (moving) b.lastMoveAt = t;
+  // 마지막으로 움직인 뒤 일정 시간까지는 쉬는 시간도 인정
+  const credit = t - b.lastMoveAt <= BOSS.pauseGraceSec * 1000 ? dt : Math.max(0, dt - (t - b.lastMoveAt - BOSS.pauseGraceSec * 1000));
+  b.insideMs += Math.min(credit, dt);
+  b.distM += seg;
+  b.lastInside = t - b.lastMoveAt <= BOSS.pauseGraceSec * 1000;
+  b.lastT = t;
+  b.track.unshift({ t, ok: moving, d: Math.round(seg), acc: Math.round(pos.acc), kmh: Math.round(kmh * 10) / 10 });
+  b.track = b.track.slice(0, 30);
+  if (b.goal.type === 'time') b.insideMs = Math.min(b.insideMs, b.goal.min * 60000);
+  store.save();
+  return { moving, seg, kmh };
+}
+function haversine(a, b) {
+  const R = 6371000, toR = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+// 보스 진행도 0~1 (보스 HP가 이만큼 깎임)
+export function bossProgress() {
+  const b = store.s.boss;
+  if (!b) return 0;
+  if (b.mode === 'move' && b.goal.type === 'dist') return Math.min(1, b.distM / (b.goal.km * 1000));
+  const total = (b.mode === 'move' ? b.goal.min : b.durationMin) * 60000;
+  return Math.min(1, bossCreditedMs() / total);
+}
+
 // 반환: { inside, justLeft, outsideMs }
 export function bossUpdate(inside, info = {}) {
   const b = store.s.boss;
@@ -365,6 +421,13 @@ export function bossUpdate(inside, info = {}) {
 export function bossCreditedMs() {
   const b = store.s.boss;
   if (!b) return 0;
+  if (b.mode === 'move') {
+    // 마지막 위치 이후 시간도 (최근에 움직였다면) 화면에 바로 반영
+    const t = now();
+    const live = t - b.lastMoveAt <= BOSS.pauseGraceSec * 1000 ? Math.max(0, t - b.lastT) : 0;
+    const ms = b.insideMs + live;
+    return b.goal.type === 'time' ? Math.min(ms, b.goal.min * 60000) : ms;
+  }
   const live = b.lastInside ? Math.max(0, now() - b.lastT) : 0;
   return Math.min(b.insideMs + live, b.durationMin * 60000);
 }
@@ -372,15 +435,16 @@ export function bossPreview() {
   const b = store.s.boss;
   const min = Math.floor(bossCreditedMs() / 60000);
   const counted = min >= BOSS.minMinutes ? min : 0;
-  const cleared = counted >= Math.ceil(b.durationMin * 0.9);
+  const cleared = b.mode === 'move' ? counted > 0 && bossProgress() >= 0.9 : counted >= Math.ceil(b.durationMin * 0.9);
   const xp = Math.round(counted * BOSS.xpPerMin * (cleared ? 1 + BOSS.clearBonus : 1));
-  return { min, counted, cleared, xp, gold: counted * BOSS.goldPerMin };
+  return { min, counted, cleared, xp, gold: counted * BOSS.goldPerMin, km: b.mode === 'move' ? Math.round(b.distM / 100) / 10 : null };
 }
 export function bossFinish() {
   const s = store.s;
   const b = s.boss;
   if (!b) return null;
-  bossUpdate(b.lastInside); // 마지막 구간 반영
+  if (b.mode !== 'move') bossUpdate(b.lastInside); // 마지막 구간 반영
+  else { b.insideMs = bossCreditedMs(); b.lastT = now(); }
   const p = bossPreview();
   s.boss = null;
   if (p.counted > 0) {
@@ -392,7 +456,7 @@ export function bossFinish() {
     s.stats.bossMinutes = (s.stats.bossMinutes || 0) + p.counted;
   }
   const r = addXp(p.xp);
-  pushLog(`보스 사냥 종료: ${p.min}분 인정 +${r.gained}XP${p.cleared ? ' (보스 처치!)' : ''}`);
+  pushLog(`보스 사냥 종료: ${p.min}분 인정${p.km != null ? ` · ${p.km}km` : ''} +${r.gained}XP${p.cleared ? ' (보스 처치!)' : ''}`);
   store.save();
   return { ...p, ...r };
 }

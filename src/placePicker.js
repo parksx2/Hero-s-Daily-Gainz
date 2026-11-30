@@ -1,7 +1,7 @@
 // 운동 장소 등록. 카카오 JS 키가 있으면 카카오 지도, 없으면 OpenStreetMap(Leaflet)
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { h, clear, toast, modal } from './ui.js';
+import { h, clear, toast, modal, nextZ } from './ui.js';
 import { getPosition, searchPlaces, nearbyPlaces, placeProvider } from './geo.js';
 import { SPORTS, ATTEND_RADIUS_M } from './data.js';
 import { getKeys } from './config.js';
@@ -128,6 +128,7 @@ export function pickPlace(sportId, current) {
         ),
       ),
     );
+    root.style.zIndex = nextZ();
     document.body.append(root);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
 

@@ -38,6 +38,13 @@ export const BOSS = {
   hp: 30,
   outsideAlertSec: 60,                  // 이 시간 이상 장소를 벗어나 있으면 알림
   remindEveryMin: 10,                   // 이탈 상태가 계속되면 반복 알림 간격
+  // 러닝처럼 장소가 없는 종목: 시간 또는 거리 목표로 보스와 싸움
+  moveDurations: [20, 30, 45, 60, 90],  // 시간 목표(분)
+  moveKm: [3, 5, 7, 10, 21],            // 거리 목표(km)
+  maxKmh: 25,                           // 이보다 빠른 구간은 차·자전거로 보고 거리에서 뺌
+  stopKmh: 1.5,                         // 이보다 느리면 멈춘 걸로 봄
+  pauseGraceSec: 180,                   // 신호 대기 등 3분까지 멈춘 건 시간에 포함
+  maxAccM: 35,                          // 정확도가 이보다 나쁜 위치는 거리 계산에서 뺌
 };
 export const GOAL_XP = Math.round(REWARD.workout.xp * REWARD.goalMultiplier); // 100
 
