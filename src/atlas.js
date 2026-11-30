@@ -1,22 +1,36 @@
 // 0x72 스프라이트 시트 로더 + 그리기 도우미
 import sheetUrl from './assets/0x72/0x72_DungeonTilesetII_v1.7.png?url';
 import listText from './assets/0x72/tile_list_v1.7?raw';
+import naFloorUrl from './assets/na/tileset_floor.png?url';
+import naVillageUrl from './assets/na/tileset_village_abandoned.png?url';
+
+// Ninja Adventure(CC0) 실외 소품 영역 (tileset_village_abandoned.png)
+const NA_PROPS = {
+  tree_big: [0, 96, 64, 48], tree_b2: [0, 144, 64, 48], tree_small: [64, 96, 32, 32],
+  bush1: [64, 80, 16, 16], bush2: [80, 80, 16, 16], rock_s: [112, 48, 16, 16], rock_m: [128, 64, 16, 16],
+  boulder: [112, 80, 32, 32], stump: [96, 176, 16, 16], leaves: [64, 128, 16, 16], tuft: [64, 176, 16, 16],
+  tuft2: [80, 176, 16, 16], rocks2: [144, 48, 32, 16], log: [96, 96, 16, 48],
+};
+const loadImg = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
 
 export const frames = {};
 
 // 맵 테마용 색 보정 시트 (캐시)
 const tinted = {};
-export function tintedSheet(filter) {
-  if (!filter || filter === 'none' || !sheet) return sheet;
-  if (tinted[filter]) return tinted[filter];
+export function tintedSheet(filter, base) {
+  const src = base || sheet;
+  if (!filter || filter === 'none' || !src) return src;
+  const key = `${filter}|${src === sheet ? 'main' : src.src}`;
+  if (tinted[key]) return tinted[key];
   const c = document.createElement('canvas');
-  c.width = sheet.width; c.height = sheet.height;
+  c.width = src.width; c.height = src.height;
   const g = c.getContext('2d');
-  if (!('filter' in g)) return (tinted[filter] = sheet);
+  if (!('filter' in g)) return (tinted[key] = src);
   g.filter = filter;
-  g.drawImage(sheet, 0, 0);
-  return (tinted[filter] = c);
+  g.drawImage(src, 0, 0);
+  return (tinted[key] = c);
 }
+export function naImage(kind) { return (kind === 'floor' ? frames.naf_0_0 : frames.na_bush1)?.img; }
 export let sheet = null;
 
 export async function loadAtlas() {
@@ -27,12 +41,13 @@ export async function loadAtlas() {
     if (name === 'zombie_anim_f10') name = 'zombie_anim_f0'; // 원본 목록 오타 보정
     frames[name] = { x: +p[1], y: +p[2], w: +p[3], h: +p[4] };
   }
-  sheet = await new Promise((res, rej) => {
-    const img = new Image();
-    img.onload = () => res(img);
-    img.onerror = rej;
-    img.src = sheetUrl;
-  });
+  const [main, naFloor, naVillage] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl)]);
+  sheet = main;
+  // 실외 바닥 타일: naf_x_y (16x16 격자 좌표)
+  for (let y = 0; y < Math.floor(naFloor.height / 16); y++) for (let x = 0; x < Math.floor(naFloor.width / 16); x++) {
+    frames[`naf_${x}_${y}`] = { x: x * 16, y: y * 16, w: 16, h: 16, img: naFloor };
+  }
+  for (const [k, [x, y, w, h]] of Object.entries(NA_PROPS)) frames[`na_${k}`] = { x, y, w, h, img: naVillage };
 }
 
 // 애니메이션 프레임 목록: name_kind_anim_fN → 없으면 name_anim_fN → 없으면 정지 이미지
@@ -61,7 +76,7 @@ export function draw(ctx, name, x, y, opt = {}) {
   if (opt.rot) ctx.rotate(opt.rot);
   if (opt.flip) ctx.scale(-1, 1);
   const ax = opt.anchorX ?? 0.5, ay = opt.anchorY ?? 1;
-  ctx.drawImage(opt.src || sheet, f.x, f.y, f.w, f.h, -f.w * s * ax, -f.h * s * ay, f.w * s, f.h * s);
+  ctx.drawImage(opt.src || f.img || sheet, f.x, f.y, f.w, f.h, -f.w * s * ax, -f.h * s * ay, f.w * s, f.h * s);
   ctx.restore();
 }
 

@@ -1,0 +1,5 @@
+Ninja Adventure - Asset Pack by Pixel-boy & AAA
+https://pixel-boy.itch.io/ninja-adventure-asset-pack
+https://github.com/pixel-boy/NinjaAdventure
+License: Creative Commons Zero (CC0) — free for commercial use, credit appreciated but not required.
+Used here: content/map/tileset_floor.png, content/map/tileset_village_abandoned.png, audio/music/*.ogg

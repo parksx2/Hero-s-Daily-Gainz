@@ -205,12 +205,12 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 /* ── 휴식 타이머 ─────────────────────────────────── */
 .rest-wrap { position: absolute; left: 0; right: 0; bottom: calc(146px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 3; }
 .rest-timer { text-align: center; pointer-events: none;
-  font-family: Galmuri14, monospace; font-size: 45px; line-height: 1; color: #ffffff;
+  font-family: Galmuri11, monospace; font-weight: bold; font-size: 48px; line-height: 1; color: #ffffff;
   text-shadow: 3px 0 0 #000, -3px 0 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 3px 3px 0 #000, -3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000; }
 .rest-timer::after { content: attr(data-hint); display: block; font-family: Galmuri11, monospace; font-size: 12px; margin-top: 6px; color: var(--muted);
   text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; }
 .rest-timer:not(.running):not(.done) { opacity: .85; }
-.rest-timer.on-light { color: #111; text-shadow: 3px 0 0 #fff, -3px 0 0 #fff, 0 3px 0 #fff, 0 -3px 0 #fff, 3px 3px 0 #fff, -3px -3px 0 #fff, 3px -3px 0 #fff, -3px 3px 0 #fff; }
+.rest-timer.on-light { color: #111; text-shadow: 2px 0 0 #fff, -2px 0 0 #fff, 0 2px 0 #fff, 0 -2px 0 #fff, 2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff; }
 .rest-timer.on-light::after { color: #333; text-shadow: 1px 1px 0 #fff; }
 .rest-timer.warn { color: #ff3b3b; animation: blink .5s steps(2) infinite; }
 .rest-timer.done { color: var(--gold); font-size: 30px; }

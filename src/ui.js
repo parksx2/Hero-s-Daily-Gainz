@@ -1,3 +1,4 @@
+import { sfx } from './audio.js';
 // 작은 DOM 도우미 + 모달/토스트
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -37,6 +38,7 @@ let toastBox;
 export function toast(text, kind = '') {
   if (!toastBox) { toastBox = h('div', { class: 'toasts' }); document.body.append(toastBox); }
   const t = h('div', { class: `toast px-box ${kind}` }, text);
+  if (kind === 'good') sfx('good'); else if (kind === 'bad') sfx('bad');
   toastBox.append(t);
   setTimeout(() => t.classList.add('out'), 2200);
   setTimeout(() => t.remove(), 2600);

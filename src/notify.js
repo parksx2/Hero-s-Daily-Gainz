@@ -4,6 +4,24 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { dbg } from './debuglog.js';
 
 const native = () => Capacitor.isNativePlatform();
+import { sound } from './audio.js';
+
+// 알림음 채널 (안드로이드는 채널별로 소리가 정해짐)
+const CHANNELS = {
+  pixel: { id: 'fq_pixel', name: '득근 퀘스트 (도트 알림음)', sound: 'pixel_beep.wav', importance: 4 },
+  default: { id: 'fq_default', name: '득근 퀘스트 (기본 알림음)', importance: 4 },
+  silent: { id: 'fq_silent', name: '득근 퀘스트 (무음)', importance: 2 },
+};
+let channelsReady = false;
+async function ensureChannels() {
+  if (channelsReady || !native()) return;
+  for (const c of Object.values(CHANNELS)) {
+    try { await LocalNotifications.createChannel({ id: c.id, name: c.name, importance: c.importance, sound: c.sound, vibration: c.id !== 'fq_silent', visibility: 1 }); } catch (e) { dbg('noti', `채널 생성 실패 ${c.id}: ${e.message}`); }
+  }
+  channelsReady = true;
+}
+const channelId = () => (CHANNELS[sound.noti] || CHANNELS.pixel).id;
+
 export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, TEST: 900 };
 
 export async function ensureNotifyPermission() {
@@ -25,7 +43,8 @@ export async function notifyNow(id, title, body) {
   dbg('noti', `${title} / ${body}`);
   try {
     if (native()) {
-      await LocalNotifications.schedule({ notifications: [{ id, title, body, schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true } }] });
+      await ensureChannels();
+      await LocalNotifications.schedule({ notifications: [{ id, title, body, channelId: channelId(), schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true } }] });
       return true;
     }
     if ('Notification' in window && Notification.permission === 'granted') { new Notification(title, { body }); return true; }
@@ -35,7 +54,7 @@ export async function notifyNow(id, title, body) {
 
 export async function notifyAt(id, at, title, body) {
   try {
-    if (native()) await LocalNotifications.schedule({ notifications: [{ id, title, body, schedule: { at: new Date(at), allowWhileIdle: true } }] });
+    if (native()) { await ensureChannels(); await LocalNotifications.schedule({ notifications: [{ id, title, body, channelId: channelId(), schedule: { at: new Date(at), allowWhileIdle: true } }] }); }
     dbg('noti', `예약 ${new Date(at).toLocaleTimeString()} ${title}`);
   } catch (e) { dbg('noti', `예약 실패: ${e.message}`); }
 }
@@ -49,7 +68,8 @@ export async function notifyDaily(id, hour, minute, title, body) {
   try {
     if (native()) {
       await LocalNotifications.cancel({ notifications: [{ id }] }).catch(() => {});
-      await LocalNotifications.schedule({ notifications: [{ id, title, body, schedule: { on: { hour, minute }, allowWhileIdle: true } }] });
+      await ensureChannels();
+      await LocalNotifications.schedule({ notifications: [{ id, title, body, channelId: channelId(), schedule: { on: { hour, minute }, allowWhileIdle: true } }] });
     }
     dbg('noti', `매일 ${hour}:${String(minute).padStart(2, '0')} 알림 등록: ${title}`);
   } catch (e) { dbg('noti', `반복 알림 실패: ${e.message}`); }

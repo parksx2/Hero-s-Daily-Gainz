@@ -1,0 +1,114 @@
+// 소리: 배경음악(파일) + 도트 효과음(코드로 합성) + 설정
+import plainUrl from './assets/music/theme_plain.ogg?url';
+import swampUrl from './assets/music/theme_swamp.ogg?url';
+import dreamUrl from './assets/music/theme_dream.ogg?url';
+import villageUrl from './assets/music/theme_lost_village.ogg?url';
+
+export const TRACKS = { plain: plainUrl, swamp: swampUrl, dream: dreamUrl, village: villageUrl };
+
+const KEY = 'fitquest.sound';
+export const sound = (() => {
+  let s = { bgm: true, bgmVol: 0.5, sfx: true, sfxVol: 0.7, noti: 'pixel' };
+  try { s = { ...s, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+  return s;
+})();
+export function saveSound() { try { localStorage.setItem(KEY, JSON.stringify(sound)); } catch {} applyBgm(); }
+
+// ── 배경음악 ──────────────────────────────────────────────
+let bgmEl = null, curTrack = null, unlocked = false, hidden = false;
+export function playBgm(track) {
+  curTrack = track;
+  applyBgm();
+}
+function applyBgm() {
+  const want = sound.bgm && unlocked && !hidden && curTrack ? TRACKS[curTrack] : null;
+  if (!want) { bgmEl?.pause(); return; }
+  if (!bgmEl) { bgmEl = new Audio(); bgmEl.loop = true; }
+  if (bgmEl.dataset.src !== want) { bgmEl.src = want; bgmEl.dataset.src = want; }
+  bgmEl.volume = sound.bgmVol;
+  bgmEl.play().catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { hidden = document.hidden; applyBgm(); });
+
+// 첫 터치에서 소리 잠금 해제 (브라우저 정책)
+let ctx = null, master = null;
+function unlock() {
+  if (unlocked) return;
+  unlocked = true;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain(); master.connect(ctx.destination);
+  } catch {}
+  applyBgm();
+}
+['pointerdown', 'touchstart', 'keydown'].forEach((e) => window.addEventListener(e, unlock, { once: false, passive: true }));
+
+// ── 효과음 합성 도우미 ───────────────────────────────────────
+function tone({ type = 'square', f = 440, f2 = null, t = 0, dur = 0.1, vol = 0.3, slide = 'exp' }) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  const t0 = ctx.currentTime + t;
+  o.type = type;
+  o.frequency.setValueAtTime(f, t0);
+  if (f2) slide === 'lin' ? o.frequency.linearRampToValueAtTime(f2, t0 + dur) : o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t0 + dur);
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  o.connect(g).connect(master);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+}
+let noiseBuf = null;
+function noise({ t = 0, dur = 0.1, vol = 0.3, hp = 800, lp = 8000 }) {
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    // 8비트 느낌: 샘플을 계단식으로
+    for (let i = 0, v = 0; i < d.length; i++) { if (i % 4 === 0) v = Math.random() * 2 - 1; d[i] = v; }
+  }
+  const src = ctx.createBufferSource(), g = ctx.createGain();
+  const h = ctx.createBiquadFilter(), l = ctx.createBiquadFilter();
+  h.type = 'highpass'; h.frequency.value = hp; l.type = 'lowpass'; l.frequency.value = lp;
+  const t0 = ctx.currentTime + t;
+  src.buffer = noiseBuf;
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  src.connect(h).connect(l).connect(g).connect(master);
+  src.start(t0); src.stop(t0 + dur + 0.02);
+}
+
+// 직업별 공격·스킬 + 공용 효과음
+const SFX = {
+  // 전사: 묵직한 베기 / 회전베기
+  warrior_atk: () => { noise({ dur: 0.08, vol: 0.25, hp: 600, lp: 3000 }); tone({ f: 220, f2: 90, dur: 0.1, vol: 0.18 }); },
+  warrior_skill: () => { noise({ dur: 0.35, vol: 0.25, hp: 300, lp: 2500 }); [196, 262, 330, 392].forEach((f, i) => tone({ f, t: i * 0.06, dur: 0.08, vol: 0.18 })); },
+  // 궁수: 시위 소리 / 삼연사
+  archer_atk: () => { tone({ type: 'triangle', f: 1400, f2: 500, dur: 0.07, vol: 0.25 }); noise({ dur: 0.04, vol: 0.12, hp: 3000 }); },
+  archer_skill: () => { [0, 0.09, 0.18].forEach((t) => tone({ type: 'triangle', f: 1600, f2: 600, t, dur: 0.07, vol: 0.22 })); tone({ f: 880, f2: 1320, t: 0.27, dur: 0.1, vol: 0.12 }); },
+  // 마법사: 마법 구체 / 화염 폭발
+  mage_atk: () => { tone({ type: 'sine', f: 500, f2: 1500, dur: 0.12, vol: 0.22 }); tone({ type: 'square', f: 1000, f2: 2000, dur: 0.06, vol: 0.05 }); },
+  mage_skill: () => { tone({ type: 'sine', f: 300, f2: 1200, dur: 0.25, vol: 0.2 }); noise({ t: 0.22, dur: 0.45, vol: 0.35, hp: 60, lp: 1200 }); tone({ f: 110, f2: 40, t: 0.22, dur: 0.4, vol: 0.2 }); },
+  // 도적: 짧은 찌르기 / 그림자 연격
+  rogue_atk: () => { noise({ dur: 0.03, vol: 0.2, hp: 2500 }); tone({ f: 1800, f2: 900, dur: 0.04, vol: 0.12 }); },
+  rogue_skill: () => { tone({ type: 'sine', f: 1200, f2: 200, dur: 0.15, vol: 0.15 }); [0.12, 0.23, 0.34, 0.45].forEach((t, i) => { noise({ t, dur: 0.03, vol: 0.2, hp: 2500 }); tone({ f: 1400 + i * 200, t, dur: 0.04, vol: 0.1 }); }); },
+  // 공용
+  hit: () => noise({ dur: 0.035, vol: 0.12, hp: 1500, lp: 6000 }),
+  kill: () => { tone({ f: 660, f2: 220, dur: 0.12, vol: 0.14 }); noise({ dur: 0.08, vol: 0.1, hp: 400, lp: 2000 }); },
+  coin: () => { tone({ f: 988, dur: 0.06, vol: 0.12 }); tone({ f: 1319, t: 0.06, dur: 0.12, vol: 0.12 }); },
+  levelup: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ f, t: i * 0.08, dur: 0.12, vol: 0.18 })),
+  mapchange: () => [392, 330, 262, 392, 523].forEach((f, i) => tone({ type: 'triangle', f, t: i * 0.1, dur: 0.12, vol: 0.2 })),
+  timer_end: () => { tone({ f: 880, dur: 0.12, vol: 0.25 }); tone({ f: 880, t: 0.2, dur: 0.12, vol: 0.25 }); tone({ f: 1320, t: 0.4, dur: 0.32, vol: 0.25 }); }, // 삐삐빅
+  tick: () => tone({ f: 1760, dur: 0.03, vol: 0.08 }),
+  ui: () => tone({ f: 660, f2: 990, dur: 0.05, vol: 0.1 }),
+  good: () => [784, 1047].forEach((f, i) => tone({ f, t: i * 0.08, dur: 0.1, vol: 0.15 })),
+  bad: () => [330, 247].forEach((f, i) => tone({ f, t: i * 0.1, dur: 0.14, vol: 0.15 })),
+};
+
+// 너무 많은 소리가 겹치지 않게 제한
+const lastAt = {};
+export function sfx(name, { force = false } = {}) {
+  if (!ctx || !master || hidden) return;
+  if (!sound.sfx && !force) return;
+  const now = performance.now();
+  if (now - (lastAt[name] || 0) < (name === 'hit' ? 60 : 40)) return;
+  lastAt[name] = now;
+  master.gain.value = force && !sound.sfx ? 0.6 : sound.sfxVol;
+  try { SFX[name]?.(); } catch {}
+}
+export const SFX_NAMES = Object.keys(SFX);

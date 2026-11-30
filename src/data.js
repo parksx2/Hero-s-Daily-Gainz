@@ -162,14 +162,21 @@ export function bandForLevel(lv) {
   return b;
 }
 
-// ── 맵 (0x72 타일을 색 보정해서 테마별로 다르게) ─────────────────
+// ── 맵 ──────────────────────────────────────────────────────
+// dungeon: 0x72 던전 타일(색 보정) / outdoor: Ninja Adventure(CC0) 실외 타일
+// floors(실외): tileset_floor.png 의 [x, y] 격자 좌표, light: 밝은 맵(타이머 글자 검정)
 export const MAPS = [
-  { name: '지하 감옥', light: false, filter: 'none', floors: [1, 1, 1, 2, 3, 4, 5, 6, 7, 8], props: ['crate', 'skull', 'column'], bg: '#25131a' },
-  { name: '이끼 동굴', filter: 'hue-rotate(75deg) saturate(1.4) brightness(0.95)', floors: [1, 1, 4, 5, 6, 7], props: ['wall_goo_base', 'skull', 'crate'], bg: '#13200f' },
-  { name: '얼음 동굴', filter: 'hue-rotate(165deg) saturate(1.2) brightness(1.15)', floors: [1, 1, 1, 2, 3, 8], props: ['column', 'skull', 'crate'], bg: '#0f1a26' },
-  { name: '용암 지대', filter: 'sepia(0.5) hue-rotate(-25deg) saturate(2.2) brightness(0.9)', floors: [1, 4, 5, 6, 7, 8], props: ['floor_spikes_anim_f3', 'skull', 'column'], bg: '#2a0d08' },
-  { name: '공허의 회랑', filter: 'hue-rotate(235deg) saturate(1.3) brightness(0.85)', floors: [1, 1, 2, 3, 7], props: ['column', 'skull', 'hole'], bg: '#160f26' },
+  { name: '초원', kind: 'outdoor', light: true, bgm: 'plain', bg: '#8cbf4a', floors: [[0, 12], [0, 12], [0, 12], [0, 12], [1, 12], [2, 12], [3, 12], [4, 12]], props: ['bush1', 'bush2', 'tuft', 'tuft2', 'rock_s', 'stump', 'tree_small', 'leaves'], edge: ['tree_big', 'tree_b2'] },
+  { name: '지하 감옥', kind: 'dungeon', light: false, bgm: 'village', filter: 'none', floors: [1, 1, 1, 2, 3, 4, 5, 6, 7, 8], props: ['crate', 'skull', 'column'], bg: '#25131a' },
+  { name: '사막', kind: 'outdoor', light: true, bgm: 'village', bg: '#e9a35a', floors: [[0, 5], [0, 5], [0, 5], [1, 5], [2, 5], [3, 5], [4, 5]], props: ['rock_s', 'rock_m', 'rocks2', 'boulder', 'stump'], edge: ['boulder', 'rocks2'], propFilter: 'sepia(0.35) saturate(1.2)' },
+  { name: '이끼 동굴', kind: 'dungeon', light: false, bgm: 'swamp', filter: 'hue-rotate(75deg) saturate(1.4) brightness(0.95)', floors: [1, 1, 4, 5, 6, 7], props: ['wall_goo_base', 'skull', 'crate'], bg: '#13200f' },
+  { name: '설원', kind: 'outdoor', light: true, bgm: 'dream', bg: '#eeeaf4', floors: [[0, 19], [0, 19], [0, 19], [1, 19], [2, 19], [3, 19], [4, 19]], props: ['rock_s', 'rock_m', 'stump', 'tree_small', 'rocks2'], edge: ['tree_big', 'tree_b2'], propFilter: 'saturate(0.25) brightness(1.25) hue-rotate(160deg)' },
+  { name: '얼음 동굴', kind: 'dungeon', light: false, bgm: 'dream', filter: 'hue-rotate(165deg) saturate(1.2) brightness(1.15)', floors: [1, 1, 1, 2, 3, 8], props: ['column', 'skull', 'crate'], bg: '#0f1a26' },
+  { name: '늪지대', kind: 'outdoor', light: false, bgm: 'swamp', bg: '#7a5a43', floors: [[11, 19], [11, 19], [12, 19], [13, 19], [14, 19], [15, 19]], props: ['bush1', 'tuft', 'tuft2', 'log', 'stump', 'leaves'], edge: ['tree_b2', 'tree_big'], propFilter: 'saturate(0.8) brightness(0.8) hue-rotate(20deg)' },
+  { name: '용암 지대', kind: 'dungeon', light: false, bgm: 'village', filter: 'sepia(0.5) hue-rotate(-25deg) saturate(2.2) brightness(0.9)', floors: [1, 4, 5, 6, 7, 8], props: ['floor_spikes_anim_f3', 'skull', 'column'], bg: '#2a0d08' },
+  { name: '공허의 회랑', kind: 'dungeon', light: false, bgm: 'dream', filter: 'hue-rotate(235deg) saturate(1.3) brightness(0.85)', floors: [1, 1, 2, 3, 7], props: ['column', 'skull', 'hole'], bg: '#160f26' },
 ];
+
 
 // ── 운동 종목별 세부 운동 (기본 화면 드롭다운) ──────────────────
 export const EXERCISES = {

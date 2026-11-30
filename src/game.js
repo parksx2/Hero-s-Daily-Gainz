@@ -21,6 +21,7 @@ import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily,
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
+import { sfx, playBgm, sound, saveSound } from './audio.js';
 
 const BOSS_NAMES = { big_zombie: '거대 좀비', ogre: '오우거', big_demon: '대악마' };
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -80,8 +81,11 @@ export function runGame(root, onReset) {
     onMapChange: (idx) => {
       const f = s().field; f.map = idx; f.meters = 0; f.mapKills = 0; f.stage += 1;
       pushLog(`${MAPS[idx].name}(으)로 이동`); dirty = true;
+      playBgm(MAPS[idx].bgm);
+      setTimeout(() => checkBrightness(), 50);
     },
     bottomInset: () => nav.getBoundingClientRect().height || 70,
+    sfx: (n) => sfx(n),
   });
   const saveTimer = setInterval(() => { if (dirty) { dirty = false; store.save(); } }, 3000);
 
@@ -161,7 +165,7 @@ export function runGame(root, onReset) {
   let advNotified = s().tier;
   function afterXp(r) {
     if (r?.levelUps) {
-      toast(`레벨 업! Lv.${s().lv}`, 'good');
+      toast(`레벨 업! Lv.${s().lv}`); sfx('levelup');
       if (canAdvance() && advNotified < tierForLevel(s().lv)) {
         advNotified = tierForLevel(s().lv);
         setTimeout(() => modal({
@@ -205,6 +209,7 @@ export function runGame(root, onReset) {
     const n = cur ? setsToday(cur.sport, cur.name).length : 0;
     exSets.textContent = cur ? (n ? `오늘 ${n}세트 완료 · 세트 끝나면 화면 탭` : '세트가 끝나면 화면을 탭 → 기록 + 휴식 시작') : '';
     paintSetRow();
+    checkBrightness();
     exBox.classList.toggle('on-light', timerEl.classList.contains('on-light'));
     if (!on) return;
     let left = restSec();
@@ -213,9 +218,10 @@ export function runGame(root, onReset) {
       if (left <= 0) {
         rest.running = false; rest.doneAt = Date.now();
         try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {}
-        beep();
+        sfx('timer_end', { force: sound.noti !== 'silent' });
       }
     }
+    if (rest.running && left <= 5 && left > 0 && left !== rest.lastTick) { rest.lastTick = left; sfx('tick'); }
     const done = rest.doneAt && Date.now() - rest.doneAt < 4000;
     timerEl.textContent = done ? '세트 시작!' : fmtRest(Math.max(0, left));
     timerEl.classList.toggle('warn', rest.running && left <= 10);
@@ -223,21 +229,12 @@ export function runGame(root, onReset) {
     timerEl.classList.toggle('done', !!done);
     timerEl.dataset.hint = rest.running ? '탭하면 리셋' : done ? '' : '화면을 탭하면 시작';
   }
-  function beep() {
-    try {
-      const A = new (window.AudioContext || window.webkitAudioContext)();
-      [0, 0.25, 0.5].forEach((t, i) => {
-        const o = A.createOscillator(), g = A.createGain();
-        o.type = 'square'; o.frequency.value = i === 2 ? 1320 : 880;
-        g.gain.setValueAtTime(0.08, A.currentTime + t); g.gain.setValueAtTime(0, A.currentTime + t + 0.15);
-        o.connect(g).connect(A.destination); o.start(A.currentTime + t); o.stop(A.currentTime + t + 0.16);
-      });
-    } catch {}
-  }
+
   // 배경 밝기에 맞춰 글자색 (맵 테마 정보 사용 — 캔버스 픽셀을 읽으면 느려져서 쓰지 않음)
   function checkBrightness() { timerEl.classList.toggle('on-light', field.isLight()); }
   const restTimer = setInterval(updateRest, 200);
   const brightTimer = setInterval(checkBrightness, 2000);
+  setTimeout(() => checkBrightness(), 0);
 
   // 현재 운동의 입력값 (없으면 지난 기록 → 기본값)
   function curValues() {
@@ -927,6 +924,7 @@ export function runGame(root, onReset) {
           h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; store.save(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
       )),
       addSportButton(),
+      soundCard(),
       h('div', { class: 'card px-box small' },
         h('b', {}, '체력 규칙'),
         h('p', {}, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}. 체력이 0이 되면 쓰러지고, ${REVIVE_COST}G로 부활할 수 있어요.`),
@@ -936,11 +934,30 @@ export function runGame(root, onReset) {
       h('div', { class: 'card px-box small muted' },
         h('b', {}, '크레딧'),
         h('p', {}, '그래픽: 16x16 DungeonTileset II by 0x72 (CC0)'),
+        h('p', {}, '실외 맵·배경음악: Ninja Adventure by Pixel-boy & AAA (CC0)'),
+        h('p', {}, '효과음: 앱에서 직접 합성'),
         h('p', {}, '글꼴: Galmuri by Lee Minseo (SIL OFL 1.1)'),
         h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
       ),
     );
   }
+  function soundCard() {
+    const vols = [[0.25, '작게'], [0.5, '보통'], [0.75, '크게'], [1, '최대']];
+    const onoff = (key) => h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) =>
+      h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); refreshTab(); } }, l)));
+    const vol = (key) => h('div', { class: 'chips' }, vols.map(([v, l]) =>
+      h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); if (key === 'sfxVol') sfx(`${s().cls}_skill`); refreshTab(); } }, l)));
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, icon('wall_fountain_top_1', 2), h('b', {}, '소리')),
+      h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), onoff('bgm'), sound.bgm && vol('bgmVol'),
+      h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), onoff('sfx'), sound.sfx && vol('sfxVol'),
+      h('div', { class: 'small' }, '알림음 (휴식 타이머 종료·식단·보스 알림)'),
+      h('div', { class: 'chips' }, [['pixel', '도트 삐삐빅'], ['default', '폰 기본음'], ['silent', '무음']].map(([v, l]) =>
+        h('button', { class: `chip ${sound.noti === v ? 'on' : ''}`, onclick: () => { sound.noti = v; saveSound(); if (v !== 'silent') sfx('timer_end', { force: true }); refreshTab(); } }, l))),
+      h('div', { class: 'row wrap' }, ['warrior', 'archer', 'mage', 'rogue'].map((c) => h('button', { class: 'btn sm', onclick: () => { sfx(`${c}_atk`, { force: true }); setTimeout(() => sfx(`${c}_skill`, { force: true }), 350); } }, `${CLASSES[c].name} 소리`))),
+    );
+  }
+
   function freqEdit(sp) {
     const box = h('div', { class: 'chips' });
     const paint = () => { clear(box); for (let n = 1; n <= 7; n++) box.append(h('button', { class: `chip ${sp.freq === n ? 'on' : ''}`, onclick: () => { sp.freq = n; store.save(); paint(); } }, `${n}`)); };
@@ -1083,6 +1100,7 @@ export function runGame(root, onReset) {
   document.addEventListener('visibilitychange', onVis);
 
   function destroy() {
+    playBgm(null);
     field.destroy(); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
   }
@@ -1090,6 +1108,7 @@ export function runGame(root, onReset) {
   paintNav();
   updateHud();
   syncDietNotice();
+  playBgm(MAPS[s().field.map % MAPS.length].bgm);
   if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
   const first = dailyTick();
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);

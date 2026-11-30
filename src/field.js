@@ -17,6 +17,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function createField(canvas, hooks) {
   const { getState, onKill, onMove, onMapChange } = hooks;
+  const sfx = (n) => hooks.sfx?.(n);
   const ctx = canvas.getContext('2d');
   let W = 130, H = 280, scale = 3;
   let raf = 0, last = 0, running = true;
@@ -54,10 +55,12 @@ export function createField(canvas, hooks) {
     const key = `${mapIdx}:${ix}`;
     if (!cols.has(key)) {
       const m = MAPS[mapIdx];
-      const rows = Array.from({ length: 60 }, () => `floor_${pick(m.floors)}`);
-      const banner = Math.random() < 0.1 ? pick(['wall_banner_red', 'wall_banner_blue', 'wall_banner_green', 'wall_banner_yellow']) : null;
-      const prop = Math.random() < 0.12 ? { name: pick(m.props), fy: Math.random() } : null;
-      cols.set(key, { rows, banner, prop });
+      const out = m.kind === 'outdoor';
+      const rows = Array.from({ length: 60 }, () => { const f = pick(m.floors); return out ? `naf_${f[0]}_${f[1]}` : `floor_${f}`; });
+      const banner = !out && Math.random() < 0.1 ? pick(['wall_banner_red', 'wall_banner_blue', 'wall_banner_green', 'wall_banner_yellow']) : null;
+      const prop = Math.random() < (out ? 0.3 : 0.12) ? { name: out ? `na_${pick(m.props)}` : pick(m.props), fy: Math.random(), dx: Math.floor(Math.random() * 10) } : null;
+      const edge = out && ix % 3 === 0 ? `na_${pick(m.edge)}` : null;
+      cols.set(key, { rows, banner, prop, edge });
       if (cols.size > 400) cols.delete(cols.keys().next().value);
     }
     return cols.get(key);
@@ -94,10 +97,12 @@ export function createField(canvas, hooks) {
     m.x += 3 * hero.face;
     addFloat(String(Math.max(1, Math.round(dmg))), m.x + rng(-3, 3), m.y - (frames[mobFrame(m)]?.h || 16) - 2, color);
     burst(m.x, m.y - 8, '#ffffff', 3, 25);
+    sfx('hit');
     if (m.isBoss) return;
     if (m.hp <= 0) {
       m.dying = 0.001;
       burst(m.x, m.y - 8, m.elite ? '#f7c548' : '#c9c9c9', m.elite ? 18 : 10);
+      sfx('kill');
       const r = onKill(m.elite);
       if (r) {
         if (r.gained) addFloat(`+${r.gained}XP`, m.x, m.y - 24, '#f7c548');
@@ -116,6 +121,7 @@ export function createField(canvas, hooks) {
     const dmg = heroDamage(st.lv, st.tier, cls.dmg);
     hero.atkN++;
     const isSkill = hero.atkN % SKILL_EVERY === 0;
+    sfx(`${st.cls}_${isSkill ? 'skill' : 'atk'}`);
     if (isSkill) {
       addFloat(cls.skill + '!', hero.x, hero.y - 30, '#7cf0ff', 8);
       if (st.cls === 'warrior') {
@@ -176,6 +182,7 @@ export function createField(canvas, hooks) {
     cols.clear();
     metersAcc = 0; mapKills = 0;
     onMapChange?.(mapIdx);
+    sfx('mapchange');
     banner = { text: `◆ ${MAPS[mapIdx].name} ◆`, life: 2.2 };
     fadeDir = -1;
   }
@@ -358,32 +365,48 @@ export function createField(canvas, hooks) {
     heroLabel = null;
     const cls = CLASSES[st.cls];
     const theme = MAPS[mapIdx];
-    const src = tintedSheet(theme.filter);
+    const src = tintedSheet(theme.kind === 'outdoor' ? theme.propFilter : theme.filter);
     const sx = shake > 0 ? rng(-1.5, 1.5) : 0, sy = shake > 0 ? rng(-1.5, 1.5) : 0;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, W, H);
     ctx.translate(Math.round(-cam + sx) , Math.round(sy));
 
-    // 벽 + 바닥 + 소품
+    // 바닥 + (던전: 벽 / 실외: 숲 가장자리) + 소품
+    const out = theme.kind === 'outdoor';
+    const srcOf = (name, isProp = true) => (frames[name]?.img ? (isProp ? tintedSheet(theme.propFilter, frames[name].img) : frames[name].img) : src);
     const c0 = Math.floor(cam / TILE) - 1, c1 = c0 + Math.ceil(W / TILE) + 3;
     for (let ix = c0; ix < c1; ix++) {
       const col = column(ix);
       const x = ix * TILE;
-      for (let y = wallBottom - TILE; y > -TILE; y -= TILE) draw(ctx, 'wall_mid', x, y, { anchorX: 0, src });
-      draw(ctx, 'wall_mid', x, wallBottom, { anchorX: 0, src });
-      draw(ctx, 'wall_top_mid', x, wallBottom - TILE * 2 + 2, { anchorX: 0, src });
-      if (col.banner) draw(ctx, col.banner, x, wallBottom, { anchorX: 0, src });
-      let r = 0;
-      for (let y = wallBottom; y < H + TILE; y += TILE) draw(ctx, col.rows[r++ % 60], x, y + TILE, { anchorX: 0, src });
+      if (out) {
+        let r = 0;
+        for (let y = 0; y < H + TILE; y += TILE) { const n = col.rows[r++ % 60]; draw(ctx, n, x, y + TILE, { anchorX: 0, src: srcOf(n, false) }); }
+      } else {
+        for (let y = wallBottom - TILE; y > -TILE; y -= TILE) draw(ctx, 'wall_mid', x, y, { anchorX: 0, src });
+        draw(ctx, 'wall_mid', x, wallBottom, { anchorX: 0, src });
+        draw(ctx, 'wall_top_mid', x, wallBottom - TILE * 2 + 2, { anchorX: 0, src });
+        if (col.banner) draw(ctx, col.banner, x, wallBottom, { anchorX: 0, src });
+        let r = 0;
+        for (let y = wallBottom; y < H + TILE; y += TILE) draw(ctx, col.rows[r++ % 60], x, y + TILE, { anchorX: 0, src });
+      }
     }
-    for (let ix = c0; ix < c1; ix++) {
+    if (out) {
+      // 위쪽 숲 가장자리 (두 줄로 겹쳐 그림)
+      for (let ix = c0 - 3; ix < c1; ix++) {
+        const col = column(ix);
+        if (col.edge) {
+          draw(ctx, col.edge, ix * TILE + 8, wallBottom - 18, { src: srcOf(col.edge) });
+          draw(ctx, col.edge, ix * TILE + 32, wallBottom + 4, { src: srcOf(col.edge) });
+        }
+      }
+    }
+    for (let ix = c0 - 2; ix < c1; ix++) {
       const col = column(ix);
-      if (col.prop) draw(ctx, col.prop.name, ix * TILE + 8, playTop + col.prop.fy * (playBottom - playTop), { src, alpha: 0.9 });
+      if (col.prop) draw(ctx, col.prop.name, ix * TILE + 8 + col.prop.dx, playTop + 10 + col.prop.fy * (playBottom - playTop - 10), { src: srcOf(col.prop.name), alpha: 0.95 });
     }
     // 벽 아래 그림자
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(cam - 20, wallBottom, W + 40, 4);
+    if (!out) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(cam - 20, wallBottom, W + 40, 4); }
 
     // 엔티티 (y 정렬)
     const ents = [...mobs.map((m) => ({ y: m.y, m })), { y: hero.y, hero: true }];
@@ -427,6 +450,11 @@ export function createField(canvas, hooks) {
 
     // 화면 고정 요소
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    if (theme.kind === 'outdoor') {
+      const tg = ctx.createLinearGradient(0, 0, 0, wallBottom + 10);
+      tg.addColorStop(0, 'rgba(10,20,10,0.55)'); tg.addColorStop(1, 'rgba(10,20,10,0)');
+      ctx.fillStyle = tg; ctx.fillRect(0, 0, W, wallBottom + 10);
+    }
     const grad = ctx.createLinearGradient(0, playBottom, 0, H);
     grad.addColorStop(0, 'rgba(20,10,16,0)'); grad.addColorStop(1, 'rgba(20,10,16,0.8)');
     ctx.fillStyle = grad; ctx.fillRect(0, playBottom, W, H - playBottom);
@@ -548,6 +576,7 @@ export function createField(canvas, hooks) {
     forceMapChange() { changeMap(); },
     mapName() { return MAPS[mapIdx].name; },
     isLight() { return !!MAPS[mapIdx].light; },
+    mapIndex() { return mapIdx; },
     progress() { return { meters: Math.floor(metersAcc), kills: mapKills }; },
     resize,
   };
