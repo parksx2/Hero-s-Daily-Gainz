@@ -357,6 +357,13 @@ export function runGame(root, onReset) {
   timerEl.addEventListener('click', async (e) => {
     if (e.target.closest('.ex-move')) return;
     const w = ws();
+    // 운동을 안 고른 채로는 시작하지 않음 (기록이 안 남아서) → 먼저 고르게 하고, 고르면 바로 시작
+    if (!s().current && (w.phase === 'idle' || w.phase === 'ready')) {
+      toast('먼저 지금 하는 운동을 골라주세요');
+      await openExercisePicker();
+      if (s().current) startWork();
+      return;
+    }
     if (w.phase === 'idle' || w.phase === 'ready') return startWork();
     if (w.phase === 'rest') return toast('휴식 중이에요 · 아래 "휴식 건너뛰기"로 바로 다음 세트를 시작할 수 있어요');
     if (w.phase === 'work') {
