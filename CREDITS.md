@@ -4,6 +4,7 @@
 |---|---|---|---|
 | 캐릭터·몬스터·무기·던전 타일 (src/assets/0x72) | 0x72 (Robert) | CC0 1.0 (출처 표기 불필요, 상업 이용 가능) | https://0x72.itch.io/dungeontileset-ii |
 | 실외 맵 타일·소품, 배경음악 4곡 (src/assets/na, src/assets/music) | Pixel-boy & AAA — Ninja Adventure | CC0 1.0 | https://pixel-boy.itch.io/ninja-adventure-asset-pack · https://github.com/pixel-boy/NinjaAdventure |
+| 동굴 맵 타일 — 이끼 동굴·얼음 동굴·용암 지대·공허의 회랑 (src/assets/dcss) | Dungeon Crawl Stone Soup tile artists (crawl/tiles, Oct-5-2010 release) | CC0 1.0 | https://github.com/crawl/tiles |
 | 도트 한글 글꼴 Galmuri (src/assets/fonts) | 이민서 (quiple) | SIL OFL 1.1 (글꼴 단독 판매만 금지) | https://github.com/quiple/galmuri |
 | 지도 | OpenStreetMap contributors | ODbL (지도 위 출처 표기 필수, 자동 표시됨) | https://www.openstreetmap.org/copyright |
 | 지도 라이브러리 Leaflet | Volodymyr Agafonkin | BSD-2 | https://leafletjs.com |

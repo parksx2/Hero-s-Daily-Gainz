@@ -935,6 +935,7 @@ export function runGame(root, onReset) {
         h('b', {}, '크레딧'),
         h('p', {}, '그래픽: 16x16 DungeonTileset II by 0x72 (CC0)'),
         h('p', {}, '실외 맵·배경음악: Ninja Adventure by Pixel-boy & AAA (CC0)'),
+        h('p', {}, '동굴 맵 타일: Dungeon Crawl Stone Soup tiles (CC0)'),
         h('p', {}, '효과음: 앱에서 직접 합성'),
         h('p', {}, '글꼴: Galmuri by Lee Minseo (SIL OFL 1.1)'),
         h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
