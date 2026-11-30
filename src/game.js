@@ -1176,7 +1176,7 @@ export function runGame(root, onReset) {
     if (!calSel) calSel = today;
     const [y, m] = calMonth.split('-').map(Number);
     const first = new Date(y, m - 1, 1), nDays = new Date(y, m, 0).getDate();
-    const lead = (first.getDay() + 6) % 7; // 월요일 시작
+    const lead = first.getDay(); // 일요일 시작 (한국 달력)
     const cells = [];
     for (let i = 0; i < lead; i++) cells.push(h('div', { class: 'cal-cell empty' }));
     let monthDays = 0;
@@ -1193,7 +1193,7 @@ export function runGame(root, onReset) {
     const move = (dm) => { const d = new Date(y, m - 1 + dm, 1); calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; refreshTab(); };
     return h('div', {},
       h('div', { class: 'row space cal-head' }, h('button', { class: 'btn sm', onclick: () => move(-1) }, '◀'), h('b', {}, `${y}년 ${m}월 · 운동 ${monthDays}일`), h('button', { class: 'btn sm', onclick: () => move(1) }, '▶')),
-      h('div', { class: 'cal-grid' }, ['월', '화', '수', '목', '금', '토', '일'].map((w) => h('div', { class: 'cal-wd' }, w)), cells),
+      h('div', { class: 'cal-grid' }, ['일', '월', '화', '수', '목', '금', '토'].map((w, i) => h('div', { class: `cal-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}` }, w)), cells),
       h('p', { class: 'small muted' }, Object.keys(st.sports).map((id) => h('span', {}, h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] } }), ` ${SPORTS[id].name}  `)), '☠ 보스 처치 · ★ 최고 기록. 날짜를 누르면 그날 기록이 아래에 나와요.'),
       dayTimeline(calSel));
   }

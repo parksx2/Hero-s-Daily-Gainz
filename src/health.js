@@ -84,7 +84,9 @@ export async function syncHealth() {
       res.hearts += n;
     }
     // 걸음 수: 하루 2000보마다 1하트 (하루 최대 5)
-    const { aggregatedData } = await H.queryAggregated({ startDate: from.toISOString(), endDate: to.toISOString(), dataType: 'steps', bucket: 'day' });
+    // 하루 단위로 정확히 자르려면 시작을 그날 0시로 맞춰야 함 (안 그러면 0:55~다음날 0:55처럼 날짜가 섞임)
+    const dayFrom = new Date(from); dayFrom.setHours(0, 0, 0, 0);
+    const { aggregatedData } = await H.queryAggregated({ startDate: dayFrom.toISOString(), endDate: to.toISOString(), dataType: 'steps', bucket: 'day' });
     for (const b of aggregatedData || []) {
       const day = dayKey(new Date(b.startDate).getTime());
       if (new Date(b.endDate).getTime() <= (s.hc.since || 0)) continue;

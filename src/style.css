@@ -351,3 +351,4 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .dex-q { font-size: 26px; color: var(--muted); }
 .ach-bar i { background: #b8862a; } .ach-bar span { line-height: 12px; font-size: 11px; }
 .boss-preview { display: flex; gap: 10px; align-items: center; padding: 8px; margin-top: 8px; } .boss-preview p { margin: 2px 0; }
+.cal-wd.sun { color: #ff6b6b; } .cal-wd.sat { color: #6bb8ff; }
