@@ -1,5 +1,6 @@
 import './fonts.css';
 import './style.css';
+import './debuglog.js';
 import { loadAtlas } from './atlas.js';
 import { store } from './store.js';
 import { runOnboarding } from './onboarding.js';

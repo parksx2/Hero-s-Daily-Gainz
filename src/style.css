@@ -187,3 +187,32 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .px-pin i { display: block; width: 14px; height: 14px; margin: 0 3px; background: var(--red); box-shadow: 0 0 0 2px #000; transform: rotate(45deg); }
 .px-pin.sel i { background: var(--gold); width: 18px; height: 18px; margin: 0 1px; }
 .leaflet-container { font-family: Galmuri11, monospace; }
+
+/* ── 보스 도전 ───────────────────────────────────── */
+.boss-btn { position: absolute; right: 8px; bottom: calc(86px + var(--safe-bottom)); z-index: 3; background: #6b1f2a; flex-direction: column; gap: 2px; padding: 8px 10px; }
+.boss-btn canvas { height: 28px; width: auto; }
+.boss-panel { position: absolute; left: 6px; right: 6px; top: calc(98px + var(--safe-top)); z-index: 3; }
+.boss-box { padding: 10px 12px; background: rgba(43, 27, 36, 0.94); }
+.boss-name { font-family: Galmuri14; font-weight: normal; font-size: 15px; color: var(--red); }
+.bar.boss { height: 16px; }
+.bar.boss i { background: linear-gradient(#e0524f, #a8302e); }
+.bar.boss span { line-height: 16px; }
+.boss-time { font-size: 12px; margin: 4px 0; }
+.btn.grow { flex: 1; }
+.dbg-out { background: #140a0f; padding: 6px 8px; margin: 6px 0; font-size: 12px; max-height: 200px; overflow-y: auto; word-break: break-all; }
+.card > b { display: block; margin-bottom: 4px; }
+
+/* ── 휴식 타이머 ─────────────────────────────────── */
+.rest-timer { position: absolute; left: 0; right: 0; bottom: calc(150px + var(--safe-bottom)); text-align: center; pointer-events: none; z-index: 2;
+  font-family: Galmuri14, monospace; font-size: 45px; line-height: 1; color: #ffffff;
+  text-shadow: 3px 0 0 #000, -3px 0 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 3px 3px 0 #000, -3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000; }
+.rest-timer::after { content: attr(data-hint); display: block; font-family: Galmuri11, monospace; font-size: 12px; margin-top: 6px; color: var(--muted);
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; }
+.rest-timer:not(.running):not(.done) { opacity: .85; }
+.rest-timer.on-light { color: #111; text-shadow: 3px 0 0 #fff, -3px 0 0 #fff, 0 3px 0 #fff, 0 -3px 0 #fff, 3px 3px 0 #fff, -3px -3px 0 #fff, 3px -3px 0 #fff, -3px 3px 0 #fff; }
+.rest-timer.on-light::after { color: #333; text-shadow: 1px 1px 0 #fff; }
+.rest-timer.warn { color: #ff3b3b; animation: blink .5s steps(2) infinite; }
+.rest-timer.done { color: var(--gold); font-size: 30px; }
+@keyframes blink { 50% { opacity: .55; } }
+.timer-btn { position: absolute; left: 8px; bottom: calc(86px + var(--safe-bottom)); z-index: 3; background: #1f3a5a; flex-direction: column; gap: 2px; padding: 8px 10px; }
+.timer-btn canvas { height: 28px; width: auto; }

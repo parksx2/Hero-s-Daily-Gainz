@@ -3,6 +3,20 @@ import sheetUrl from './assets/0x72/0x72_DungeonTilesetII_v1.7.png?url';
 import listText from './assets/0x72/tile_list_v1.7?raw';
 
 export const frames = {};
+
+// 맵 테마용 색 보정 시트 (캐시)
+const tinted = {};
+export function tintedSheet(filter) {
+  if (!filter || filter === 'none' || !sheet) return sheet;
+  if (tinted[filter]) return tinted[filter];
+  const c = document.createElement('canvas');
+  c.width = sheet.width; c.height = sheet.height;
+  const g = c.getContext('2d');
+  if (!('filter' in g)) return (tinted[filter] = sheet);
+  g.filter = filter;
+  g.drawImage(sheet, 0, 0);
+  return (tinted[filter] = c);
+}
 export let sheet = null;
 
 export async function loadAtlas() {
@@ -47,7 +61,7 @@ export function draw(ctx, name, x, y, opt = {}) {
   if (opt.rot) ctx.rotate(opt.rot);
   if (opt.flip) ctx.scale(-1, 1);
   const ax = opt.anchorX ?? 0.5, ay = opt.anchorY ?? 1;
-  ctx.drawImage(sheet, f.x, f.y, f.w, f.h, -f.w * s * ax, -f.h * s * ay, f.w * s, f.h * s);
+  ctx.drawImage(opt.src || sheet, f.x, f.y, f.w, f.h, -f.w * s * ax, -f.h * s * ay, f.w * s, f.h * s);
   ctx.restore();
 }
 

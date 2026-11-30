@@ -2,6 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
+  HUNT_XP_DAILY_CAP, killXp, BOSS,
 } from './data.js';
 
 const KEY = 'fitquest.save.v1';
@@ -12,6 +13,7 @@ export const store = {
   s: null,
   load() {
     try { this.s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { this.s = null; }
+    if (this.s) migrate(this.s);
     return this.s;
   },
   save() {
@@ -25,9 +27,27 @@ export const store = {
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };
 
+// 이전 버전 저장 데이터 보정
+function migrate(s) {
+  s.field = { stage: 1, kills: 0, map: 0, meters: 0, mapKills: 0, ...(s.field || {}) };
+  if (s.boss === undefined) s.boss = null;
+  s.timer = { sec: 120, on: true, ...(s.timer || {}) };
+  s.daily.huntXp = s.daily.huntXp || 0;
+  s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
+  if (s.dev.fakeLocation === true) s.dev.fakeLocation = 'inside';
+  // 종목에 새 측정 항목이 생겼거나 빠진 경우 보정
+  for (const [id, sp] of Object.entries(s.sports || {})) {
+    if (!SPORTS[id]) { delete s.sports[id]; continue; }
+    sp.metrics = sp.metrics || {};
+    for (const m of SPORTS[id].metrics) {
+      if (!sp.metrics[m.id]) sp.metrics[m.id] = { cur: m.def, goal: m.def + m.step * 4, goalSetAt: Date.now(), clearedAt: null };
+    }
+  }
+}
+
 // ── 시간 (테스트용 날짜 이동 지원) ──────────────────────────────
 export function now() {
-  return Date.now() + ((store.s?.dev?.dayOffset || 0) * DAY);
+  return Date.now() + ((store.s?.dev?.dayOffset || 0) * DAY) + ((store.s?.dev?.minOffset || 0) * 60000);
 }
 export function dayKey(ts = now()) {
   const d = new Date(ts);
@@ -54,12 +74,14 @@ export function createSave({ nickname, cls, gender, sports }) {
     version: 1, createdAt: t, nickname, cls, gender,
     lv: 1, xp: 0, tier: 0, hp: HP_MAX, gold: START_GOLD, dead: false,
     sports: sp,
-    daily: { date: today, done: {} },
+    daily: { date: today, done: {}, huntXp: 0 },
     lastWorkoutDay: today, lastDecayCheckDay: today,
     stats: { kills: 0, workouts: 0, attends: 0, goalsCleared: 0 },
-    field: { stage: 1, kills: 0 },
+    field: { stage: 1, kills: 0, map: 0, meters: 0, mapKills: 0 },
+    boss: null,
+    timer: { sec: 120, on: true },
     log: [],
-    dev: { dayOffset: 0, fakeLocation: false, enabled: false },
+    dev: { dayOffset: 0, minOffset: 0, fakeLocation: false },
   };
   store.save();
 }
@@ -115,7 +137,7 @@ export function dailyTick() {
   const s = store.s;
   const msgs = [];
   const today = dayKey();
-  if (s.daily.date !== today) s.daily = { date: today, done: {} };
+  if (s.daily.date !== today) s.daily = { date: today, done: {}, huntXp: 0 };
 
   const t = dayIndex(today);
   const lastW = dayIndex(s.lastWorkoutDay);
@@ -232,16 +254,86 @@ export function setNewGoal(sportId, metricId, goal) {
   return true;
 }
 
-// ── 필드 처치 보상 ───────────────────────────────────────────
-export function onKill(isBoss) {
+// ── 필드 처치 보상 (사냥 XP는 하루 한도까지만) ─────────────────
+export function huntXpLeft() {
+  return Math.max(0, HUNT_XP_DAILY_CAP - (store.s.daily.huntXp || 0));
+}
+export function onKill(elite) {
   const s = store.s;
   if (s.dead) return null;
-  const rw = isBoss ? REWARD.bossKill : REWARD.kill;
-  s.gold += rw.gold;
+  s.gold += REWARD.killGold * (elite ? 3 : 1);
   s.stats.kills += 1;
   s.field.kills += 1;
-  if (s.field.kills % 20 === 0) s.field.stage += 1;
-  const r = addXp(rw.xp);
-  // 처치는 자주 일어나므로 저장은 가볍게(묶어서) — 호출부에서 throttle
-  return { ...r, gold: rw.gold };
+  const want = killXp(s.lv, elite);
+  const give = Math.min(want, huntXpLeft());
+  s.daily.huntXp = (s.daily.huntXp || 0) + give;
+  const r = addXp(give);
+  return { ...r, gold: REWARD.killGold * (elite ? 3 : 1), capped: give < want };
 }
+
+// ── 보스 도전 (운동 시간) ─────────────────────────────────────
+// 위치 업데이트가 들어올 때마다 직전 상태(안/밖)로 그 사이 시간을 계산
+export function bossStart(sportId, durationMin, pos) {
+  const s = store.s;
+  const t = now();
+  s.boss = {
+    sport: sportId, place: { ...s.sports[sportId].place }, durationMin,
+    startAt: t, lastT: t, lastInside: true, insideMs: 0,
+    outsideSince: null, alerts: 0, lastAlertAt: 0, track: [{ t, ok: true, d: pos?.dist ?? 0, acc: pos?.acc ?? 0 }],
+  };
+  pushLog(`${SPORTS[sportId].name} 보스 도전 시작 (${durationMin}분)`);
+  store.save();
+}
+// 반환: { inside, justLeft, outsideMs }
+export function bossUpdate(inside, info = {}) {
+  const b = store.s.boss;
+  if (!b) return null;
+  const t = now();
+  const dt = Math.max(0, t - b.lastT);
+  if (b.lastInside) b.insideMs += dt;
+  const justLeft = b.lastInside && !inside;
+  if (!inside && !b.outsideSince) b.outsideSince = t;
+  if (inside) { b.outsideSince = null; b.alerts = 0; }
+  b.lastInside = inside; b.lastT = t;
+  b.track.unshift({ t, ok: inside, d: info.dist, acc: info.acc });
+  b.track = b.track.slice(0, 30);
+  b.insideMs = Math.min(b.insideMs, b.durationMin * 60000);
+  store.save();
+  return { inside, justLeft, outsideMs: b.outsideSince ? t - b.outsideSince : 0 };
+}
+// 화면 표시용 (아직 확정 안 된 현재 구간 포함)
+export function bossCreditedMs() {
+  const b = store.s.boss;
+  if (!b) return 0;
+  const live = b.lastInside ? Math.max(0, now() - b.lastT) : 0;
+  return Math.min(b.insideMs + live, b.durationMin * 60000);
+}
+export function bossPreview() {
+  const b = store.s.boss;
+  const min = Math.floor(bossCreditedMs() / 60000);
+  const counted = min >= BOSS.minMinutes ? min : 0;
+  const cleared = counted >= Math.ceil(b.durationMin * 0.9);
+  const xp = Math.round(counted * BOSS.xpPerMin * (cleared ? 1 + BOSS.clearBonus : 1));
+  return { min, counted, cleared, xp, gold: counted * BOSS.goldPerMin };
+}
+export function bossFinish() {
+  const s = store.s;
+  const b = s.boss;
+  if (!b) return null;
+  bossUpdate(b.lastInside); // 마지막 구간 반영
+  const p = bossPreview();
+  s.boss = null;
+  if (p.counted > 0) {
+    s.gold += p.gold;
+    if (!s.dead) s.hp = Math.min(HP_MAX, s.hp + BOSS.hp);
+    s.lastWorkoutDay = dayKey();
+    s.daily.done[`${b.sport}.boss`] = true;
+    s.stats.bossClears = (s.stats.bossClears || 0) + (p.cleared ? 1 : 0);
+    s.stats.bossMinutes = (s.stats.bossMinutes || 0) + p.counted;
+  }
+  const r = addXp(p.xp);
+  pushLog(`보스 사냥 종료: ${p.min}분 인정 +${r.gained}XP${p.cleared ? ' (보스 처치!)' : ''}`);
+  store.save();
+  return { ...p, ...r };
+}
+export function bossCancel() { store.s.boss = null; store.save(); }

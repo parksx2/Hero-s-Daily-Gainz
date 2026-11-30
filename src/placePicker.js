@@ -1,24 +1,116 @@
-// 운동 장소 등록 (무료 지도: Leaflet + OpenStreetMap)
+// 운동 장소 등록. 카카오 JS 키가 있으면 카카오 지도, 없으면 OpenStreetMap(Leaflet)
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { h, clear, toast } from './ui.js';
-import { getPosition, searchPlaces, nearbyPlaces } from './geo.js';
-import { SPORTS } from './data.js';
+import { h, clear, toast, modal } from './ui.js';
+import { getPosition, searchPlaces, nearbyPlaces, placeProvider } from './geo.js';
+import { SPORTS, ATTEND_RADIUS_M } from './data.js';
+import { getKeys } from './config.js';
+import { dbg } from './debuglog.js';
 
 const SEOUL = { lat: 37.5665, lng: 126.978 };
-const pin = (cls = '') => L.divIcon({ className: `px-pin ${cls}`, html: '<i></i>', iconSize: [20, 24], iconAnchor: [10, 24] });
+
+// ── 지도 어댑터 ───────────────────────────────────────────
+function leafletMap(el, center, zoom) {
+  const map = L.map(el).setView([center.lat, center.lng], zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  const pin = (cls = '') => L.divIcon({ className: `px-pin ${cls}`, html: '<i></i>', iconSize: [20, 24], iconAnchor: [10, 24] });
+  const layer = L.layerGroup().addTo(map);
+  let sel = [];
+  return {
+    setView: (p, z = 16) => map.setView([p.lat, p.lng], z),
+    center: () => { const c = map.getCenter(); return { lat: c.lat, lng: c.lng }; },
+    clearResults: () => layer.clearLayers(),
+    addResult: (p, onClick) => L.marker([p.lat, p.lng], { icon: pin() }).addTo(layer).on('click', onClick),
+    fit: (ps) => map.fitBounds(L.latLngBounds(ps.map((p) => [p.lat, p.lng])).pad(0.2), { maxZoom: 16 }),
+    setSelected: (p) => {
+      sel.forEach((x) => x.remove());
+      sel = [L.marker([p.lat, p.lng], { icon: pin('sel') }).addTo(map),
+        L.circle([p.lat, p.lng], { radius: ATTEND_RADIUS_M, color: '#f7c548', weight: 2, fillOpacity: 0.1 }).addTo(map)];
+    },
+    setMe: (p) => L.circleMarker([p.lat, p.lng], { radius: 7, color: '#5fa8ff', fillOpacity: 0.9 }).addTo(layer),
+    onClick: (fn) => map.on('click', (e) => fn({ lat: e.latlng.lat, lng: e.latlng.lng })),
+    resize: () => map.invalidateSize(),
+    destroy: () => map.remove(),
+  };
+}
+
+let kakaoLoading = null;
+function loadKakao(key) {
+  if (window.kakao?.maps?.LatLng) return Promise.resolve();
+  if (!kakaoLoading) {
+    kakaoLoading = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(key)}&autoload=false`;
+      s.onload = () => window.kakao.maps.load(res);
+      s.onerror = () => { kakaoLoading = null; rej(new Error('카카오 지도 로드 실패')); };
+      document.head.append(s);
+      setTimeout(() => { if (!window.kakao?.maps?.LatLng) { kakaoLoading = null; rej(new Error('카카오 지도 응답 없음 (키/도메인 확인)')); } }, 8000);
+    });
+  }
+  return kakaoLoading;
+}
+
+function kakaoMapAdapter(el, center, zoom) {
+  const K = window.kakao.maps;
+  const level = Math.max(1, Math.min(14, 19 - zoom));
+  const map = new K.Map(el, { center: new K.LatLng(center.lat, center.lng), level });
+  let results = [], sel = [], me = null;
+  const marker = (p, color) => new K.CustomOverlay({
+    position: new K.LatLng(p.lat, p.lng), yAnchor: 1,
+    content: `<div class="px-pin ${color}"><i></i></div>`,
+  });
+  return {
+    setView: (p, z = 16) => { map.setCenter(new K.LatLng(p.lat, p.lng)); map.setLevel(Math.max(1, 19 - z)); },
+    center: () => { const c = map.getCenter(); return { lat: c.getLat(), lng: c.getLng() }; },
+    clearResults: () => { results.forEach((m) => m.setMap(null)); results = []; },
+    addResult: (p, onClick) => {
+      const el2 = document.createElement('div'); el2.className = 'px-pin'; el2.innerHTML = '<i></i>'; el2.onclick = onClick;
+      const o = new K.CustomOverlay({ position: new K.LatLng(p.lat, p.lng), yAnchor: 1, content: el2, clickable: true });
+      o.setMap(map); results.push(o);
+    },
+    fit: (ps) => { const b = new K.LatLngBounds(); ps.forEach((p) => b.extend(new K.LatLng(p.lat, p.lng))); map.setBounds(b); },
+    setSelected: (p) => {
+      sel.forEach((x) => x.setMap(null));
+      const m = marker(p, 'sel'); m.setMap(map);
+      const c = new K.Circle({ center: new K.LatLng(p.lat, p.lng), radius: ATTEND_RADIUS_M, strokeWeight: 2, strokeColor: '#f7c548', fillColor: '#f7c548', fillOpacity: 0.1 });
+      c.setMap(map); sel = [m, c];
+    },
+    setMe: (p) => { me?.setMap(null); me = new K.Circle({ center: new K.LatLng(p.lat, p.lng), radius: 6, strokeWeight: 2, strokeColor: '#ffffff', fillColor: '#5fa8ff', fillOpacity: 1 }); me.setMap(map); },
+    onClick: (fn) => K.event.addListener(map, 'click', (e) => fn({ lat: e.latLng.getLat(), lng: e.latLng.getLng() })),
+    resize: () => map.relayout(),
+    destroy: () => {},
+  };
+}
+
+async function createMap(el, center, zoom) {
+  const { kakaoJsKey } = getKeys();
+  if (kakaoJsKey) {
+    try { await loadKakao(kakaoJsKey); return { map: kakaoMapAdapter(el, center, zoom), name: '카카오맵' }; }
+    catch (e) { dbg('map', e.message); toast('카카오 지도를 못 불러와서 기본 지도로 보여줄게요'); }
+  }
+  return { map: leafletMap(el, center, zoom), name: 'OpenStreetMap' };
+}
+
+// 간단한 이름 입력 모달 (prompt 대체)
+async function askName(def) {
+  let v = def;
+  const ok = await modal({
+    title: '장소 이름',
+    body: h('input', { class: 'input', value: def, maxlength: 30, oninput: (e) => { v = e.target.value; } }),
+    actions: [{ label: '취소', value: false }, { label: '확인', value: true, kind: 'primary' }],
+  });
+  return ok && v.trim() ? v.trim() : null;
+}
 
 export function pickPlace(sportId, current) {
   const sport = SPORTS[sportId];
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     let selected = current ? { ...current } : null;
-    let center = current || SEOUL;
-
     const list = h('div', { class: 'pp-list' });
     const selBox = h('div', { class: 'pp-sel' });
+    const status = h('p', { class: 'muted small' });
     const input = h('input', { class: 'input', placeholder: `${sport.placeLabel} 이름 검색 (예: OO피트니스)` });
     const mapEl = h('div', { class: 'pp-map' });
-
     const root = h('div', { class: 'pp-wrap' },
       h('div', { class: 'pp-panel px-box' },
         h('div', { class: 'modal-title' }, `${sport.placeLabel} 등록`),
@@ -26,11 +118,10 @@ export function pickPlace(sportId, current) {
         mapEl,
         h('div', { class: 'row wrap' },
           h('button', { class: 'btn sm', onclick: locate }, '📍 내 위치'),
-          h('button', { class: 'btn sm', onclick: doNearby }, `주변 ${sport.placeLabel} 찾기`),
+          h('button', { class: 'btn sm', onclick: doNearby }, `주변 ${sport.placeLabel}`),
         ),
-        h('p', { class: 'muted small' }, '지도를 눌러 위치를 직접 찍을 수도 있어요.'),
-        list,
-        selBox,
+        status,
+        list, selBox,
         h('div', { class: 'modal-actions' },
           h('button', { class: 'btn', onclick: () => done(null) }, '취소'),
           h('button', { class: 'btn primary', onclick: () => selected ? done(selected) : toast('장소를 먼저 선택해주세요') }, '이 장소로 등록'),
@@ -40,69 +131,54 @@ export function pickPlace(sportId, current) {
     document.body.append(root);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
 
-    const map = L.map(mapEl, { zoomControl: true, attributionControl: true }).setView([center.lat, center.lng], current ? 16 : 13);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(map);
-    const layer = L.layerGroup().addTo(map);
-    let selMarker = null;
-    let meMarker = null;
+    const { map, name: mapName } = await createMap(mapEl, current || SEOUL, current ? 16 : 13);
+    status.textContent = `지도: ${mapName} · 검색: ${placeProvider() === 'kakao' ? '카카오' : 'OpenStreetMap'} · 지도를 눌러 직접 찍을 수도 있어요.`;
+    setTimeout(() => map.resize(), 60);
 
     function renderSel() {
       clear(selBox);
       if (!selected) return;
-      selBox.append(h('div', { class: 'pp-chosen' }, '선택됨: ', h('b', {}, selected.name)));
-      if (selMarker) selMarker.remove();
-      selMarker = L.marker([selected.lat, selected.lng], { icon: pin('sel') }).addTo(map);
-      L.circle([selected.lat, selected.lng], { radius: 150, color: '#f7c548', weight: 2, fillOpacity: 0.08 }).addTo(layer);
+      selBox.append(h('div', { class: 'pp-chosen' }, '선택됨: ', h('b', {}, selected.name), h('span', { class: 'muted small' }, ` (반경 ${ATTEND_RADIUS_M}m 안에서 출석)`)));
+      map.setSelected(selected);
     }
-    function choose(p) {
-      selected = { name: p.name, lat: p.lat, lng: p.lng };
-      map.setView([p.lat, p.lng], 16);
-      renderSel();
-    }
+    function choose(p) { selected = { name: p.name, lat: p.lat, lng: p.lng }; map.setView(p, 17); renderSel(); }
     function showResults(items) {
-      clear(list); layer.clearLayers();
+      clear(list); map.clearResults();
       if (!items.length) { list.append(h('p', { class: 'muted small' }, '결과가 없어요. 지도를 눌러 직접 찍어보세요.')); return; }
       for (const p of items.slice(0, 15)) {
-        L.marker([p.lat, p.lng], { icon: pin() }).addTo(layer).on('click', () => choose(p));
+        map.addResult(p, () => choose(p));
         list.append(h('button', { class: 'pp-item', onclick: () => choose(p) },
           h('b', {}, p.name), p.dist != null ? h('span', { class: 'muted' }, ` · ${p.dist}m`) : null,
           p.addr ? h('div', { class: 'muted small' }, p.addr) : null));
       }
-      const b = L.latLngBounds(items.slice(0, 15).map((p) => [p.lat, p.lng]));
-      map.fitBounds(b.pad(0.2), { maxZoom: 16 });
+      map.fit(items.slice(0, 15));
     }
     async function locate() {
       try {
-        const p = await getPosition();
-        center = p;
-        map.setView([p.lat, p.lng], 16);
-        if (meMarker) meMarker.remove();
-        meMarker = L.circleMarker([p.lat, p.lng], { radius: 7, color: '#5fa8ff', fillOpacity: 0.9 }).addTo(map);
-      } catch (e) { toast(e.message); }
+        const p = await getPosition({ onProgress: (b) => { status.textContent = `위치 잡는 중… 정확도 ±${Math.round(b.acc)}m`; } });
+        status.textContent = `내 위치 정확도 ±${Math.round(p.acc)}m`;
+        map.setView(p, 17); map.setMe(p);
+        return p;
+      } catch (e) { toast(e.message); status.textContent = e.message; }
     }
     async function doSearch() {
       const q = input.value.trim();
       if (!q) return;
       clear(list).append(h('p', { class: 'muted small' }, '검색 중…'));
-      try { showResults(await searchPlaces(q, map.getCenter() && { lat: map.getCenter().lat, lng: map.getCenter().lng })); }
-      catch { clear(list).append(h('p', { class: 'muted small' }, '검색에 실패했어요. 잠시 후 다시 시도해주세요.')); }
+      try { showResults(await searchPlaces(q, map.center())); }
+      catch (e) { dbg('search', e.message); clear(list).append(h('p', { class: 'muted small' }, '검색에 실패했어요. 잠시 후 다시 시도해주세요.')); }
     }
     async function doNearby() {
-      const c = map.getCenter();
       clear(list).append(h('p', { class: 'muted small' }, '주변을 찾는 중…'));
-      try { showResults(await nearbyPlaces({ lat: c.lat, lng: c.lng }, sport.osm)); }
-      catch { clear(list).append(h('p', { class: 'muted small' }, '주변 검색에 실패했어요. 이름으로 검색해보세요.')); }
+      try { showResults(await nearbyPlaces(map.center(), sport)); }
+      catch (e) { dbg('search', e.message); clear(list).append(h('p', { class: 'muted small' }, '주변 검색에 실패했어요. 이름으로 검색해보세요.')); }
     }
-    map.on('click', (e) => {
-      const name = prompt(`이 위치의 ${sport.placeLabel} 이름을 적어주세요`, selected?.name || `내 ${sport.placeLabel}`);
-      if (!name) return;
-      choose({ name, lat: e.latlng.lat, lng: e.latlng.lng });
+    map.onClick(async (p) => {
+      const name = await askName(selected?.name || `내 ${sport.placeLabel}`);
+      if (name) choose({ name, ...p });
     });
-    setTimeout(() => map.invalidateSize(), 50);
     if (selected) renderSel();
 
-    function done(v) { map.remove(); root.remove(); resolve(v); }
+    function done(v) { map.destroy(); root.remove(); resolve(v); }
   });
 }

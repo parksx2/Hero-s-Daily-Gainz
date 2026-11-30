@@ -8,13 +8,42 @@ export const REWARD = {
   goalMultiplier: 2.5,                        // 목표 달성 = 기준 미션 × 2.5
   goalGold: 50,
   goalHp: 50,
-  kill: { xp: 1, gold: 1 },                   // 몬스터 처치 (아주 소량)
-  bossKill: { xp: 3, gold: 5 },
+  killGold: 1,                                // 몬스터 처치 골드 (XP는 killXp() 참고)
+};
+
+// ── 사냥 (운동이 주가 되도록 사냥 경험치는 하루 한도) ─────────
+export const HUNT_XP_DAILY_CAP = 20;   // 하루 사냥으로 얻을 수 있는 최대 XP (= 평소 운동의 절반)
+export function killXp(lv, elite) {    // 레벨이 오를수록 강한 몬스터 → 처치 XP 소폭 증가
+  const base = 1 + Math.floor(lv / 15); // Lv1~14:1, 15~29:2, 30~44:3 … Lv100:7
+  return elite ? base * 3 : base;
+}
+export function monsterHp(lv, elite) { // 몬스터 체력: 레벨에 비례
+  const hp = Math.round(4 + lv * 0.9);
+  return elite ? hp * 4 : hp;
+}
+export function heroDamage(lv, tier, classMult) { // 캐릭터 공격력: 레벨·전직에 비례 (보통 3~4대에 처치)
+  return (1.3 + lv * 0.27) * classMult * (1 + tier * 0.25);
+}
+export const MAP_CHANGE_METERS = 250;  // 이만큼 이동하면 다음 맵
+export const MAP_CHANGE_KILLS = 25;    // 또는 이만큼 처치하면 다음 맵
+export const SKILL_EVERY = 5;          // 5번 공격마다 스킬 발동
+
+// ── 보스 도전 (운동 시간 타이머) ─────────────────────────────
+export const BOSS = {
+  durations: [30, 45, 60, 90, 120],     // 선택 가능한 시간(분)
+  minMinutes: 10,                       // 최소 인정 시간
+  xpPerMin: 1,                          // 장소 안에서 보낸 1분당 XP
+  clearBonus: 0.5,                      // 설정 시간의 90% 이상 채우면 +50% (보스 처치)
+  goldPerMin: 1,
+  hp: 30,
+  outsideAlertSec: 60,                  // 이 시간 이상 장소를 벗어나 있으면 알림
+  remindEveryMin: 10,                   // 이탈 상태가 계속되면 반복 알림 간격
 };
 export const GOAL_XP = Math.round(REWARD.workout.xp * REWARD.goalMultiplier); // 100
 
 export const GOAL_LOCK_DAYS = 7;       // 목표 설정 후 변경/달성 불가 기간
-export const ATTEND_RADIUS_M = 150;    // 출석 인정 반경
+export const ATTEND_RADIUS_M = 50;     // 출석·보스 인정 반경
+export const GPS_TOLERANCE_M = 20;    // GPS 오차 보정 (최대 이만큼 더 허용)
 export const HP_MAX = 100;
 export const HP_DECAY_PER_DAY = 20;    // 유예 기간이 지난 뒤 하루마다 감소
 export const REVIVE_COST = 100;        // 부활 비용(골드)
@@ -38,7 +67,7 @@ export function graceDays(totalFreq) {
 // place: GPS 출석이 있는 종목. osm: 주변 장소 검색용 OpenStreetMap 태그
 export const SPORTS = {
   gym: {
-    name: '헬스', icon: 'weapon_big_hammer', place: true, placeLabel: '헬스장',
+    name: '헬스', icon: 'weapon_big_hammer', place: true, placeLabel: '헬스장', kakaoQuery: '헬스장',
     osm: ['leisure=fitness_centre', 'leisure=sports_centre'],
     workoutText: '평소 루틴대로 운동 완료',
     metrics: [
@@ -48,7 +77,7 @@ export const SPORTS = {
     ],
   },
   swim: {
-    name: '수영', icon: 'flask_big_blue', place: true, placeLabel: '수영장',
+    name: '수영', icon: 'flask_big_blue', place: true, placeLabel: '수영장', kakaoQuery: '수영장',
     osm: ['leisure=swimming_pool', 'sport=swimming'],
     workoutText: '평소만큼 수영 완료',
     metrics: [
@@ -63,7 +92,7 @@ export const SPORTS = {
     ],
   },
   tennis: {
-    name: '테니스', icon: 'weapon_mace', place: true, placeLabel: '테니스장',
+    name: '테니스', icon: 'weapon_mace', place: true, placeLabel: '테니스장', kakaoQuery: '테니스장',
     osm: ['sport=tennis'],
     workoutText: '평소만큼 테니스 완료',
     metrics: [
@@ -71,7 +100,7 @@ export const SPORTS = {
     ],
   },
   badminton: {
-    name: '배드민턴', icon: 'weapon_arrow', place: true, placeLabel: '배드민턴장',
+    name: '배드민턴', icon: 'weapon_arrow', place: true, placeLabel: '배드민턴장', kakaoQuery: '배드민턴장',
     osm: ['sport=badminton'],
     workoutText: '평소만큼 배드민턴 완료',
     metrics: [
@@ -85,25 +114,25 @@ export const SPORTS = {
 // 단계별 외형 = 무기 교체 + 오라 색. assets 교체 시 body/weapons만 바꾸면 됨.
 export const CLASSES = {
   warrior: {
-    name: '전사', body: 'knight', attack: 'melee', range: 14, atkInterval: 0.55, dmg: 1,
+    name: '전사', body: 'knight', attack: 'melee', range: 14, atkInterval: 0.55, dmg: 1, skill: '회전베기',
     desc: '튼튼한 근접 딜러. 묵직하게 베어 넘긴다.',
     titles: ['견습 전사', '기사', '성기사', '검성'],
     weapons: ['weapon_rusty_sword', 'weapon_regular_sword', 'weapon_knight_sword', 'weapon_lavish_sword'],
   },
   archer: {
-    name: '궁수', body: 'elf', attack: 'arrow', range: 70, atkInterval: 0.7, dmg: 1,
+    name: '궁수', body: 'elf', attack: 'arrow', range: 70, atkInterval: 0.7, dmg: 1, skill: '삼연사',
     desc: '멀리서 화살을 쏜다. 다가오기 전에 끝낸다.',
     titles: ['견습 궁수', '레인저', '저격수', '신궁'],
     weapons: ['weapon_bow', 'weapon_bow', 'weapon_bow_2', 'weapon_bow_2'],
   },
   mage: {
-    name: '마법사', body: 'wizzard', attack: 'magic', range: 60, atkInterval: 0.8, dmg: 1.4,
+    name: '마법사', body: 'wizzard', attack: 'magic', range: 60, atkInterval: 0.8, dmg: 1.4, skill: '화염 폭발',
     desc: '마법 구체로 한 방에 크게. 느리지만 강하다.',
     titles: ['견습 마법사', '위저드', '아크메이지', '대마도사'],
     weapons: ['weapon_green_magic_staff', 'weapon_green_magic_staff', 'weapon_red_magic_staff', 'weapon_red_magic_staff'],
   },
   rogue: {
-    name: '도적', body: 'lizard', attack: 'melee', range: 12, atkInterval: 0.35, dmg: 0.7,
+    name: '도적', body: 'lizard', attack: 'melee', range: 12, atkInterval: 0.35, dmg: 0.7, skill: '그림자 연격',
     desc: '빠른 연속 베기. 눈 깜짝할 새 끝난다.',
     titles: ['견습 도적', '어쌔신', '섀도우', '그림자 군주'],
     weapons: ['weapon_knife', 'weapon_machete', 'weapon_katana', 'weapon_duel_sword'],
@@ -117,15 +146,27 @@ export function tierForLevel(lv) {
   return t;
 }
 
-// ── 몬스터 (레벨 구간별 등장) ─────────────────────────────────
+// ── 몬스터 (레벨 구간별 등장 — 레벨이 오를수록 강한 종류) ──────
 export const MONSTER_BANDS = [
-  { minLv: 1, mobs: ['tiny_zombie', 'goblin', 'imp', 'skelet', 'tiny_slug'], boss: 'slug', hp: 3 },
-  { minLv: 20, mobs: ['orc_warrior', 'masked_orc', 'orc_shaman', 'chort', 'muddy', 'swampy'], boss: 'big_zombie', hp: 4 },
-  { minLv: 60, mobs: ['wogol', 'zombie', 'ice_zombie', 'necromancer', 'chort'], boss: 'ogre', hp: 5 },
-  { minLv: 100, mobs: ['necromancer', 'ice_zombie', 'masked_orc', 'wogol'], boss: 'big_demon', hp: 6 },
+  { minLv: 1, mobs: ['tiny_zombie', 'goblin', 'tiny_slug', 'imp'], elite: 'slug', boss: 'big_zombie' },
+  { minLv: 10, mobs: ['goblin', 'imp', 'skelet', 'muddy'], elite: 'masked_orc', boss: 'big_zombie' },
+  { minLv: 20, mobs: ['orc_warrior', 'masked_orc', 'orc_shaman', 'swampy'], elite: 'chort', boss: 'ogre' },
+  { minLv: 40, mobs: ['chort', 'wogol', 'orc_shaman', 'zombie'], elite: 'necromancer', boss: 'ogre' },
+  { minLv: 60, mobs: ['wogol', 'zombie', 'ice_zombie', 'necromancer'], elite: 'ogre', boss: 'big_demon' },
+  { minLv: 80, mobs: ['necromancer', 'ice_zombie', 'chort', 'masked_orc'], elite: 'big_zombie', boss: 'big_demon' },
+  { minLv: 100, mobs: ['necromancer', 'ice_zombie', 'wogol', 'chort'], elite: 'big_demon', boss: 'big_demon' },
 ];
 export function bandForLevel(lv) {
   let b = MONSTER_BANDS[0];
   for (const x of MONSTER_BANDS) if (lv >= x.minLv) b = x;
   return b;
 }
+
+// ── 맵 (0x72 타일을 색 보정해서 테마별로 다르게) ─────────────────
+export const MAPS = [
+  { name: '지하 감옥', filter: 'none', floors: [1, 1, 1, 2, 3, 4, 5, 6, 7, 8], props: ['crate', 'skull', 'column'], bg: '#25131a' },
+  { name: '이끼 동굴', filter: 'hue-rotate(75deg) saturate(1.4) brightness(0.95)', floors: [1, 1, 4, 5, 6, 7], props: ['wall_goo_base', 'skull', 'crate'], bg: '#13200f' },
+  { name: '얼음 동굴', filter: 'hue-rotate(165deg) saturate(1.2) brightness(1.15)', floors: [1, 1, 1, 2, 3, 8], props: ['column', 'skull', 'crate'], bg: '#0f1a26' },
+  { name: '용암 지대', filter: 'sepia(0.5) hue-rotate(-25deg) saturate(2.2) brightness(0.9)', floors: [1, 4, 5, 6, 7, 8], props: ['floor_spikes_anim_f3', 'skull', 'column'], bg: '#2a0d08' },
+  { name: '공허의 회랑', filter: 'hue-rotate(235deg) saturate(1.3) brightness(0.85)', floors: [1, 1, 2, 3, 7], props: ['column', 'skull', 'hole'], bg: '#160f26' },
+];

@@ -1,40 +1,75 @@
-// 메인 화면: 필드 + HUD + 하단 메뉴(미션/목표/캐릭터/설정)
+// 메인 화면: 필드 + HUD + 보스 도전 + 하단 메뉴(미션/목표/캐릭터/설정)
 import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js';
 import { icon, heroCanvas, anim } from './atlas.js';
 import { createField } from './field.js';
 import {
-  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, REWARD, GOAL_XP, GOAL_LOCK_DAYS,
-  REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, xpToNext, tierForLevel,
+  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
+  REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
+  xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
-  goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, dayKey, now, pushLog,
+  goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
+  dayKey, now, pushLog, huntXpLeft, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
-import { getPosition, withinPlace } from './geo.js';
+import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
 import { roundTo } from './onboarding.js';
+import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix } from './boss.js';
+import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, NOTI } from './notify.js';
+import { getKeys, setKeys } from './config.js';
+import { dbg, getLogs, clearLogs } from './debuglog.js';
+
+const BOSS_NAMES = { big_zombie: '거대 좀비', ogre: '오우거', big_demon: '대악마' };
+const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
 export function runGame(root, onReset) {
   const s = () => store.s;
   clear(root);
 
+  // 디버그: 가짜 위치 (장소 안/밖)
+  let fakePlace = null;
+  window.__fqFakePos = () => {
+    const mode = s()?.dev?.fakeLocation;
+    if (!mode || !fakePlace) return null;
+    return { lat: fakePlace.lat + (mode === 'outside' ? 0.0025 : 0.0001), lng: fakePlace.lng, acc: 8 };
+  };
+
   const canvas = h('canvas', { class: 'field' });
   const hud = h('div', { class: 'hud' });
   const topRight = h('div', { class: 'hud-right' });
   const center = h('div', { class: 'center-msg' });
+  const bossPanel = h('div', { class: 'boss-panel hidden' });
+  const bossBtn = h('button', { class: 'boss-btn btn', onclick: () => openBossDialog() }, icon('skull', 2), h('span', {}, '보스 도전'));
+  const timerEl = h('div', { class: 'rest-timer' });
+  const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '휴식 타이머'));
   const sheet = h('div', { class: 'sheet px-box hidden' });
   const nav = h('nav', { class: 'bottom-nav' });
-  root.append(h('div', { class: 'game' }, canvas, hud, topRight, center, sheet, nav));
+  root.append(h('div', { class: 'game' }, canvas, hud, topRight, center, timerEl, bossPanel, bossBtn, timerBtn, sheet, nav));
 
-  // 필드
+  // ── 필드 ────────────────────────────────────────────
   let dirty = false;
   const field = createField(canvas, {
-    getState: () => ({ lv: s().lv, cls: s().cls, gender: s().gender, tier: s().tier, dead: s().dead, kills: s().stats.kills, stage: s().field.stage }),
-    onKill: (boss) => {
-      const r = onKill(boss);
-      if (r) { dirty = true; afterXp(r); }
+    getState: () => {
+      const st = s();
+      const b = st.boss;
+      return {
+        lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
+        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills,
+        bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossCreditedMs() >= b.durationMin * 60000 } : null,
+      };
+    },
+    onKill: (elite) => {
+      const r = onKill(elite);
+      if (r) { s().field.mapKills += 1; dirty = true; afterXp(r); }
       return r;
     },
+    onMove: (m) => { s().field.meters += m; dirty = true; },
+    onMapChange: (idx) => {
+      const f = s().field; f.map = idx; f.meters = 0; f.mapKills = 0; f.stage += 1;
+      pushLog(`${MAPS[idx].name}(으)로 이동`); dirty = true;
+    },
+    bottomInset: () => nav.getBoundingClientRect().height || 70,
   });
   const saveTimer = setInterval(() => { if (dirty) { dirty = false; store.save(); } }, 3000);
 
@@ -44,21 +79,11 @@ export function runGame(root, onReset) {
   const hpFill = h('i'); const hpText = h('span');
   const xpFill = h('i'); const xpText = h('span');
   const advChip = h('button', { class: 'adv-chip hidden', onclick: () => openTab('char') }, '★ 전직 가능!');
-  hud.append(
-    portrait,
-    h('div', { class: 'hud-info' },
-      nameEl,
-      h('div', { class: 'bar hp' }, hpFill, hpText),
-      h('div', { class: 'bar xp' }, xpFill, xpText),
-      advChip,
-    ),
-  );
+  hud.append(portrait, h('div', { class: 'hud-info' }, nameEl,
+    h('div', { class: 'bar hp' }, hpFill, hpText), h('div', { class: 'bar xp' }, xpFill, xpText), advChip));
   const goldEl = h('span');
   const stageEl = h('span');
-  topRight.append(
-    h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), goldEl),
-    h('div', { class: 'pill px-box small' }, stageEl),
-  );
+  topRight.append(h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), goldEl), h('div', { class: 'pill px-box small' }, stageEl));
 
   let lastPortraitKey = '';
   function updateHud() {
@@ -77,14 +102,16 @@ export function runGame(root, onReset) {
     xpFill.style.width = `${(st.xp / need) * 100}%`;
     xpText.textContent = `EXP ${st.xp}/${need}`;
     goldEl.textContent = st.gold;
-    stageEl.textContent = `던전 ${st.field.stage}층`;
+    stageEl.textContent = st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`;
     advChip.classList.toggle('hidden', !canAdvance());
+    bossBtn.classList.toggle('hidden', !!st.boss);
+    updateBossPanel();
 
     clear(center);
-    if (st.dead) {
+    if (st.dead && !st.boss) {
       center.append(h('div', { class: 'dead-box px-box' },
         h('b', { class: 'red' }, '캐릭터가 쓰러졌어요…'),
-        h('p', { class: 'small' }, `운동을 오래 쉬면 체력이 줄어요. 쓰러진 동안엔 경험치를 얻을 수 없어요.`),
+        h('p', { class: 'small' }, '운동을 오래 쉬면 체력이 줄어요. 쓰러진 동안엔 경험치를 얻을 수 없어요.'),
         h('button', { class: `btn ${st.gold >= REVIVE_COST ? 'primary' : ''}`, onclick: doRevive }, '부활 ', icon('coin_anim_f0', 2), ` ${REVIVE_COST}`),
         st.gold < REVIVE_COST && h('p', { class: 'small muted' }, '골드가 부족해요. 운동 미션을 하면 골드를 받을 수 있어요.'),
       ));
@@ -97,7 +124,6 @@ export function runGame(root, onReset) {
     if (revive()) { toast('부활했어요! 다시 모험을 떠나요.', 'good'); updateHud(); refreshTab(); }
   }
 
-  // 경험치 획득 후 처리 (레벨업/전직 알림)
   let advNotified = s().tier;
   function afterXp(r) {
     if (r?.levelUps) {
@@ -113,7 +139,223 @@ export function runGame(root, onReset) {
     }
   }
 
-  // ── 하단 메뉴 ─────────────────────────────────────
+  // ── 휴식 타이머 (세트 사이 쉬는 시간) ─────────────────
+  // 필드(상·하단 UI 제외) 아무 곳이나 한 번 탭 → 시작, 다시 탭 → 리셋
+  const rest = { endAt: 0, running: false, doneAt: 0 };
+  const restSec = () => s().timer?.sec ?? 120;
+  canvas.addEventListener('click', () => {
+    if (!s().timer?.on && s().timer) return;
+    if (rest.running) { stopRest(); toast('휴식 타이머 리셋'); }
+    else startRest();
+  });
+  function startRest() {
+    rest.running = true; rest.doneAt = 0;
+    rest.endAt = Date.now() + restSec() * 1000;
+    notifyAt(NOTI.REST, rest.endAt, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
+    updateRest();
+  }
+  function stopRest() { rest.running = false; rest.doneAt = 0; cancelNotify([NOTI.REST]); updateRest(); }
+  function fmtRest(sec) { return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }
+  function updateRest() {
+    const on = s().timer?.on ?? true;
+    timerEl.classList.toggle('hidden', !on || tab !== 'field');
+    if (!on) return;
+    let left = restSec();
+    if (rest.running) {
+      left = Math.ceil((rest.endAt - Date.now()) / 1000);
+      if (left <= 0) {
+        rest.running = false; rest.doneAt = Date.now();
+        try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {}
+        beep();
+      }
+    }
+    const done = rest.doneAt && Date.now() - rest.doneAt < 4000;
+    timerEl.textContent = done ? '세트 시작!' : fmtRest(Math.max(0, left));
+    timerEl.classList.toggle('warn', rest.running && left <= 10);
+    timerEl.classList.toggle('running', rest.running);
+    timerEl.classList.toggle('done', !!done);
+    timerEl.dataset.hint = rest.running ? '탭하면 리셋' : done ? '' : '화면을 탭하면 시작';
+  }
+  function beep() {
+    try {
+      const A = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.25, 0.5].forEach((t, i) => {
+        const o = A.createOscillator(), g = A.createGain();
+        o.type = 'square'; o.frequency.value = i === 2 ? 1320 : 880;
+        g.gain.setValueAtTime(0.08, A.currentTime + t); g.gain.setValueAtTime(0, A.currentTime + t + 0.15);
+        o.connect(g).connect(A.destination); o.start(A.currentTime + t); o.stop(A.currentTime + t + 0.16);
+      });
+    } catch {}
+  }
+  // 배경 밝기에 맞춰 글자색 (밝으면 검정, 어두우면 흰색)
+  function checkBrightness() {
+    try {
+      const r = timerEl.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+      const kx = canvas.width / cr.width, ky = canvas.height / cr.height;
+      const g = canvas.getContext('2d');
+      const d = g.getImageData(Math.max(0, (r.left - cr.left) * kx), Math.max(0, (r.top - cr.top) * ky), Math.max(1, r.width * kx), Math.max(1, r.height * ky)).data;
+      let sum = 0, n = 0;
+      for (let i = 0; i < d.length; i += 16) { sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; }
+      timerEl.classList.toggle('on-light', n && sum / n > 150);
+    } catch {}
+  }
+  const restTimer = setInterval(updateRest, 200);
+  const brightTimer = setInterval(checkBrightness, 1500);
+
+  async function openTimerDialog() {
+    const t = s().timer || (s().timer = { sec: 120, on: true });
+    let sec = t.sec;
+    const body = h('div', {});
+    const paint = () => {
+      clear(body);
+      body.append(
+        h('p', { class: 'small muted' }, '세트 사이 쉬는 시간이에요. 설정하면 기본 화면 아래에 시간이 떠 있고, 화면(위·아래 메뉴 제외) 아무 곳이나 한 번 탭하면 흐르기 시작해요. 다시 탭하면 리셋돼요.'),
+        h('label', {}, '빠른 선택'),
+        h('div', { class: 'chips' }, [30, 45, 60, 90, 120, 150, 180, 240].map((v) => h('button', { class: `chip ${sec === v ? 'on' : ''}`, onclick: () => { sec = v; paint(); } }, fmtRest(v)))),
+        h('label', {}, '직접 설정 (초)'),
+        stepper({ value: sec, step: 5, min: 5, unit: '초', onchange: (v) => { sec = v; } }),
+        h('label', {}, '화면 표시'),
+        h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${t.on === v ? 'on' : ''}`, onclick: () => { t.on = v; paint(); } }, l))),
+        h('p', { class: 'small muted' }, '10초 이하로 남으면 빨간 글씨, 끝나면 진동·소리·알림으로 알려줘요. 모든 운동에서 쓸 수 있어요.'),
+      );
+    };
+    paint();
+    const ok = await modal({ title: '⏱ 휴식 타이머', body, wide: true, actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    t.sec = Math.max(5, Math.round(sec));
+    stopRest();
+    store.save();
+    toast(`휴식 타이머 ${fmtRest(t.sec)}`);
+  }
+
+  // ── 보스 도전 ───────────────────────────────────────
+  const bossTitle = h('b', { class: 'boss-name' });
+  const bossHpFill = h('i'); const bossHpText = h('span');
+  const bossTime = h('div', { class: 'boss-time' });
+  const bossLoc = h('div', { class: 'small' });
+  bossPanel.append(h('div', { class: 'px-box boss-box' },
+    h('div', { class: 'row space' }, bossTitle, h('span', { class: 'small muted', id: 'boss-sport' })),
+    h('div', { class: 'bar boss' }, bossHpFill, bossHpText),
+    bossTime, bossLoc,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary grow', onclick: () => finishBoss(false) }, '보스 사냥 종료 (정산)'),
+      h('button', { class: 'btn', onclick: () => finishBoss(true) }, '나가기'),
+    ),
+  ));
+  function updateBossPanel() {
+    const b = s().boss;
+    bossPanel.classList.toggle('hidden', !b);
+    if (!b) return;
+    const total = b.durationMin * 60000;
+    const cred = bossCreditedMs();
+    const left = Math.max(0, total - cred);
+    const bossKey = bandForLevel(s().lv).boss;
+    bossTitle.textContent = `${left <= 0 ? '☠ ' : ''}${BOSS_NAMES[bossKey] || '보스'}${left <= 0 ? ' 처치!' : ''}`;
+    bossPanel.querySelector('#boss-sport').textContent = `${SPORTS[b.sport].name} · ${b.place.name}`;
+    bossHpFill.style.width = `${(left / total) * 100}%`;
+    bossHpText.textContent = `보스 HP ${Math.ceil((left / total) * 100)}%`;
+    const p = bossPreview();
+    clear(bossTime).append(
+      h('span', {}, left > 0 ? `남은 시간 ${mmss(left)}` : '시간 종료! 종료 버튼을 눌러 정산하세요'),
+      h('span', { class: 'gold' }, ` · 인정 ${mmss(cred)} · 예상 +${p.xp}XP`),
+    );
+    const last = b.track[0];
+    bossLoc.className = `small ${b.lastInside ? 'muted' : 'red'}`;
+    bossLoc.textContent = b.lastInside
+      ? `📍 장소 안${last?.d != null ? ` (${last.d}m)` : ''} · 화면을 꺼도 계속 기록돼요`
+      : '⚠ 장소를 벗어났어요! 벗어난 시간은 인정되지 않아요. 운동이 끝났다면 종료를 눌러주세요.';
+  }
+
+  async function openBossDialog() {
+    const st = s();
+    const sports = Object.entries(st.sports).filter(([id]) => SPORTS[id].place);
+    if (!sports.length) return modal({ title: '보스 도전', body: '보스 도전은 운동 장소(헬스장·수영장 등)가 있는 종목만 할 수 있어요. 설정에서 종목을 추가해주세요.' });
+    let sel = (sports.find(([id, sp]) => sp.place && !isDone(`${id}.boss`)) || sports[0])[0];
+    let dur = 60;
+    const body = h('div', {});
+    const paint = () => {
+      clear(body);
+      const sp = st.sports[sel];
+      const preview = Math.round(dur * BOSS.xpPerMin * (1 + BOSS.clearBonus));
+      body.append(
+        h('p', { class: 'small muted' }, '운동하는 동안 보스와 싸워요. 장소 안에 있는 시간만큼 보스에게 데미지가 들어가고, 끝나면 경험치를 정산해요.'),
+        h('label', {}, '종목'),
+        h('div', { class: 'chips' }, sports.map(([id, x]) => h('button', {
+          class: `chip ${sel === id ? 'on' : ''}`, disabled: !x.place || isDone(`${id}.boss`),
+          onclick: () => { sel = id; paint(); },
+        }, `${SPORTS[id].name}${!x.place ? '(장소 미등록)' : isDone(`${id}.boss`) ? '(오늘 완료)' : ''}`))),
+        sp.place && h('p', { class: 'small' }, `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m)`),
+        h('label', {}, '운동할 시간 = 보스를 잡을 시간'),
+        h('div', { class: 'chips' }, BOSS.durations.map((m) => h('button', { class: `chip ${dur === m ? 'on' : ''}`, onclick: () => { dur = m; paint(); } }, `${m}분`))),
+        h('p', { class: 'small gold' }, `끝까지 하면 최대 +${preview}XP · +${dur * BOSS.goldPerMin}G · 체력 +${BOSS.hp}`),
+        h('p', { class: 'small muted' }, `${BOSS.minMinutes}분 미만은 인정되지 않아요. 설정 시간의 90% 이상 채우면 보스 처치 보너스 +${BOSS.clearBonus * 100}%.`),
+      );
+    };
+    paint();
+    const go = await modal({ title: '☠ 보스 도전', body, wide: true, actions: [{ label: '취소', value: false }, { label: '위치 확인 후 시작', value: true, kind: 'primary' }] });
+    if (!go) return;
+    const sp = st.sports[sel];
+    if (!sp.place) return toast('장소를 먼저 등록해주세요');
+    if (isDone(`${sel}.boss`)) return toast('이 종목은 오늘 이미 보스를 잡았어요');
+    fakePlace = sp.place;
+    const r = await checkAt(sp.place);
+    if (!r) return;
+    if (!r.ok) return modal({ title: '보스에게 닿지 않아요', body: h('p', {}, `${sp.place.name}에서 약 `, h('b', {}, `${r.dist}m`), ` 떨어져 있어요. (${r.allow}m 안에서 시작할 수 있어요)`) });
+    await ensureNotifyPermission();
+    bossStart(sel, dur, r);
+    scheduleEndNotice();
+    await startTracking();
+    closeSheet();
+    updateHud();
+    toast('보스 사냥 시작! 운동 화이팅!', 'good');
+  }
+
+  async function finishBoss(isExit) {
+    const b = s().boss;
+    if (!b) return;
+    const p = bossPreview();
+    const ok = await modal({
+      title: isExit ? '보스 사냥에서 나갈까요?' : '보스 사냥 종료',
+      body: h('div', {},
+        h('p', {}, `장소 안에서 보낸 시간: `, h('b', {}, `${p.min}분`)),
+        p.counted ? h('p', { class: 'gold' }, `정산: +${p.xp}XP · +${p.gold}G${p.cleared ? ' · 보스 처치 보너스!' : ''}`)
+          : h('p', { class: 'red' }, `${BOSS.minMinutes}분 미만이라 보상이 없어요.`),
+        isExit && h('p', { class: 'small muted' }, '나가면 지금까지 기록으로 정산하고 보스 사냥이 끝나요.'),
+      ),
+      actions: [{ label: '계속 싸우기', value: false }, { label: '정산하기', value: true, kind: 'primary' }],
+    });
+    if (!ok) return;
+    await stopTracking();
+    cancelBossNotices();
+    const res = bossFinish();
+    if (res.counted) { toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
+    updateHud(); refreshTab();
+  }
+
+  onBossEvent((e) => {
+    if (e.type === 'left' && !document.hidden) {
+      modal({ title: '⚠ 장소를 벗어났어요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, '벗어난 시간은 인정되지 않아요. 운동이 끝났다면 "보스 사냥 종료"를 눌러주세요.')) });
+    }
+    if (e.type === 'noperm') toast('위치 권한이 필요해요. 설정에서 위치를 "항상 허용" 또는 "앱 사용 중 허용"으로 바꿔주세요.');
+  });
+
+  // 위치 확인 (진행 상황 표시)
+  async function checkAt(place) {
+    const msg = h('p', {}, '위치를 잡는 중…');
+    const wrap = h('div', { class: 'modal-wrap' }, h('div', { class: 'modal px-box' }, h('div', { class: 'modal-title' }, '📍 위치 확인'), msg, h('p', { class: 'small muted' }, '정확도가 20m 이내가 될 때까지 최대 12초 측정해요.')));
+    document.body.append(wrap);
+    try {
+      const pos = await getPosition({ onProgress: (b) => { msg.textContent = `측정 중… 정확도 ±${Math.round(b.acc)}m · 거리 ${Math.round(distanceM(b, place))}m`; } });
+      const r = withinPlace(pos, place);
+      if (pos.acc > 200) toast('정확도가 낮아요. 폰의 "정확한 위치" 설정을 확인해주세요.');
+      return r;
+    } catch (e) {
+      modal({ title: '위치를 확인할 수 없어요', body: e.message });
+      return null;
+    } finally { wrap.remove(); }
+  }
+
+  // ── 하단 메뉴 ───────────────────────────────────────
   const TABS = [
     { id: 'field', label: '모험', icon: 'floor_stairs' },
     { id: 'mission', label: '미션', icon: 'chest_full_open_anim_f0' },
@@ -122,20 +364,18 @@ export function runGame(root, onReset) {
     { id: 'settings', label: '설정', icon: 'lever_left' },
   ];
   let tab = 'field';
+  let lastTab = 'field';
   function paintNav() {
     clear(nav);
     for (const t of TABS) {
       const ic = t.id === 'char' ? icon(anim(`${CLASSES[s().cls].body}_${s().gender}`, 'idle')[0], 2) : icon(t.icon, 2);
       const badge = (t.id === 'mission' && pendingMissions() > 0) || (t.id === 'char' && canAdvance()) || (t.id === 'goal' && clearableGoals() > 0);
-      nav.append(h('button', { class: `nav-btn ${tab === t.id ? 'on' : ''}`, onclick: () => openTab(t.id) },
+      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') ? 'on' : ''}`, onclick: () => openTab(t.id) },
         ic, h('span', {}, t.label), badge && h('i', { class: 'badge' })));
     }
   }
-  function openTab(id) {
-    tab = (tab === id && id !== 'field') ? 'field' : id;
-    paintNav();
-    refreshTab();
-  }
+  function openTab(id) { tab = (tab === id && id !== 'field') ? 'field' : id; refreshTab(); }
+  function closeSheet() { tab = 'field'; refreshTab(); }
   function refreshTab() {
     sheet.classList.toggle('hidden', tab === 'field');
     clear(sheet);
@@ -143,9 +383,12 @@ export function runGame(root, onReset) {
     if (tab === 'goal') sheet.append(goalTab());
     if (tab === 'char') sheet.append(charTab());
     if (tab === 'settings') sheet.append(settingsTab());
+    if (tab === 'debug') sheet.append(debugTab());
+    if (tab !== lastTab) sheet.scrollTop = 0;
+    updateRest();
+    lastTab = tab;
     paintNav();
   }
-
   function pendingMissions() {
     let n = 0;
     for (const [id, sp] of Object.entries(s().sports)) {
@@ -160,7 +403,7 @@ export function runGame(root, onReset) {
     return n;
   }
 
-  // ── 미션 탭 ───────────────────────────────────────
+  // ── 미션 탭 ─────────────────────────────────────────
   function missionTab() {
     const st = s();
     const d = daysUntilDecay();
@@ -168,6 +411,7 @@ export function runGame(root, onReset) {
       h('div', { class: 'tab-head' }, h('h3', {}, '오늘의 미션'), h('span', { class: 'muted small' }, dayKey().slice(5).replace('-', '/'))),
       h('p', { class: `small ${d <= 1 ? 'red' : 'muted'}` },
         d > 0 ? `💡 ${d}일 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
+      h('p', { class: 'small muted' }, `⚔ 사냥 경험치 오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()}/${HUNT_XP_DAILY_CAP} (운동이 주인공이라 사냥은 하루 한도가 있어요)`),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
       Object.entries(st.sports).map(([id, sp]) => {
         const S = SPORTS[id];
@@ -175,23 +419,23 @@ export function runGame(root, onReset) {
         if (S.place) {
           const done = isDone(`${id}.attend`);
           rows.push(missionRow({
-            title: `${S.placeLabel} 출석`,
-            sub: sp.place ? `📍 ${sp.place.name}` : '장소를 먼저 등록해주세요',
-            reward: `+${REWARD.attend.xp}XP · +${REWARD.attend.gold}G`,
-            done,
+            title: `${S.placeLabel} 출석`, sub: sp.place ? `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m)` : '장소를 먼저 등록해주세요',
+            reward: `+${REWARD.attend.xp}XP · +${REWARD.attend.gold}G`, done,
             btn: sp.place ? (done ? '완료' : '출석하기') : '장소 등록',
             onclick: sp.place ? () => doAttend(id) : async () => { const p = await pickPlace(id, null); if (p) { sp.place = p; store.save(); refreshTab(); } },
+          }));
+          const bd = isDone(`${id}.boss`);
+          rows.push(missionRow({
+            title: '보스 도전 (운동 시간 기록)', sub: '장소에서 운동한 시간만큼 경험치',
+            reward: `1분당 +${BOSS.xpPerMin}XP · 완주 보너스 +${BOSS.clearBonus * 100}%`, done: bd,
+            btn: bd ? '완료' : st.boss ? '진행 중' : '도전', onclick: () => { if (!st.boss) openBossDialog(); },
           }));
         }
         const done = isDone(`${id}.workout`);
         const lvTxt = S.metrics.map((m) => `${m.name.split('(')[0].trim()} ${sp.metrics[m.id].cur}${m.unit}`).join(' · ');
         rows.push(missionRow({
-          title: S.workoutText,
-          sub: lvTxt,
-          reward: `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`,
-          done,
-          btn: done ? '완료' : '완료하기',
-          onclick: () => doWorkout(id, lvTxt),
+          title: S.workoutText, sub: lvTxt, reward: `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`, done,
+          btn: done ? '완료' : '완료하기', onclick: () => doWorkout(id, lvTxt),
         }));
         return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon(S.icon, 2), h('b', {}, S.name), h('span', { class: 'muted small' }, `주 ${sp.freq}회`)), rows);
       }),
@@ -201,24 +445,17 @@ export function runGame(root, onReset) {
   function missionRow({ title, sub, reward, done, btn, onclick }) {
     return h('div', { class: `mrow ${done ? 'done' : ''}` },
       h('div', { class: 'mtext' }, h('b', {}, title), h('div', { class: 'small muted' }, sub), h('div', { class: 'small gold' }, reward)),
-      h('button', { class: `btn sm ${done ? '' : 'primary'}`, disabled: done, onclick }, btn),
-    );
+      h('button', { class: `btn sm ${done ? '' : 'primary'}`, disabled: done, onclick }, btn));
   }
   async function doAttend(id) {
     const sp = s().sports[id];
-    try {
-      toast('위치 확인 중…');
-      let pos;
-      if (s().dev.fakeLocation) pos = { lat: sp.place.lat, lng: sp.place.lng, acc: 5 };
-      else pos = await getPosition();
-      const r = withinPlace(pos, sp.place);
-      if (!r.ok) {
-        return modal({ title: '출석 실패', body: h('p', {}, `${sp.place.name}에서 약 `, h('b', {}, `${r.dist}m`), ` 떨어져 있어요.`, h('br'), `(${r.allow}m 안에서 출석할 수 있어요)`) });
-      }
-      const res = completeAttend(id);
-      if (res) { toast(`출석 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
-      refreshTab(); updateHud();
-    } catch (e) { toast(e.message || '위치 확인 실패'); }
+    fakePlace = sp.place;
+    const r = await checkAt(sp.place);
+    if (!r) return;
+    if (!r.ok) return modal({ title: '출석 실패', body: h('p', {}, `${sp.place.name}에서 약 `, h('b', {}, `${r.dist}m`), ` 떨어져 있어요.`, h('br'), `(GPS 정확도 ±${r.acc}m · ${r.allow}m 안에서 출석할 수 있어요)`) });
+    const res = completeAttend(id);
+    if (res) { toast(`출석 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
+    refreshTab(); updateHud();
   }
   async function doWorkout(id, lvTxt) {
     const ok = await honorConfirm(`${SPORTS[id].workoutText} (${lvTxt})`, `보상: +${REWARD.workout.xp}XP · +${REWARD.workout.gold}G · 체력 +${REWARD.workout.hp}`);
@@ -228,7 +465,7 @@ export function runGame(root, onReset) {
     refreshTab(); updateHud();
   }
 
-  // ── 목표 탭 ───────────────────────────────────────
+  // ── 목표 탭 ─────────────────────────────────────────
   function goalTab() {
     const st = s();
     return h('div', { class: 'tab' },
@@ -245,17 +482,13 @@ export function runGame(root, onReset) {
           else if (locked) action = h('button', { class: 'btn sm', disabled: true }, `🔒 ${fmtDays(goalLockLeftMs(m))} 후`);
           else action = h('button', { class: 'btn sm primary', onclick: () => doGoal(id, meta) }, '목표 달성!');
           return h('div', { class: `goal ${m.clearedAt ? 'done' : ''}` },
-            h('div', { class: 'goal-line' },
-              h('b', {}, meta.name),
-              h('span', {}, `${m.cur}${meta.unit} → `, h('b', { class: 'gold' }, `${m.goal}${meta.unit}`)),
-            ),
+            h('div', { class: 'goal-line' }, h('b', {}, meta.name), h('span', {}, `${m.cur}${meta.unit} → `, h('b', { class: 'gold' }, `${m.goal}${meta.unit}`))),
             h('div', { class: 'bar goalbar' }, h('i', { style: { width: `${m.clearedAt ? 100 : pct}%` } }),
               h('span', {}, m.clearedAt ? '달성 완료 ✔' : `목표까지 +${Math.round((m.goal - m.cur) * 100) / 100}${meta.unit}`)),
             h('div', { class: 'goal-act' },
               h('span', { class: 'small muted' }, m.clearedAt ? '다음 목표를 정해보세요' : locked ? '아직은 도전 기간이에요' : `+${GOAL_XP}XP`),
               action,
-              !m.clearedAt && !locked && h('button', { class: 'btn sm ghost', onclick: () => editGoal(id, meta) }, '변경'),
-            ),
+              !m.clearedAt && !locked && h('button', { class: 'btn sm ghost', onclick: () => editGoal(id, meta) }, '변경')),
           );
         }),
       )),
@@ -266,23 +499,16 @@ export function runGame(root, onReset) {
     const ok = await honorConfirm(`${meta.name} ${m.goal}${meta.unit} 달성`, `보상: +${GOAL_XP}XP · +${REWARD.goalGold}G`);
     if (!ok) return;
     const res = clearGoal(id, meta.id);
-    if (res) {
-      toast(`목표 달성!! +${res.gained}XP`, 'good');
-      afterXp(res);
-      refreshTab(); updateHud();
-      setTimeout(() => editGoal(id, meta), 600);
-    }
+    if (res) { toast(`목표 달성!! +${res.gained}XP`, 'good'); afterXp(res); refreshTab(); updateHud(); setTimeout(() => editGoal(id, meta), 600); }
   }
   async function editGoal(id, meta) {
     const m = s().sports[id].metrics[meta.id];
     let v = roundTo(m.cur * 1.15, meta.step, m.cur + meta.step);
     const ok = await modal({
       title: `${meta.name} 새 목표`,
-      body: h('div', {},
-        h('p', {}, `현재 ${m.cur}${meta.unit}`),
+      body: h('div', {}, h('p', {}, `현재 ${m.cur}${meta.unit}`),
         stepper({ value: v, step: meta.step, min: m.cur + meta.step, unit: meta.unit, onchange: (x) => { v = x; } }),
-        h('p', { class: 'small' }, '⚠ 설정 후 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경도, 달성 버튼도 잠겨요.'),
-      ),
+        h('p', { class: 'small' }, '⚠ 설정 후 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경도, 달성 버튼도 잠겨요.')),
       actions: [{ label: '취소', value: false }, { label: '이 목표로 확정', value: true, kind: 'primary' }],
     });
     if (!ok) return;
@@ -292,7 +518,7 @@ export function runGame(root, onReset) {
     refreshTab();
   }
 
-  // ── 캐릭터 탭 ─────────────────────────────────────
+  // ── 캐릭터 탭 ───────────────────────────────────────
   function charTab() {
     const st = s();
     const c = CLASSES[st.cls];
@@ -304,6 +530,7 @@ export function runGame(root, onReset) {
           h('h3', {}, st.nickname),
           h('p', {}, h('b', { class: 'gold' }, c.titles[st.tier]), ` · ${c.name}`),
           h('p', { class: 'small' }, `Lv.${st.lv} · 다음 레벨까지 ${xpToNext(st.lv) - st.xp}XP`),
+          h('p', { class: 'small muted' }, `스킬: ${c.skill}`),
           h('p', { class: 'small muted' }, next ? `다음 전직: Lv.${next}` : '최종 전직 완료!'),
         ),
       ),
@@ -322,7 +549,8 @@ export function runGame(root, onReset) {
         h('b', {}, t), h('span', { class: 'small muted' }, k <= st.tier ? '획득' : `Lv.${JOB_LEVELS[k]}`)))),
       h('label', {}, '기록'),
       h('div', { class: 'stats' },
-        stat('운동 완료', st.stats.workouts), stat('출석', st.stats.attends), stat('목표 달성', st.stats.goalsCleared), stat('처치', st.stats.kills)),
+        stat('운동 완료', st.stats.workouts), stat('출석', st.stats.attends), stat('목표 달성', st.stats.goalsCleared), stat('보스(분)', st.stats.bossMinutes || 0)),
+      h('div', { class: 'stats' }, stat('처치', st.stats.kills), stat('이동', `${Math.floor(st.field.meters)}m`), stat('맵', st.field.stage), stat('보스 처치', st.stats.bossClears || 0)),
       h('label', {}, '최근 활동'),
       h('div', { class: 'log' }, st.log.slice(0, 8).map((l) => h('div', { class: 'small' }, h('span', { class: 'muted' }, dayKey(l.t).slice(5).replace('-', '/') + ' '), l.text)),
         !st.log.length && h('p', { class: 'small muted' }, '아직 기록이 없어요.')),
@@ -330,8 +558,7 @@ export function runGame(root, onReset) {
   }
   const stat = (k, v) => h('div', { class: 'stat px-box' }, h('b', {}, v), h('span', { class: 'small muted' }, k));
 
-  // ── 설정 탭 ───────────────────────────────────────
-  let devOpen = false;
+  // ── 설정 탭 ─────────────────────────────────────────
   function settingsTab() {
     const st = s();
     return h('div', { class: 'tab' },
@@ -351,15 +578,14 @@ export function runGame(root, onReset) {
       h('div', { class: 'card px-box small' },
         h('b', {}, '체력 규칙'),
         h('p', {}, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}. 체력이 0이 되면 쓰러지고, ${REVIVE_COST}G로 부활할 수 있어요.`),
-        h('p', {}, `회복: 출석 +${REWARD.attend.hp}, 운동 완료 +${REWARD.workout.hp}, 목표 달성 +${REWARD.goalHp}`),
+        h('p', {}, `회복: 출석 +${REWARD.attend.hp}, 운동 완료 +${REWARD.workout.hp}, 목표 달성 +${REWARD.goalHp}, 보스 사냥 +${BOSS.hp}`),
       ),
-      h('button', { class: 'btn ghost', onclick: () => { devOpen = !devOpen; refreshTab(); } }, devOpen ? '▼ 테스트 도구 닫기' : '▶ 테스트 도구 (개발용)'),
-      devOpen && devTools(),
+      h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
       h('div', { class: 'card px-box small muted' },
         h('b', {}, '크레딧'),
         h('p', {}, '그래픽: 16x16 DungeonTileset II by 0x72 (CC0)'),
         h('p', {}, '글꼴: Galmuri by Lee Minseo (SIL OFL 1.1)'),
-        h('p', {}, '지도: © OpenStreetMap contributors · Leaflet'),
+        h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
       ),
     );
   }
@@ -388,8 +614,7 @@ export function runGame(root, onReset) {
         S.metrics.map((m) => h('div', { class: 'metric' },
           h('label', {}, `${m.name} 현재`), stepper({ value: m.def, step: m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].cur = v; } }),
           h('label', {}, '목표'), stepper({ value: cfg.metrics[m.id].goal, step: m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].goal = v; } }))),
-        h('p', { class: 'small' }, '⚠ 목표는 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경·달성할 수 없어요.'),
-      ),
+        h('p', { class: 'small' }, '⚠ 목표는 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경·달성할 수 없어요.')),
       actions: [{ label: '취소', value: false }, { label: '추가', value: true, kind: 'primary' }],
     });
     if (!ok) return;
@@ -402,41 +627,117 @@ export function runGame(root, onReset) {
     store.save();
     refreshTab();
   }
-  function devTools() {
+
+  // ── 디버그 탭 ───────────────────────────────────────
+  function debugTab() {
     const st = s();
-    const act = (label, fn) => h('button', { class: 'btn sm', onclick: () => { fn(); store.save(); updateHud(); refreshTab(); } }, label);
-    return h('div', { class: 'card px-box' },
-      h('p', { class: 'small muted' }, `가상 날짜: +${st.dev.dayOffset}일 (${dayKey()})`),
-      h('div', { class: 'row wrap' },
-        act('하루 지나기', () => { st.dev.dayOffset += 1; dailyTick().forEach((m) => toast(m)); }),
-        act('7일 지나기', () => { st.dev.dayOffset += 7; dailyTick().forEach((m) => toast(m)); }),
-        act('EXP +300', () => { afterXp(addXp(300)); }),
-        act('골드 +100', () => { st.gold += 100; }),
-        act(st.dev.fakeLocation ? '가짜 위치 끄기' : '가짜 위치 켜기', () => { st.dev.fakeLocation = !st.dev.fakeLocation; }),
+    const out = h('div', { class: 'dbg-out' });
+    const act = (label, fn, cls = '') => h('button', { class: `btn sm ${cls}`, onclick: async () => { await fn(); store.save(); updateHud(); refreshTab(); } }, label);
+    const section = (title, ...kids) => h('div', { class: 'card px-box' }, h('b', {}, title), ...kids);
+    const keys = getKeys();
+    let lvInput = st.lv;
+
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, '🛠 디버그'), h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; refreshTab(); } }, '◀ 설정')),
+      section('위치',
+        h('div', { class: 'row wrap' },
+          h('button', { class: 'btn sm', onclick: async () => {
+            clear(out).append(h('div', {}, '측정 중…'));
+            const perm = await locationPermission();
+            try {
+              const p = await getPosition({ onProgress: (b) => { clear(out).append(h('div', {}, `측정 중… ±${Math.round(b.acc)}m`)); } });
+              clear(out).append(
+                h('div', {}, `권한: ${perm} · 좌표 ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} · 정확도 ±${Math.round(p.acc)}m`),
+                ...Object.entries(st.sports).filter(([, x]) => x.place).map(([id, x]) => {
+                  const r = withinPlace(p, x.place);
+                  return h('div', { class: r.ok ? 'gold' : 'red' }, `${SPORTS[id].name} ${x.place.name}: ${r.dist}m / 허용 ${r.allow}m → ${r.ok ? '안' : '밖'}`);
+                }));
+            } catch (e) { clear(out).append(h('div', { class: 'red' }, `권한: ${perm} · ${e.message}`)); }
+          } }, 'GPS 측정'),
+        ),
+        out,
+        h('div', { class: 'small muted' }, `판정: 반경 ${ATTEND_RADIUS_M}m + GPS 오차 최대 ${GPS_TOLERANCE_M}m`),
+        h('div', { class: 'small' }, '가짜 위치'),
+        h('div', { class: 'chips' }, [[false, '끄기'], ['inside', '장소 안'], ['outside', '장소 밖']].map(([v, l]) =>
+          h('button', { class: `chip ${st.dev.fakeLocation === v ? 'on' : ''}`, onclick: async () => {
+            st.dev.fakeLocation = v; store.save();
+            fakePlace = fakePlace || Object.values(st.sports).find((x) => x.place)?.place || null;
+            if (st.boss) await startTracking();
+            refreshTab();
+          } }, l))),
       ),
-      h('p', { class: 'small muted' }, '가짜 위치: 출석할 때 GPS 대신 등록한 장소 좌표를 사용해요.'),
+      section('알림',
+        h('div', { class: 'row wrap' },
+          act('권한 요청', async () => toast((await ensureNotifyPermission()) ? '알림 허용됨' : '알림 권한 없음')),
+          act('알림 테스트', async () => { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '보스 사냥을 종료해야 경험치가 정산돼요!', '테스트 알림이에요.'); toast('알림 보냄'); }),
+        )),
+      section('시간',
+        h('div', { class: 'small muted' }, `가상 시각: ${dayKey()} (+${st.dev.dayOffset}일 +${st.dev.minOffset}분)`),
+        h('div', { class: 'row wrap' },
+          act('+10분', () => { st.dev.minOffset += 10; }),
+          act('+1일', () => { st.dev.dayOffset += 1; dailyTick().forEach((m) => toast(m)); }),
+          act('+7일', () => { st.dev.dayOffset += 7; dailyTick().forEach((m) => toast(m)); }),
+          act('시간 초기화', () => { st.dev.dayOffset = 0; st.dev.minOffset = 0; }),
+        )),
+      section('캐릭터',
+        h('div', { class: 'row' }, h('input', { class: 'input', type: 'number', value: st.lv, style: { width: '90px' }, oninput: (e) => { lvInput = +e.target.value; } }),
+          act('레벨 적용', () => { st.lv = Math.max(1, Math.min(150, lvInput | 0)); st.xp = 0; })),
+        h('div', { class: 'row wrap' },
+          act('EXP +100', () => afterXp(addXp(100))),
+          act('골드 +100', () => { st.gold += 100; }),
+          act('체력 0 (사망)', () => { st.hp = 0; st.dead = true; }),
+          act('사냥 한도 리셋', () => { st.daily.huntXp = 0; }),
+          act('오늘 미션 리셋', () => { st.daily.done = {}; }),
+          act('다음 맵', () => field.forceMapChange()),
+        )),
+      section('보스',
+        st.boss ? h('div', { class: 'small' },
+          h('div', {}, `${SPORTS[st.boss.sport].name} · ${st.boss.durationMin}분 · 인정 ${mmss(bossCreditedMs())} · ${st.boss.lastInside ? '안' : '밖'} · 알림 ${st.boss.alerts}회`),
+          h('div', { class: 'dbg-out' }, st.boss.track.slice(0, 10).map((t) => h('div', {}, `${new Date(t.t).toLocaleTimeString()} ${t.ok ? '안' : '밖'} ${t.d ?? '-'}m ±${t.acc ?? '-'}m`))),
+          h('div', { class: 'row wrap' },
+            act('+10분 경과', () => { st.dev.minOffset += 10; }),
+            act('추적 재시작', () => startTracking()),
+            act('강제 취소', async () => { await stopTracking(); cancelBossNotices(); bossCancel(); }, 'danger'),
+          ))
+          : h('div', { class: 'small muted' }, `진행 중인 보스 없음 · 마지막 위치 ${lastFix ? `±${Math.round(lastFix.acc)}m` : '-'}`)),
+      section('카카오 키 (장소 검색·지도)',
+        h('div', { class: 'small muted' }, '비워두면 OpenStreetMap을 써요. JavaScript 키는 카카오 개발자 콘솔에서 SDK 도메인에 https://localhost 등록 필요.'),
+        h('label', {}, 'REST API 키'), h('input', { class: 'input', value: keys.kakaoRestKey, oninput: (e) => { keys.kakaoRestKey = e.target.value.trim(); } }),
+        h('label', {}, 'JavaScript 키'), h('input', { class: 'input', value: keys.kakaoJsKey, oninput: (e) => { keys.kakaoJsKey = e.target.value.trim(); } }),
+        act('키 저장', () => { setKeys(keys); toast('저장했어요. 지도는 앱을 다시 켜면 적용돼요.'); })),
+      section('로그',
+        h('div', { class: 'dbg-out' }, getLogs().slice(0, 40).map((l) => h('div', { class: l.tag === 'error' ? 'red' : '' }, `${l.t} [${l.tag}] ${l.msg}`)), !getLogs().length && h('div', { class: 'muted' }, '로그 없음')),
+        h('div', { class: 'row wrap' }, act('로그 지우기', () => clearLogs()), act('저장 데이터 복사', async () => {
+          try { await navigator.clipboard.writeText(JSON.stringify(st, null, 1)); toast('복사했어요'); } catch { toast('복사 실패'); }
+        }))),
       h('button', {
         class: 'btn danger', onclick: async () => {
           const ok = await modal({ title: '데이터 초기화', body: '캐릭터와 모든 기록이 지워져요. 정말 초기화할까요?', actions: [{ label: '취소', value: false }, { label: '초기화', value: true, kind: 'danger' }] });
-          if (ok) { destroy(); store.reset(); onReset(); }
+          if (ok) { await stopTracking(); cancelBossNotices(); destroy(); store.reset(); onReset(); }
         },
       }, '데이터 초기화'),
     );
   }
 
-  // ── 일일 체크 ─────────────────────────────────────
-  function tick() { dailyTick().forEach((m) => toast(m, 'bad')); updateHud(); if (tab !== 'field') refreshTab(); else paintNav(); }
+  // ── 일일 체크 / 앱 복귀 ─────────────────────────────
+  function tick() { dailyTick().forEach((m) => toast(m, 'bad')); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
-  const onVis = () => { if (!document.hidden) tick(); };
+  const onVis = () => {
+    if (document.hidden) return;
+    tick();
+    const b = s().boss;
+    if (b && !b.lastInside) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, '장소를 벗어난 상태예요. 운동이 끝났다면 종료를 눌러주세요.')) }), 300);
+  };
   document.addEventListener('visibilitychange', onVis);
 
   function destroy() {
-    field.destroy(); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer);
+    field.destroy(); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
   }
 
   paintNav();
   updateHud();
+  if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
   const first = dailyTick();
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);
   return { destroy };
