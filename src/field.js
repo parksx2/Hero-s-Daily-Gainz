@@ -6,7 +6,7 @@
 import { anim, draw, frames, tintedSheet } from './atlas.js';
 import {
   CLASSES, TIER_AURA, MAPS, bandForLevel, monsterHp, heroDamage, SKILL_EVERY,
-  MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
+  MAP_CHANGE_METERS, MAP_CHANGE_KILLS, BODY,
 } from './data.js';
 
 const TILE = 16;
@@ -479,10 +479,21 @@ export function createField(canvas, hooks) {
     if (hero.blink > 0) name = anim(body, 'hit')[0] || name;
     const k = hero.anim ? hero.animT / hero.animDur : 0;
     const lean = (hero.anim === 'thrust' || hero.anim === 'slash') ? Math.sin(k * Math.PI) * 2 : 0;
+    const spread = st.obese ? BODY.spread : 1;
+    if (st.obese) {
+      ctx.font = '8px Galmuri7, monospace'; ctx.textAlign = 'center';
+      const tw = 22, ty = y - 38 + Math.round(Math.sin(hero.t * 3));
+      ctx.fillStyle = '#000'; ctx.fillRect(x - tw / 2 - 1, ty - 8, tw + 2, 11);
+      ctx.fillStyle = '#7b2d8e'; ctx.fillRect(x - tw / 2, ty - 7, tw, 9);
+      ctx.fillStyle = '#ffd0ff'; ctx.fillText('비만', x, ty);
+    }
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(hero.face, 1);
+    ctx.save(); ctx.scale(spread, 1);
     draw(ctx, name, lean, 0);
+    ctx.restore();
+    if (spread !== 1) ctx.translate((spread - 1) * 6, 0);
     // 무기
     const wpn = cls.weapons[st.tier];
     if (cls.attack === 'melee') {

@@ -200,3 +200,30 @@ export function fieldsFor(sport, ex) { return EX_FIELDS[ex] || SET_FIELDS[sport]
 export function fmtSet(sport, ex, v) {
   return fieldsFor(sport, ex).map((f) => `${v[f.k] ?? 0}${f.unit}`).join(' × ');
 }
+
+// ── 몸 / 비만 / 식단 ────────────────────────────────────────
+// BMI: 대한비만학회 기준 23~24.9 비만 전단계, 25 이상 비만
+// 체지방률: 흔히 쓰는 참고 기준 남 25% · 여 30% 이상 비만 (의학적 진단 아님)
+export const BODY = {
+  bmiPre: 23, bmiObese: 25,
+  fatObese: { m: 25, f: 30 },
+  spread: 1.2,                 // 비만 상태일 때 캐릭터 가로 배율
+  goalWeeks: [4, 8, 12, 16, 24],
+};
+export const DIET = { xp: 15, gold: 5, hour: 20, minute: 0 };
+
+export function bodyEval(b) {
+  if (!b?.height || !b?.weight) return null;
+  const bmi = b.weight / ((b.height / 100) ** 2);
+  const bmiClass = bmi < 18.5 ? '저체중' : bmi < BODY.bmiPre ? '정상' : bmi < BODY.bmiObese ? '비만 전단계' : bmi < 30 ? '1단계 비만' : bmi < 35 ? '2단계 비만' : '3단계 비만';
+  const fatPct = b.fatPct ?? (b.fatKg != null ? (b.fatKg / b.weight) * 100 : null);
+  let obese, basis;
+  if (fatPct != null) {
+    basis = '체지방률';
+    obese = fatPct >= BODY.fatObese[b.sex || 'm'];
+  } else {
+    basis = 'BMI';
+    obese = bmi >= BODY.bmiObese;
+  }
+  return { bmi: Math.round(bmi * 10) / 10, bmiClass, fatPct: fatPct != null ? Math.round(fatPct * 10) / 10 : null, basis, obese, muscle: b.muscle ?? null };
+}

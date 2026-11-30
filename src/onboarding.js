@@ -4,10 +4,12 @@ import { icon, heroCanvas, anim } from './atlas.js';
 import { SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, GOAL_LOCK_DAYS, GOAL_XP, REWARD } from './data.js';
 import { createSave } from './store.js';
 import { pickPlace } from './placePicker.js';
+import { bodyInfoForm, bodyGoalForm } from './bodyui.js';
+import { dayKey } from './store.js';
 
 export function runOnboarding(root, onDone) {
-  const ob = { picked: [], sports: {}, cls: 'warrior', gender: 'm', nickname: '' };
-  const steps = [title, chooseSports, setupSports, setupGoals, setupPlaces, chooseHero];
+  const ob = { picked: [], sports: {}, cls: 'warrior', gender: 'm', nickname: '', body: { sex: 'm', age: 30, height: 172, weight: 72 }, bodyGoals: {}, diet: { on: false, meals: { b: '', l: '', d: '' }, log: {} } };
+  const steps = [title, chooseSports, setupSports, setupBody, setupGoals, setupPlaces, chooseHero];
   let i = 0;
 
   function go(n) { i = n; render(); }
@@ -114,11 +116,22 @@ export function runOnboarding(root, onDone) {
     return box;
   }
 
-  // 3. 목표 설정 (+ 7일 잠금 경고)
+  // 3. 내 몸 정보
+  function setupBody() {
+    return h('div', { class: 'ob-step' },
+      h('h2', {}, '내 몸 정보'),
+      h('p', { class: 'muted' }, '키·몸무게로 비만 여부를 판단해 캐릭터 상태에 반영해요. 이 정보는 이 폰에만 저장돼요.'),
+      h('div', { class: 'card px-box' }, bodyInfoForm(ob.body)),
+      h('button', { class: 'btn primary big', onclick: () => { ob.gender = ob.body.sex; go(4); } }, '다음'),
+    );
+  }
+
+  // 4. 목표 설정 (+ 7일 잠금 경고)
   function setupGoals() {
     return h('div', { class: 'ob-step' },
       h('h2', {}, '목표 정하기'),
       h('p', { class: 'muted' }, `목표를 달성하면 평소 운동의 ${REWARD.goalMultiplier}배인 ${GOAL_XP}XP를 받아요.`),
+      h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon('flask_big_green', 2), h('b', {}, '몸 목표')), bodyGoalForm(ob.body, ob.bodyGoals, ob.diet)),
       ob.picked.map((id) => {
         const s = SPORTS[id], cfg = ob.sports[id];
         return h('div', { class: 'card px-box' },
@@ -131,6 +144,7 @@ export function runOnboarding(root, onDone) {
       }),
       h('button', {
         class: 'btn primary big', onclick: async () => {
+          if (ob.diet.on && !Object.values(ob.diet.meals).some((x) => x.trim())) return toast('식단을 한 끼 이상 적어주세요');
           const ok = await modal({
             title: '⚠ 잠깐!',
             body: h('div', {},
@@ -140,13 +154,13 @@ export function runOnboarding(root, onDone) {
             ),
             actions: [{ label: '다시 볼게요', value: false }, { label: '이 목표로 확정', value: true, kind: 'primary' }],
           });
-          if (ok) go(ob.picked.some((id) => SPORTS[id].place) ? 4 : 5);
+          if (ok) go(ob.picked.some((id) => SPORTS[id].place) ? 5 : 6);
         },
       }, '목표 확정'),
     );
   }
 
-  // 4. 장소 등록 (GPS 출석용)
+  // 5. 장소 등록 (GPS 출석용)
   function setupPlaces() {
     const box = h('div', {});
     const paint = () => {
@@ -166,11 +180,11 @@ export function runOnboarding(root, onDone) {
       h('h2', {}, '운동 장소 등록'),
       h('p', { class: 'muted' }, `등록한 장소 근처에서 "출석"을 누르면 GPS로 확인해 +${REWARD.attend.xp}XP를 줘요. 나중에 등록해도 돼요.`),
       box,
-      h('button', { class: 'btn primary big', onclick: () => go(5) }, '다음'),
+      h('button', { class: 'btn primary big', onclick: () => go(6) }, '다음'),
     );
   }
 
-  // 5. 캐릭터 선택
+  // 6. 캐릭터 선택
   function chooseHero() {
     const grid = h('div', { class: 'class-grid' });
     const path = h('div', { class: 'tier-path' });
@@ -203,7 +217,16 @@ export function runOnboarding(root, onDone) {
         class: 'btn primary big', onclick: () => {
           const nick = ob.nickname.trim();
           if (!nick) return toast('닉네임을 적어주세요');
-          createSave({ nickname: nick, cls: ob.cls, gender: ob.gender, sports: ob.sports });
+          const t = Date.now();
+          const goals = {};
+          for (const [k, g] of Object.entries(ob.bodyGoals)) {
+            if (k.startsWith('_') || !g) continue;
+            const cur = k === 'weight' ? ob.body.weight : k === 'muscle' ? ob.body.muscle : (g.unit === 'kg' ? ob.body.fatKg : ob.body.fatPct);
+            if (cur == null) continue;
+            goals[k] = { target: g.target, unit: g.unit, dueDay: g.dueDay, dir: g.target > cur ? 'up' : 'down', goalSetAt: t, clearedAt: null, start: cur };
+          }
+          const diet = { ...ob.diet, since: t, until: goals.weight?.dueDay || null };
+          createSave({ nickname: nick, cls: ob.cls, gender: ob.gender, sports: ob.sports, body: ob.body, bodyGoals: goals, diet });
           onDone();
         },
       }, '캐릭터 생성'),

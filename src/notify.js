@@ -4,7 +4,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { dbg } from './debuglog.js';
 
 const native = () => Capacitor.isNativePlatform();
-export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, TEST: 900 };
+export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, TEST: 900 };
 
 export async function ensureNotifyPermission() {
   try {
@@ -42,4 +42,15 @@ export async function notifyAt(id, at, title, body) {
 
 export async function cancelNotify(ids) {
   try { if (native()) await LocalNotifications.cancel({ notifications: ids.map((id) => ({ id })) }); } catch {}
+}
+
+// 매일 같은 시각 반복 알림
+export async function notifyDaily(id, hour, minute, title, body) {
+  try {
+    if (native()) {
+      await LocalNotifications.cancel({ notifications: [{ id }] }).catch(() => {});
+      await LocalNotifications.schedule({ notifications: [{ id, title, body, schedule: { on: { hour, minute }, allowWhileIdle: true } }] });
+    }
+    dbg('noti', `매일 ${hour}:${String(minute).padStart(2, '0')} 알림 등록: ${title}`);
+  } catch (e) { dbg('noti', `반복 알림 실패: ${e.message}`); }
 }

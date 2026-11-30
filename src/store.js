@@ -2,7 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
-  HUNT_XP_DAILY_CAP, killXp, BOSS,
+  HUNT_XP_DAILY_CAP, killXp, BOSS, bodyEval, DIET,
 } from './data.js';
 
 const KEY = 'fitquest.save.v1';
@@ -36,6 +36,11 @@ function migrate(s) {
   s.customEx = s.customEx || {};
   s.daily.sets = s.daily.sets || {};
   s.workLog = s.workLog || [];
+  s.body = s.body || null;
+  s.bodyLog = s.bodyLog || [];
+  s.bodyGoals = s.bodyGoals || {};
+  s.diet = s.diet || { on: false, meals: { b: '', l: '', d: '' }, log: {}, until: null };
+  s.diet.log = s.diet.log || {};
   s.setInput = s.setInput || {};
   s.daily.huntXp = s.daily.huntXp || 0;
   s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
@@ -58,13 +63,17 @@ export function dayKey(ts = now()) {
   const d = new Date(ts);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+export function keyOf(idx) {
+  const d = new Date(idx * DAY);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
 export function dayIndex(key) {
   const [y, m, d] = key.split('-').map(Number);
   return Math.round(Date.UTC(y, m - 1, d) / DAY);
 }
 
 // ── 새 캐릭터 생성 ─────────────────────────────────────────────
-export function createSave({ nickname, cls, gender, sports }) {
+export function createSave({ nickname, cls, gender, sports, body, bodyGoals, diet }) {
   const today = dayKey(Date.now());
   const t = Date.now();
   const sp = {};
@@ -87,6 +96,10 @@ export function createSave({ nickname, cls, gender, sports }) {
     timer: { sec: 120, on: true },
     workLog: [],
     setInput: {},
+    body: body || null,
+    bodyLog: body ? [{ t, day: today, ...body }] : [],
+    bodyGoals: bodyGoals || {},
+    diet: diet || { on: false, meals: { b: '', l: '', d: '' }, log: {}, until: null },
     log: [],
     dev: { dayOffset: 0, minOffset: 0, fakeLocation: false },
   };
@@ -163,6 +176,16 @@ export function dailyTick() {
       s.hp = Math.max(0, s.hp - HP_DECAY_PER_DAY);
       lost += HP_DECAY_PER_DAY;
       if (s.hp <= 0) { s.dead = true; s.deadDay = d; died = true; }
+    }
+  }
+  // 식단: 답하지 않고 지나간 날은 '못 지킴'으로 처리
+  if (s.diet?.on) {
+    for (let d = lastC; d < t; d++) {
+      const k = keyOf(d);
+      if (!s.diet.log[k] && (!s.diet.until || k <= s.diet.until) && k >= dayKey(s.diet.since || s.createdAt)) {
+        s.diet.log[k] = 'missed';
+        msgs.push(`${k.slice(5).replace('-', '/')} 식단 검사를 안 받아서 '못 지킴'으로 처리됐어요.`);
+      }
     }
   }
   // 레벨이 전직 기준 아래로 내려가면 전직 단계도 내려감
@@ -398,3 +421,78 @@ export function lastSession(sport, ex) {
   const sets = store.s.workLog.filter((e) => e.sport === sport && e.ex === ex && e.day === prev.day).reverse();
   return { day: prev.day, sets };
 }
+
+// ── 몸 / 식단 / 상태이상 ─────────────────────────────────────
+export function logBody(vals) {
+  const s = store.s;
+  s.body = { ...(s.body || {}), ...vals };
+  if (vals.fatKg != null && vals.fatPct == null) delete s.body.fatPct;
+  if (vals.fatPct != null && vals.fatKg == null) delete s.body.fatKg;
+  s.bodyLog.unshift({ t: now(), day: dayKey(), ...vals });
+  pushLog(`몸 기록: ${vals.weight}kg`);
+  store.save();
+}
+export function currentBodyValue(kind) {
+  const b = store.s.body; const e = bodyEval(b);
+  if (!b) return null;
+  if (kind === 'weight') return b.weight;
+  if (kind === 'muscle') return b.muscle ?? null;
+  if (kind === 'fat') return b.fatKg != null && store.s.bodyGoals.fat?.unit === 'kg' ? b.fatKg : e?.fatPct;
+  return null;
+}
+export function bodyGoalReached(kind) {
+  const g = store.s.bodyGoals[kind]; const cur = currentBodyValue(kind);
+  if (!g || cur == null) return false;
+  return g.dir === 'up' ? cur >= g.target : cur <= g.target;
+}
+export function setBodyGoal(kind, target, dueDay, unit) {
+  const s = store.s;
+  const cur = currentBodyValue(kind);
+  s.bodyGoals[kind] = { target, unit, dir: cur != null && target > cur ? 'up' : 'down', goalSetAt: now(), dueDay, clearedAt: null, start: cur };
+  if (kind === 'weight' && s.diet?.on) s.diet.until = dueDay;
+  store.save();
+}
+export function clearBodyGoal(kind) {
+  const s = store.s; const g = s.bodyGoals[kind];
+  if (!g || g.clearedAt || goalLocked(g)) return null;
+  g.clearedAt = now();
+  s.gold += REWARD.goalGold;
+  s.stats.goalsCleared += 1;
+  const r = addXp(GOAL_XP);
+  pushLog(`몸 목표 달성! ${kind === 'weight' ? '체중' : kind === 'muscle' ? '골격근량' : '체지방'} ${g.target} +${r.gained}XP`);
+  store.save();
+  return { ...r, gold: REWARD.goalGold };
+}
+export function dietToday() { return store.s.diet?.log?.[dayKey()] || null; }
+export function dietActive() {
+  const d = store.s.diet;
+  return !!(d?.on && (!d.until || dayKey() <= d.until));
+}
+export function answerDiet(kept) {
+  const s = store.s;
+  if (dietToday()) return null;
+  s.diet.log[dayKey()] = kept ? 'kept' : 'missed';
+  let r = { gained: 0, levelUps: 0 };
+  if (kept) { s.gold += DIET.gold; r = addXp(DIET.xp); pushLog(`식단 지킴 +${r.gained}XP`); }
+  else pushLog('식단 못 지킴 → 비만 상태');
+  store.save();
+  return r;
+}
+// 상태이상 목록
+export function statuses() {
+  const s = store.s;
+  const reasons = [];
+  const e = bodyEval(s.body);
+  if (e?.obese) reasons.push(e.basis === '체지방률' ? `체지방률 ${e.fatPct}% (비만 기준 ${s.body.sex === 'f' ? 30 : 25}% 이상)` : `BMI ${e.bmi} (${e.bmiClass}, 25 이상 비만)`);
+  if (s.diet?.on) {
+    const today = dietToday();
+    const yIdx = dayIndex(dayKey()) - 1; const y = s.diet.log[keyOf(yIdx)];
+    if (today === 'missed') reasons.push('오늘 식단을 못 지켰어요');
+    else if (!today && y === 'missed') reasons.push('어제 식단을 못 지켰어요 (오늘 지키면 풀려요)');
+  }
+  for (const [k, g] of Object.entries(s.bodyGoals || {})) {
+    if (g && !g.clearedAt && g.dueDay && dayKey() > g.dueDay) reasons.push(`목표일(${g.dueDay.slice(5).replace('-', '/')})까지 ${k === 'weight' ? '목표 체중' : k === 'muscle' ? '목표 골격근량' : '목표 체지방'} 미달성`);
+  }
+  return reasons.length ? [{ id: 'obese', name: '비만', reasons }] : [];
+}
+export function isObese() { return statuses().some((x) => x.id === 'obese'); }

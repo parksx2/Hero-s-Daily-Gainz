@@ -79,7 +79,7 @@ export function icon(name, scale = 2, cls = '') {
 }
 
 // 히어로 이미지(몸 + 무기 + 오라) — 캐릭터 선택/프로필/전직 화면용
-export function heroCanvas({ body, weapon, aura, scale = 3, frame = 0 }) {
+export function heroCanvas({ body, weapon, aura, scale = 3, frame = 0, spread = 1 }) {
   const W = 30, H = 36;
   const c = document.createElement('canvas');
   c.width = W * scale; c.height = H * scale;
@@ -93,7 +93,8 @@ export function heroCanvas({ body, weapon, aura, scale = 3, frame = 0 }) {
     g.globalAlpha = 1;
   }
   const fr = anim(body, 'idle');
-  draw(g, fr[frame % fr.length], 13, 33);
+  if (spread !== 1) { g.save(); g.translate(13, 0); g.scale(spread, 1); draw(g, fr[frame % fr.length], 0, 33); g.restore(); }
+  else draw(g, fr[frame % fr.length], 13, 33);
   if (weapon) draw(g, weapon, 21, 31, { rot: 0.25, anchorY: 0.85 });
   return c;
 }

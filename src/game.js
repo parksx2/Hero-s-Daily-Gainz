@@ -3,20 +3,22 @@ import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js'
 import { icon, heroCanvas, anim } from './atlas.js';
 import { createField } from './field.js';
 import {
-  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
+  SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
-  dayKey, now, pushLog, huntXpLeft, _dayIndex, logSet, deleteSet, setsToday, lastSession, exKey, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
+  dayKey, now, pushLog, huntXpLeft, _dayIndex, logSet, deleteSet, setsToday, lastSession, exKey,
+  statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
 import { roundTo } from './onboarding.js';
 import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix } from './boss.js';
-import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, NOTI } from './notify.js';
+import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, NOTI } from './notify.js';
+import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 
@@ -64,7 +66,7 @@ export function runGame(root, onReset) {
       const b = st.boss;
       return {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
-        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills,
+        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: isObese(),
         bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossCreditedMs() >= b.durationMin * 60000 } : null,
       };
     },
@@ -88,8 +90,23 @@ export function runGame(root, onReset) {
   const hpFill = h('i'); const hpText = h('span');
   const xpFill = h('i'); const xpText = h('span');
   const advChip = h('button', { class: 'adv-chip hidden', onclick: () => openTab('char') }, '★ 전직 가능!');
+  const statusBox = h('div', { class: 'status-box' });
   hud.append(portrait, h('div', { class: 'hud-info' }, nameEl,
-    h('div', { class: 'bar hp' }, hpFill, hpText), h('div', { class: 'bar xp' }, xpFill, xpText), advChip));
+    h('div', { class: 'bar hp' }, hpFill, hpText), h('div', { class: 'bar xp' }, xpFill, xpText), statusBox, advChip));
+  let statusKey = '';
+  function paintStatus() {
+    const list = statuses();
+    const key = JSON.stringify(list);
+    if (key === statusKey) return;
+    statusKey = key;
+    clear(statusBox);
+    for (const st of list) statusBox.append(h('button', { class: 'status-chip', onclick: () => modal({
+      title: `상태이상: ${st.name}`,
+      body: h('div', {}, st.reasons.map((r) => h('p', {}, '· ', r)),
+        h('p', { class: 'small muted' }, '캐릭터가 옆으로 퍼져 보여요. 몸 기록을 갱신하거나 식단을 지키고 목표를 이루면 풀려요.'),
+        h('p', { class: 'small muted' }, '※ BMI·체지방률 기준은 참고용이며 의학적 진단이 아니에요.')),
+    }) }, `☠ ${st.name}`));
+  }
   const goldEl = h('span');
   const stageEl = h('span');
   topRight.append(h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), goldEl), h('div', { class: 'pill px-box small' }, stageEl));
@@ -98,10 +115,12 @@ export function runGame(root, onReset) {
   function updateHud() {
     const st = s();
     const cls = CLASSES[st.cls];
-    const key = `${st.cls}${st.gender}${st.tier}${st.dead}`;
+    const ob = isObese();
+    const key = `${st.cls}${st.gender}${st.tier}${st.dead}${ob}`;
+    paintStatus();
     if (key !== lastPortraitKey) {
       lastPortraitKey = key;
-      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cls.weapons[st.tier], aura: TIER_AURA[st.tier], scale: 2 }));
+      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cls.weapons[st.tier], aura: TIER_AURA[st.tier], scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
     nameEl.textContent = `Lv.${st.lv} ${st.nickname} · ${cls.titles[st.tier]}`;
@@ -543,6 +562,7 @@ export function runGame(root, onReset) {
         d > 0 ? `💡 ${d}일 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
       h('p', { class: 'small muted' }, `⚔ 사냥 경험치 오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()}/${HUNT_XP_DAILY_CAP} (운동이 주인공이라 사냥은 하루 한도가 있어요)`),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
+      bodyMissionCard(),
       Object.entries(st.sports).map(([id, sp]) => {
         const S = SPORTS[id];
         const rows = [];
@@ -572,6 +592,84 @@ export function runGame(root, onReset) {
       h('p', { class: 'muted small center' }, '미션은 매일 자정에 초기화돼요.'),
     );
   }
+  function bodyMissionCard() {
+    const st = s();
+    const rows = [];
+    if (dietActive()) {
+      const today = dietToday();
+      const m = st.diet.meals;
+      rows.push(h('div', { class: `mrow ${today ? 'done' : ''}` },
+        h('div', { class: 'mtext' },
+          h('b', {}, '오늘의 식단은 잘 지켰나요?'),
+          h('div', { class: 'small muted' }, [m.b && `아침 ${m.b}`, m.l && `점심 ${m.l}`, m.d && `저녁 ${m.d}`].filter(Boolean).join(' · ')),
+          h('div', { class: `small ${today === 'missed' ? 'red' : 'gold'}` }, today === 'kept' ? '✔ 지켰어요' : today === 'missed' ? '✖ 못 지킴 → 비만 상태이상' : `지키면 +${DIET.xp}XP · +${DIET.gold}G · 매일 저녁 8시 검사`)),
+        !today && h('div', { class: 'col' },
+          h('button', { class: 'btn sm primary', onclick: () => doDiet(true) }, '지켰어요'),
+          h('button', { class: 'btn sm', onclick: () => doDiet(false) }, '못 지켰어요'))));
+    }
+    const e = bodyEval(st.body);
+    rows.push(missionRow({
+      title: '몸 기록하기', sub: st.body ? `최근 ${st.body.weight}kg${e ? ` · BMI ${e.bmi}${e.fatPct != null ? ` · 체지방률 ${e.fatPct}%` : ''}` : ''}` : '키·몸무게를 입력하면 비만 여부를 판정해요',
+      reward: '체중계에 올라간 날 기록해두세요', done: false, btn: st.body ? '기록' : '입력', onclick: () => editBody(),
+    }));
+    return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon('flask_big_green', 2), h('b', {}, '몸 관리')), rows);
+  }
+  async function doDiet(kept) {
+    if (kept) {
+      const ok = await honorConfirm('오늘 정한 식단을 지켰어요', `보상: +${DIET.xp}XP · +${DIET.gold}G`);
+      if (!ok) return;
+    } else {
+      const ok = await modal({ title: '식단을 못 지켰나요?', body: '솔직하게 말해줘서 고마워요. 오늘은 \'비만\' 상태이상이 걸려요. 내일 다시 지키면 풀려요!', actions: [{ label: '취소', value: false }, { label: '못 지켰어요', value: true, kind: 'danger' }] });
+      if (!ok) return;
+    }
+    const r = answerDiet(kept);
+    if (r && kept) { toast(`식단 지킴! +${r.gained}XP`, 'good'); afterXp(r); }
+    statusKey = ''; lastPortraitKey = '';
+    refreshTab(); updateHud();
+  }
+  async function editBody() {
+    const st = s();
+    const b = st.body ? { ...st.body } : { sex: st.gender, age: 30, height: 172, weight: 72 };
+    const ok = await modal({ title: '몸 기록', wide: true, body: bodyInfoForm(b, { withSexAge: !st.body }), actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    const vals = { sex: b.sex, age: b.age, height: b.height, weight: b.weight };
+    if (b.muscle != null) vals.muscle = b.muscle;
+    if (b.fatPct != null) vals.fatPct = b.fatPct;
+    if (b.fatKg != null) vals.fatKg = b.fatKg;
+    logBody(vals);
+    const e = bodyEval(st.body);
+    toast(e?.obese ? `저장했어요 · ${e.basis} 기준 비만` : '저장했어요 · 비만 아님', e?.obese ? 'bad' : 'good');
+    statusKey = ''; lastPortraitKey = '';
+    refreshTab(); updateHud();
+    for (const k of Object.keys(st.bodyGoals)) if (bodyGoalReached(k) && !st.bodyGoals[k].clearedAt) { toast('몸 목표에 도달했어요! 목표 탭에서 달성 버튼을 눌러주세요', 'good'); break; }
+  }
+  async function editBodyGoals() {
+    const st = s();
+    if (!st.body) return editBody();
+    const g = {}; const diet = { ...st.diet, meals: { ...st.diet.meals } };
+    const ok = await modal({ title: '몸 목표 · 식단', wide: true, body: h('div', {}, bodyGoalForm(st.body, g, diet), h('p', { class: 'small' }, '⚠ 몸 목표도 설정 후 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경·달성할 수 없어요.')),
+      actions: [{ label: '취소', value: false }, { label: '확정', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    for (const k of ['weight', 'muscle', 'fat']) {
+      if (!g[k]) continue;
+      const old = st.bodyGoals[k];
+      if (old && !old.clearedAt && goalLocked(old) && old.target !== g[k].target) { toast('잠긴 목표는 아직 바꿀 수 없어요'); continue; }
+      if (!old || old.clearedAt || old.target !== g[k].target || old.dueDay !== g[k].dueDay) setBodyGoal(k, g[k].target, g[k].dueDay, g[k].unit);
+    }
+    const wasOn = st.diet.on;
+    st.diet.on = diet.on; st.diet.meals = diet.meals;
+    if (diet.on && !wasOn) st.diet.since = now();
+    st.diet.until = st.bodyGoals.weight?.dueDay || null;
+    store.save();
+    syncDietNotice();
+    refreshTab(); updateHud();
+  }
+  function syncDietNotice() {
+    if (dietActive()) {
+      ensureNotifyPermission().then(() => notifyDaily(NOTI.DIET, DIET.hour, DIET.minute, '오늘의 식단은 잘 지켰나요?', '앱의 미션에서 식단 검사를 받아주세요. 답하지 않으면 못 지킨 걸로 처리돼요!'));
+    } else cancelNotify([NOTI.DIET]);
+  }
+
   function missionRow({ title, sub, reward, done, btn, onclick }) {
     return h('div', { class: `mrow ${done ? 'done' : ''}` },
       h('div', { class: 'mtext' }, h('b', {}, title), h('div', { class: 'small muted' }, sub), h('div', { class: 'small gold' }, reward)),
@@ -601,6 +699,7 @@ export function runGame(root, onReset) {
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '목표')),
       h('p', { class: 'small muted' }, `목표 달성 = 평소 운동의 ${REWARD.goalMultiplier}배(${GOAL_XP}XP) + ${REWARD.goalGold}G. 새로 정한 목표는 ${GOAL_LOCK_DAYS}일 동안 바꾸거나 달성할 수 없어요.`),
+      bodyGoalCard(),
       Object.entries(st.sports).map(([id, sp]) => h('div', { class: 'card px-box' },
         h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
         SPORTS[id].metrics.map((meta) => {
@@ -624,6 +723,41 @@ export function runGame(root, onReset) {
       )),
     );
   }
+  function bodyGoalCard() {
+    const st = s();
+    const names = { weight: ['체중', 'kg'], muscle: ['골격근량', 'kg'], fat: ['체지방', ''] };
+    const goals = Object.entries(st.bodyGoals || {}).filter(([, g]) => g);
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, icon('flask_big_green', 2), h('b', {}, '몸 목표'), h('button', { class: 'btn sm', onclick: editBodyGoals }, goals.length ? '변경·식단' : '설정')),
+      !goals.length && h('p', { class: 'small muted' }, st.body ? '목표 몸무게를 정해보세요. 식단 관리도 여기서 켤 수 있어요.' : '먼저 몸 정보를 입력해주세요.'),
+      goals.map(([k, g]) => {
+        const cur = currentBodyValue(k);
+        const unit = k === 'fat' ? (g.unit === 'kg' ? 'kg' : '%') : names[k][1];
+        const locked = goalLocked(g);
+        const reached = bodyGoalReached(k);
+        const left = g.dueDay ? _dayIndex(g.dueDay) - _dayIndex(dayKey()) : null;
+        let action;
+        if (g.clearedAt) action = h('span', { class: 'small gold' }, '달성 ✔');
+        else if (locked) action = h('button', { class: 'btn sm', disabled: true }, `🔒 ${fmtDays(goalLockLeftMs(g))} 후`);
+        else action = h('button', { class: `btn sm ${reached ? 'primary' : ''}`, onclick: () => doBodyGoal(k) }, '목표 달성!');
+        return h('div', { class: `goal ${g.clearedAt ? 'done' : ''}` },
+          h('div', { class: 'goal-line' }, h('b', {}, `${names[k][0]}${k === 'fat' ? (g.unit === 'kg' ? '량' : '률') : ''}`), h('span', {}, `${cur ?? '-'}${unit} → `, h('b', { class: 'gold' }, `${g.target}${unit}`))),
+          h('div', { class: 'goal-act' },
+            h('span', { class: `small ${left != null && left < 0 && !g.clearedAt ? 'red' : 'muted'}` }, g.clearedAt ? '' : left == null ? '' : left >= 0 ? `목표일 ${g.dueDay.slice(5).replace('-', '/')} (D-${left})` : `목표일 지남 → 비만 상태이상`),
+            action));
+      }),
+      st.diet?.on && h('p', { class: 'small muted' }, `🍽 식단 관리 중${st.diet.until ? ` (~${st.diet.until.slice(5).replace('-', '/')})` : ''} · 매일 저녁 8시 검사`),
+    );
+  }
+  async function doBodyGoal(k) {
+    const g = s().bodyGoals[k];
+    const label = k === 'weight' ? `체중 ${g.target}kg` : k === 'muscle' ? `골격근량 ${g.target}kg` : `체지방 ${g.target}${g.unit === 'kg' ? 'kg' : '%'}`;
+    const ok = await honorConfirm(`${label} 달성 (체중계·인바디로 확인)`, `보상: +${GOAL_XP}XP · +${REWARD.goalGold}G`);
+    if (!ok) return;
+    const r = clearBodyGoal(k);
+    if (r) { toast(`몸 목표 달성!! +${r.gained}XP`, 'good'); afterXp(r); statusKey = ''; lastPortraitKey = ''; refreshTab(); updateHud(); }
+  }
+
   async function doGoal(id, meta) {
     const m = s().sports[id].metrics[meta.id];
     const ok = await honorConfirm(`${meta.name} ${m.goal}${meta.unit} 달성`, `보상: +${GOAL_XP}XP · +${REWARD.goalGold}G`);
@@ -959,6 +1093,7 @@ export function runGame(root, onReset) {
 
   paintNav();
   updateHud();
+  syncDietNotice();
   if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
   const first = dailyTick();
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);

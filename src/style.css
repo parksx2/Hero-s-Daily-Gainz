@@ -245,3 +245,12 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .tl-day { font-family: Galmuri14; font-size: 15px; color: var(--gold); margin-bottom: 4px; }
 .tl-ex { padding: 6px 0; border-top: 2px dashed #46303c; }
 .tl-ex:first-of-type { border-top: 0; }
+
+/* ── 상태이상 / 몸 관리 ───────────────────────────── */
+.status-box { display: flex; gap: 4px; flex-wrap: wrap; }
+.status-box:empty { display: none; }
+.status-chip { font-family: Galmuri11; font-size: 12px; font-weight: bold; background: #7b2d8e; color: #ffd0ff; border: 0; padding: 2px 8px; margin-top: 3px; cursor: pointer; box-shadow: 0 0 0 2px #000; animation: glow4 1.2s steps(2) infinite; }
+@keyframes glow4 { 50% { background: #9b3dae; } }
+.body-eval { background: #140a0f; padding: 6px 8px; margin-top: 10px; }
+.col { display: flex; flex-direction: column; gap: 0; }
+.card-head .btn { margin-left: auto; }
