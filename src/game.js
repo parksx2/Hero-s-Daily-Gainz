@@ -1522,7 +1522,7 @@ export function runGame(root, onReset) {
     const r = rebirth(pick);
     if (!r) return;
     lastPortraitKey = ''; updateHud(); closeSheet();
-    field.celebrate(`✦ 환생 ${r.n}회차 · ${CLASSES[pick].name} ✦`, 3);
+    field.celebrate(`✦ 환생 ${r.n}회차 · ${CLASSES[pick].name} ✦`, 3, { purge: true });
     toast(`환생 보상 +${r.gold}G`, 'good');
   }
 

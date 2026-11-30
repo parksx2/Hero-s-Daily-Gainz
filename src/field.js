@@ -303,7 +303,14 @@ export function createField(canvas, hooks) {
   // ── 업데이트 ─────────────────────────────────────────
   let st = getState();
   let heroLabel = null; // 캐릭터 위 상태 글자 (맨 위에 그림)
+  let lastLv = null;
+  let screenFlash = 0; // 화면 전체 번쩍임
   function step(dt) {
+    // 레벨이 크게 내려가면(환생·강등) 이미 나와 있던 몬스터도 새 레벨에 맞게 약해지게
+    if (lastLv != null && st.lv < lastLv) {
+      for (const m of mobs) { if (m.dying) continue; const r = m.hp / m.maxHp; m.maxHp = monsterHp(st.lv, m.elite); m.hp = Math.max(1, Math.ceil(m.maxHp * r)); }
+    }
+    lastLv = st.lv;
     const cls = CLASSES[st.cls];
     hero.t += dt;
     if (hero.anim) { hero.animT += dt; if (hero.animT >= hero.animDur) hero.anim = null; }
@@ -321,6 +328,7 @@ export function createField(canvas, hooks) {
     cam += (camTarget - cam) * Math.min(1, dt * 3);
 
     if (pillar) { pillar.life -= dt; if (pillar.life <= 0) pillar = null; }
+    if (screenFlash > 0) screenFlash -= dt;
     if (hero.jump) { hero.jump.t += dt; if (hero.jump.t >= hero.jump.dur) hero.jump = null; }
     if (hero.dash) {
       const d = hero.dash; d.t += dt;
@@ -672,6 +680,7 @@ export function createField(canvas, hooks) {
       ctx.globalAlpha = 1;
     }
     if (heroLabel) pxText(heroLabel.label, heroLabel.x, heroLabel.ty, '#ffffff');
+    if (screenFlash > 0) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(0.85, screenFlash * 1.4); ctx.fillStyle = '#fffbe8'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); }
     ctx.globalAlpha = 1;
 
     // 화면 고정 요소
@@ -856,8 +865,15 @@ export function createField(canvas, hooks) {
   }
 
   // 전직·환생 연출: 빛기둥 + 충격파 + 빛가루
-  function celebrate(text, tier) {
+  // 주변 몬스터를 빛으로 싹 정리 (보상 없이 사라짐) — 환생할 때
+  function purge(color = '#ffffff') {
+    for (const m of mobs) { if (m.dying) continue; m.dying = 0.01; burst(m.x, m.y - 6, color, 14, 60); burst(m.x, m.y - 6, '#fff4b0', 8, 40); }
+    shots = [];
+    for (let i = 0; i < 4; i++) setTimeout(() => ring(hero.x, hero.y - 6, i % 2 ? '#ffffff' : color, 40 + i * 30), i * 120);
+  }
+  function celebrate(text, tier, opts = {}) {
     const pal = auraPalette(Math.max(1, tier), st.cos?.aura, st.cls);
+    if (opts.purge) { purge(pal.light); screenFlash = 0.6; }
     pillar = { life: 1.8, pal };
     shake = 0.6;
     for (let i = 0; i < 3; i++) setTimeout(() => ring(hero.x, hero.y, i === 1 ? pal.light : pal.main, 26 + i * 14), i * 180);
