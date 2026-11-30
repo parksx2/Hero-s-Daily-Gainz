@@ -28,20 +28,45 @@ export const sound = (() => {
 export function saveSound() { try { localStorage.setItem(KEY, JSON.stringify(sound)); } catch {} applyBgm(); }
 
 // ── 배경음악 ──────────────────────────────────────────────
-let bgmEl = null, curTrack = null, unlocked = false, hidden = false;
+// <audio> 태그로 틀면 안드로이드가 '음악 재생'으로 보고 다른 앱(멜론·유튜브뮤직 등) 음악을 멈춤.
+// Web Audio로 틀면 오디오 포커스를 가져가지 않아서 다른 앱 음악 위에 겹쳐서 나옴.
+// (메모리를 아끼려고 배경음악은 22kHz 전용 오디오로, 지금 곡 하나만 풀어둠)
+let curTrack = null, unlocked = false, hidden = false;
+let bgmCtx = null, bgmGain = null, bgmSrc = null, bgmBuf = null, bgmBufTrack = null, playingTrack = null, loadToken = 0;
 export function playBgm(track) {
   curTrack = track;
   applyBgm();
 }
-function applyBgm() {
-  const want = sound.bgm && unlocked && !hidden && curTrack ? TRACKS[curTrack] : null;
-  if (!want) { bgmEl?.pause(); return; }
-  if (!bgmEl) { bgmEl = new Audio(); bgmEl.loop = true; }
-  if (bgmEl.dataset.src !== want) { bgmEl.src = want; bgmEl.dataset.src = want; }
-  bgmEl.volume = sound.bgmVol;
-  bgmEl.play().catch(() => {});
+async function applyBgm() {
+  const want = sound.bgm && unlocked && !hidden && curTrack && TRACKS[curTrack] ? curTrack : null;
+  if (!bgmCtx) return;
+  if (!want) {
+    try { bgmSrc?.stop(); } catch {}
+    bgmSrc = null; playingTrack = null;
+    try { await bgmCtx.suspend(); } catch {}
+    return;
+  }
+  bgmGain.gain.value = sound.bgmVol;
+  try { if (bgmCtx.state !== 'running') await bgmCtx.resume(); } catch {}
+  if (playingTrack === want && bgmSrc) return;
+  const token = ++loadToken;
+  if (bgmBufTrack !== want) {
+    try {
+      const data = await (await fetch(TRACKS[want])).arrayBuffer();
+      const buf = await bgmCtx.decodeAudioData(data);
+      if (token !== loadToken) return;
+      bgmBuf = buf; bgmBufTrack = want;
+    } catch { return; }
+  }
+  if (token !== loadToken) return;
+  try { bgmSrc?.stop(); } catch {}
+  bgmSrc = bgmCtx.createBufferSource();
+  bgmSrc.buffer = bgmBuf; bgmSrc.loop = true;
+  bgmSrc.connect(bgmGain);
+  bgmSrc.start();
+  playingTrack = want;
 }
-document.addEventListener('visibilitychange', () => { hidden = document.hidden; applyBgm(); });
+document.addEventListener('visibilitychange', () => { hidden = document.hidden; applyBgm(); if (!hidden) ctx?.resume?.().catch(() => {}); });
 
 // 첫 터치에서 소리 잠금 해제 (브라우저 정책)
 let ctx = null, master = null;
@@ -49,8 +74,11 @@ function unlock() {
   if (unlocked) return;
   unlocked = true;
   try {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
     master = ctx.createGain(); master.connect(ctx.destination);
+    try { bgmCtx = new AC({ sampleRate: 22050 }); } catch { bgmCtx = new AC(); }
+    bgmGain = bgmCtx.createGain(); bgmGain.connect(bgmCtx.destination);
   } catch {}
   applyBgm();
 }
@@ -126,8 +154,14 @@ export function sfx(name, { force = false } = {}) {
 }
 export const SFX_NAMES = Object.keys(SFX);
 
-// 알림음 미리듣기 (도트 알림음 파일)
-let previewEl = null;
-export function previewDotAlert() {
-  try { previewEl ||= new Audio(dotAlertUrl); previewEl.volume = 0.9; previewEl.currentTime = 0; previewEl.play().catch(() => {}); } catch {}
+// 알림음 (도트 알림음 파일) — 이것도 Web Audio로 (다른 앱 음악을 멈추지 않게)
+let dotBuf = null;
+export async function previewDotAlert() {
+  if (!ctx) return;
+  try {
+    if (ctx.state !== 'running') await ctx.resume();
+    if (!dotBuf) dotBuf = await ctx.decodeAudioData(await (await fetch(dotAlertUrl)).arrayBuffer());
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    g.gain.value = 0.9; src.buffer = dotBuf; src.connect(g).connect(ctx.destination); src.start();
+  } catch {}
 }

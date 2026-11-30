@@ -584,6 +584,15 @@ export function runGame(root, onReset) {
       { label: '해제', value: 'clear' }, { label: '취소', value: false }, { label: '선택', value: true, kind: 'primary' }] });
     if (ok === 'clear') { st.current = null; store.save(); updateRest(); return; }
     if (!ok || !chosen) return;
+    // 타이머가 도는 중에 다른 운동으로 바꾸면: 하던 세트는 '바꾸기 전 운동'으로 기록하고 타이머는 멈춤
+    const prev = st.current;
+    const changed = !prev || prev.sport !== chosen.sport || prev.name !== chosen.name;
+    if (changed && prev && st.ws && st.ws.phase !== 'idle') {
+      const wasWork = st.ws.phase === 'work';
+      if (wasWork && Date.now() - st.ws.workStart >= 3000) completeSet(Date.now());
+      stopSession();
+      toast(wasWork ? `${prev.name} 세트를 기록하고 타이머를 멈췄어요` : '운동을 바꿔서 타이머를 멈췄어요');
+    }
     st.current = chosen;
     store.save();
     setRowKey = '';
