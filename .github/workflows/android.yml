@@ -1,8 +1,7 @@
 name: Android APK 빌드
 
+# 요청할 때만 수동 실행 (Actions → Android APK 빌드 → Run workflow)
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

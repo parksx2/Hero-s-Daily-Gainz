@@ -9,11 +9,10 @@ npm run dev            # 브라우저에서 미리보기 (휴대폰도 같은 �
 ```
 
 ## 폰에 설치 (Android Studio 없이)
-main 브랜치에 코드가 올라가면 GitHub Actions가 자동으로 APK를 빌드해요.
+GitHub Actions에서 수동으로 실행하면 APK를 빌드해요 (Actions → "Android APK 빌드" → Run workflow).
 1. 저장소의 **Releases → "최신 테스트 빌드"** 에서 `dukgeun-quest-debug.apk` 다운로드 (폰 브라우저로 바로 가능)
 2. 설치 시 "출처를 알 수 없는 앱 허용"
 - 빌드 진행 상황: 저장소의 **Actions** 탭
-- 수동 재빌드: Actions → "Android APK 빌드" → Run workflow
 
 ## 안드로이드 APK 만들기 (직접 빌드)
 1. Android Studio 설치

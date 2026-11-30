@@ -47,7 +47,7 @@ export function runOnboarding(root, onDone) {
         grid.append(h('button', {
           class: `sport-card px-box ${on ? 'on' : ''}`,
           onclick: () => { ob.picked = on ? ob.picked.filter((x) => x !== id) : [...ob.picked, id]; paint(); },
-        }, icon(s.icon, 3), h('b', {}, s.name), h('span', { class: 'check' }, on ? '✔' : '')));
+        }, h('div', { class: 'sp-ic' }, icon(s.icon, 3)), h('b', {}, s.name), h('span', { class: 'check' }, on ? '✔' : '')));
       }
     };
     paint();
