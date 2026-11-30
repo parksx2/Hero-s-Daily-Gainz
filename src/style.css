@@ -254,3 +254,5 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .body-eval { background: #140a0f; padding: 6px 8px; margin-top: 10px; }
 .col { display: flex; flex-direction: column; gap: 0; }
 .card-head .btn { margin-left: auto; }
+.hunt-pill { cursor: pointer; }
+.hunt-pill.capped { color: var(--red); }

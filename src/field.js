@@ -196,8 +196,8 @@ export function createField(canvas, hooks) {
   }
 
   // ── 업데이트 ─────────────────────────────────────────
+  let st = getState();
   function step(dt) {
-    const st = getState();
     const cls = CLASSES[st.cls];
     hero.t += dt;
     if (hero.anim) { hero.animT += dt; if (hero.animT >= hero.animDur) hero.anim = null; }
@@ -318,16 +318,18 @@ export function createField(canvas, hooks) {
       s.x += (dx / d) * sp * dt; s.y += (dy / d) * sp * dt;
       s.ang = Math.atan2(dy, dx);
       if (s.kind !== 'arrow' && Math.random() < 0.7) {
-        parts.push({ x: s.x, y: s.y, vx: rng(-8, 8), vy: rng(-8, 8), life: 0.25, color: s.kind === 'fireball' ? pick(['#ff6b3d', '#ffd23d']) : (getState().tier >= 2 ? '#ff6b6b' : '#7cf0a0'), nograv: true });
+        parts.push({ x: s.x, y: s.y, vx: rng(-8, 8), vy: rng(-8, 8), life: 0.25, color: s.kind === 'fireball' ? pick(['#ff6b3d', '#ffd23d']) : (st.tier >= 2 ? '#ff6b6b' : '#7cf0a0'), nograv: true });
       }
     }
     shots = shots.filter((s) => !s.done);
     for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (!p.nograv) p.vy += 120 * dt; }
     parts = parts.filter((p) => p.life > 0);
+    if (parts.length > 300) parts.splice(0, parts.length - 300);
     for (const r of rings) { r.life -= dt; r.r += (r.max - r.r) * dt * 10; }
     rings = rings.filter((r) => r.life > 0);
     for (const f of floats) { f.life -= dt; f.y -= 16 * dt; }
     floats = floats.filter((f) => f.life > 0);
+    if (floats.length > 30) floats.splice(0, floats.length - 30);
     for (const c of coins) { c.t += dt; c.life -= dt; c.y += c.vy * dt; c.vy += 200 * dt; if (c.y > c.gy) { c.y = c.gy; c.vy *= -0.4; } }
     coins = coins.filter((c) => c.life > 0);
   }
@@ -339,7 +341,6 @@ export function createField(canvas, hooks) {
   }
 
   function render() {
-    const st = getState();
     const cls = CLASSES[st.cls];
     const theme = MAPS[mapIdx];
     const src = tintedSheet(theme.filter);
@@ -482,10 +483,12 @@ export function createField(canvas, hooks) {
     const spread = st.obese ? BODY.spread : 1;
     if (st.obese) {
       ctx.font = '8px Galmuri7, monospace'; ctx.textAlign = 'center';
-      const tw = 22, ty = y - 38 + Math.round(Math.sin(hero.t * 3));
+      const label = '상태이상: 비만';
+      const tw = Math.ceil(ctx.measureText(label).width) + 6;
+      const ty = y - 30 + Math.round(Math.sin(hero.t * 3) * 0.6);
       ctx.fillStyle = '#000'; ctx.fillRect(x - tw / 2 - 1, ty - 8, tw + 2, 11);
       ctx.fillStyle = '#7b2d8e'; ctx.fillRect(x - tw / 2, ty - 7, tw, 9);
-      ctx.fillStyle = '#ffd0ff'; ctx.fillText('비만', x, ty);
+      ctx.fillStyle = '#ffd0ff'; ctx.fillText(label, x, ty);
     }
     ctx.save();
     ctx.translate(x, y);
@@ -518,6 +521,7 @@ export function createField(canvas, hooks) {
     if (!running) { last = ts; return; }
     const dt = Math.min(0.05, (ts - (last || ts)) / 1000);
     last = ts;
+    st = getState();          // 프레임당 한 번만 상태 조회
     step(dt);
     render();
   }
@@ -535,6 +539,7 @@ export function createField(canvas, hooks) {
     destroy() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     forceMapChange() { changeMap(); },
     mapName() { return MAPS[mapIdx].name; },
+    isLight() { return !!MAPS[mapIdx].light; },
     progress() { return { meters: Math.floor(metersAcc), kills: mapKills }; },
     resize,
   };

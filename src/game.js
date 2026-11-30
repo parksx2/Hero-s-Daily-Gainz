@@ -58,6 +58,7 @@ export function runGame(root, onReset) {
   const nav = h('nav', { class: 'bottom-nav' });
   root.append(h('div', { class: 'game' }, canvas, hud, topRight, center, h('div', { class: 'rest-wrap' }, exBox, timerEl), bossPanel, bossBtn, timerBtn, sheet, nav));
 
+  let obeseCache = false;
   // ── 필드 ────────────────────────────────────────────
   let dirty = false;
   const field = createField(canvas, {
@@ -66,7 +67,7 @@ export function runGame(root, onReset) {
       const b = st.boss;
       return {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
-        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: isObese(),
+        map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache,
         bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossCreditedMs() >= b.durationMin * 60000 } : null,
       };
     },
@@ -109,13 +110,15 @@ export function runGame(root, onReset) {
   }
   const goldEl = h('span');
   const stageEl = h('span');
-  topRight.append(h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), goldEl), h('div', { class: 'pill px-box small' }, stageEl));
+  const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
+  topRight.append(h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), goldEl), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
 
   let lastPortraitKey = '';
   function updateHud() {
     const st = s();
     const cls = CLASSES[st.cls];
     const ob = isObese();
+    obeseCache = ob;
     const key = `${st.cls}${st.gender}${st.tier}${st.dead}${ob}`;
     paintStatus();
     if (key !== lastPortraitKey) {
@@ -130,6 +133,9 @@ export function runGame(root, onReset) {
     xpFill.style.width = `${(st.xp / need) * 100}%`;
     xpText.textContent = `EXP ${st.xp}/${need}`;
     goldEl.textContent = st.gold;
+    const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
+    huntEl.textContent = hx >= HUNT_XP_DAILY_CAP ? `⚔ 사냥 XP 오늘 한도 ${hx}/${HUNT_XP_DAILY_CAP}` : `⚔ 사냥 XP ${hx}/${HUNT_XP_DAILY_CAP}`;
+    huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
     stageEl.textContent = st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`;
     advChip.classList.toggle('hidden', !canAdvance());
     bossBtn.classList.toggle('hidden', !!st.boss);
@@ -228,20 +234,10 @@ export function runGame(root, onReset) {
       });
     } catch {}
   }
-  // 배경 밝기에 맞춰 글자색 (밝으면 검정, 어두우면 흰색)
-  function checkBrightness() {
-    try {
-      const r = timerEl.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
-      const kx = canvas.width / cr.width, ky = canvas.height / cr.height;
-      const g = canvas.getContext('2d');
-      const d = g.getImageData(Math.max(0, (r.left - cr.left) * kx), Math.max(0, (r.top - cr.top) * ky), Math.max(1, r.width * kx), Math.max(1, r.height * ky)).data;
-      let sum = 0, n = 0;
-      for (let i = 0; i < d.length; i += 16) { sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; }
-      timerEl.classList.toggle('on-light', n && sum / n > 150);
-    } catch {}
-  }
+  // 배경 밝기에 맞춰 글자색 (맵 테마 정보 사용 — 캔버스 픽셀을 읽으면 느려져서 쓰지 않음)
+  function checkBrightness() { timerEl.classList.toggle('on-light', field.isLight()); }
   const restTimer = setInterval(updateRest, 200);
-  const brightTimer = setInterval(checkBrightness, 1500);
+  const brightTimer = setInterval(checkBrightness, 2000);
 
   // 현재 운동의 입력값 (없으면 지난 기록 → 기본값)
   function curValues() {

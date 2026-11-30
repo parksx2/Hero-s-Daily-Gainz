@@ -164,7 +164,7 @@ export function bandForLevel(lv) {
 
 // ── 맵 (0x72 타일을 색 보정해서 테마별로 다르게) ─────────────────
 export const MAPS = [
-  { name: '지하 감옥', filter: 'none', floors: [1, 1, 1, 2, 3, 4, 5, 6, 7, 8], props: ['crate', 'skull', 'column'], bg: '#25131a' },
+  { name: '지하 감옥', light: false, filter: 'none', floors: [1, 1, 1, 2, 3, 4, 5, 6, 7, 8], props: ['crate', 'skull', 'column'], bg: '#25131a' },
   { name: '이끼 동굴', filter: 'hue-rotate(75deg) saturate(1.4) brightness(0.95)', floors: [1, 1, 4, 5, 6, 7], props: ['wall_goo_base', 'skull', 'crate'], bg: '#13200f' },
   { name: '얼음 동굴', filter: 'hue-rotate(165deg) saturate(1.2) brightness(1.15)', floors: [1, 1, 1, 2, 3, 8], props: ['column', 'skull', 'crate'], bg: '#0f1a26' },
   { name: '용암 지대', filter: 'sepia(0.5) hue-rotate(-25deg) saturate(2.2) brightness(0.9)', floors: [1, 4, 5, 6, 7, 8], props: ['floor_spikes_anim_f3', 'skull', 'column'], bg: '#2a0d08' },
