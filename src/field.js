@@ -92,7 +92,7 @@ export function createField(canvas, hooks) {
     m.hp -= dmg;
     m.flash = 0.12;
     m.x += 3 * hero.face;
-    addFloat(String(Math.max(1, Math.round(dmg))), m.x + rng(-3, 3), m.y - (frames[mobFrame(m)]?.h || 16) - 2, color, 7);
+    addFloat(String(Math.max(1, Math.round(dmg))), m.x + rng(-3, 3), m.y - (frames[mobFrame(m)]?.h || 16) - 2, color);
     burst(m.x, m.y - 8, '#ffffff', 3, 25);
     if (m.isBoss) return;
     if (m.hp <= 0) {
@@ -197,6 +197,7 @@ export function createField(canvas, hooks) {
 
   // ── 업데이트 ─────────────────────────────────────────
   let st = getState();
+  let heroLabel = null; // 캐릭터 위 상태 글자 (맨 위에 그림)
   function step(dt) {
     const cls = CLASSES[st.cls];
     hero.t += dt;
@@ -334,6 +335,19 @@ export function createField(canvas, hooks) {
     coins = coins.filter((c) => c.life > 0);
   }
 
+  // 도트 글자: 가운데 정렬을 직접 계산해 정수 좌표에 찍음 (반 픽셀에 걸리면 글자가 뭉개짐)
+  function pxText(text, cx, y, color, shadow = '#000') {
+    ctx.save();
+    ctx.font = '8px Galmuri7, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const w = Math.round(ctx.measureText(text).width);
+    const lx = Math.round(cx - w / 2), ly = Math.round(y);
+    if (shadow) { ctx.fillStyle = shadow; ctx.fillText(text, lx, ly + 1); }
+    ctx.fillStyle = color; ctx.fillText(text, lx, ly);
+    ctx.restore();
+  }
+
   // ── 그리기 ──────────────────────────────────────────
   function mobFrame(m) {
     const fr = anim(m.name, 'run');
@@ -341,6 +355,7 @@ export function createField(canvas, hooks) {
   }
 
   function render() {
+    heroLabel = null;
     const cls = CLASSES[st.cls];
     const theme = MAPS[mapIdx];
     const src = tintedSheet(theme.filter);
@@ -402,13 +417,12 @@ export function createField(canvas, hooks) {
       ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
     }
     ctx.globalAlpha = 1;
-    ctx.textAlign = 'center';
     for (const f of floats) {
-      ctx.font = `${f.size}px Galmuri7, monospace`;
       ctx.globalAlpha = Math.min(1, f.life * 2);
-      ctx.fillStyle = '#000'; ctx.fillText(f.text, Math.round(f.x) + 1, Math.round(f.y) + 1);
-      ctx.fillStyle = f.color; ctx.fillText(f.text, Math.round(f.x), Math.round(f.y));
+      pxText(f.text, f.x, f.y, f.color);
     }
+    ctx.globalAlpha = 1;
+    if (heroLabel) pxText(heroLabel.label, heroLabel.x, heroLabel.ty, '#ffffff');
     ctx.globalAlpha = 1;
 
     // 화면 고정 요소
@@ -418,9 +432,8 @@ export function createField(canvas, hooks) {
     ctx.fillStyle = grad; ctx.fillRect(0, playBottom, W, H - playBottom);
     if (banner) {
       ctx.globalAlpha = Math.min(1, banner.life * 2);
-      ctx.font = '8px Galmuri7, monospace'; ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, playTop + 6, W, 14);
-      ctx.fillStyle = '#f7c548'; ctx.fillText(banner.text, W / 2, playTop + 16);
+      pxText(banner.text, W / 2, playTop + 16, '#f7c548', null);
       ctx.globalAlpha = 1;
     }
     if (fade > 0) { ctx.fillStyle = `rgba(10,4,8,${fade})`; ctx.fillRect(0, 0, W, H); }
@@ -453,8 +466,7 @@ export function createField(canvas, hooks) {
       ctx.fillStyle = '#d64c4c'; ctx.fillRect(Math.round(m.x - 6), Math.round(top + 1), Math.max(0, 12 * m.hp / m.maxHp), 1);
     }
     if (m.elite && !m.dying) {
-      ctx.font = '8px Galmuri7, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#f7c548';
-      ctx.fillText('ELITE', Math.round(m.x), Math.round(m.y - h - 7));
+      pxText('ELITE', m.x, m.y - h - 7, '#f7c548');
     }
   }
 
@@ -482,11 +494,9 @@ export function createField(canvas, hooks) {
     const lean = (hero.anim === 'thrust' || hero.anim === 'slash') ? Math.sin(k * Math.PI) * 2 : 0;
     const spread = st.obese ? BODY.spread : 1;
     if (st.obese) {
-      ctx.font = '8px Galmuri7, monospace'; ctx.textAlign = 'center';
       const label = '상태이상: 비만';
       const ty = y - 30 + Math.round(Math.sin(hero.t * 3) * 0.6);
-      ctx.fillStyle = '#000'; ctx.fillText(label, x + 1, ty + 1); // 읽기 쉽게 1px 그림자만
-      ctx.fillStyle = '#ffffff'; ctx.fillText(label, x, ty);
+      heroLabel = { label, x, ty };
     }
     ctx.save();
     ctx.translate(x, y);
