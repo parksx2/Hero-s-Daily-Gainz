@@ -581,6 +581,9 @@ export function createField(canvas, hooks) {
     if (st.cos?.pet) ents.push({ y: pet.y + (st.cos.pet.fly ? 20 : 0), pet: true });
     if (boss) ents.push({ y: boss.y, m: boss });
     ents.sort((a, b) => a.y - b.y);
+    // 오라 입자는 캐릭터 뒤에
+    for (const p of parts) { if (!p.behind) continue; ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 3)) * 0.85; drawParticle(ctx, p); }
+    ctx.globalAlpha = 1;
     // 잔상 · 분신 (몸 실루엣을 반투명하게)
     const bodyName = `${cls.body}_${st.gender}`;
     for (const g of ghosts) drawShadowHero(bodyName, g.x, g.y, g.face, Math.max(0, g.life * 1.6), '#6b5b95');
@@ -650,6 +653,7 @@ export function createField(canvas, hooks) {
     }
     ctx.globalAlpha = 1;
     for (const p of parts) {
+      if (p.behind) continue;
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 3));
       drawParticle(ctx, p);
     }

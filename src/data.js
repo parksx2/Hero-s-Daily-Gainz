@@ -205,17 +205,24 @@ export const SET_FIELDS = {
   gym: [F_WEIGHT, F_REPS],
   swim: [{ k: 'd', unit: 'm', step: 25, def: 50 }],
   run: [{ k: 'd', unit: 'km', step: 0.5, def: 1 }],
-  tennis: [{ k: 'm', unit: '분', step: 5, def: 10 }],
-  badminton: [{ k: 'm', unit: '분', step: 5, def: 10 }],
+  tennis: [{ k: 'n', unit: '회', step: 5, def: 20 }],
+  badminton: [{ k: 'n', unit: '회', step: 5, def: 20 }],
 };
 export const EX_FIELDS = { // 특정 운동만 다른 입력
+  '게임': [{ k: 'n', unit: '게임', step: 1, def: 1 }],
+  '서브 연습': [{ k: 'n', unit: '개', step: 5, def: 20 }],
+  '스매시 연습': [{ k: 'n', unit: '개', step: 5, def: 20 }],
   '플랭크': [{ k: 's', unit: '초', step: 10, def: 60 }],
   '유산소': [{ k: 'm', unit: '분', step: 5, def: 20 }],
   '풀업': [{ k: 'w', unit: 'kg(추가)', step: 2.5, def: 0 }, F_REPS],
 };
 export function fieldsFor(sport, ex) { return EX_FIELDS[ex] || SET_FIELDS[sport] || [F_REPS]; }
+const LEGACY_UNITS = { m: '분', s: '초', d: '', w: 'kg', r: '회', n: '회' };
 export function fmtSet(sport, ex, v) {
-  return fieldsFor(sport, ex).map((f) => `${v[f.k] ?? 0}${f.unit}`).join(' × ');
+  const fs = fieldsFor(sport, ex);
+  // 예전에 다른 단위로 기록한 세트(예: 테니스 '분')는 그 값 그대로 보여줌
+  if (!fs.some((f) => v[f.k] != null)) return Object.entries(v).map(([k, x]) => `${x}${LEGACY_UNITS[k] ?? ''}`).join(' × ') || '-';
+  return fs.map((f) => `${v[f.k] ?? 0}${f.unit}`).join(' × ');
 }
 
 // ── 몸 / 비만 / 식단 ────────────────────────────────────────

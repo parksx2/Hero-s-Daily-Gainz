@@ -312,3 +312,4 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .tm-ctrl { display: flex; gap: 6px; pointer-events: auto; }
 .tm-ctrl:empty { display: none; }
 .rest-timer.tm-block:not(.running) { opacity: 1; }
+.mini-step.timed { padding: 6px 8px; }

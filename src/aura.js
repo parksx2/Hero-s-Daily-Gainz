@@ -92,8 +92,9 @@ function orbiters(g, x, y, t, pal, front, kind, n = 3, r = 13) {
     const a = t * 2.2 + (k * Math.PI * 2) / n;
     const isFront = Math.sin(a) > 0;
     if (isFront !== front) continue;
-    const sx = Math.round(x + Math.cos(a) * r), sy = Math.round(y - 12 + Math.sin(a) * 4);
-    g.globalAlpha = isFront ? 1 : 0.55;
+    // 몸을 가리지 않게: 몸보다 넓게, 허리 아래 높이로, 앞쪽은 반투명
+    const sx = Math.round(x + Math.cos(a) * (r + 4)), sy = Math.round(y - 5 + Math.sin(a) * 3);
+    g.globalAlpha = isFront ? 0.45 : 0.5;
     if (kind === 'fire') { g.fillStyle = pal.main; px(g, sx - 1, sy - 1, 3, 3); g.fillStyle = pal.light; px(g, sx, sy - 2, 1, 2); px(g, sx, sy, 1, 1); }
     else if (kind === 'feather') { g.fillStyle = pal.light; px(g, sx - 2, sy + 1, 1, 1); px(g, sx - 1, sy, 2, 1); px(g, sx + 1, sy - 1, 2, 1); g.fillStyle = pal.main; px(g, sx - 1, sy + 1, 2, 1); px(g, sx + 1, sy, 1, 1); }
     else if (kind === 'rune') { g.fillStyle = pal.light; const m = (k + Math.floor(t * 2)) % 3; if (m === 0) { px(g, sx - 1, sy - 2, 3, 1); px(g, sx, sy - 1, 1, 3); px(g, sx - 1, sy + 2, 3, 1); } else if (m === 1) { px(g, sx - 1, sy - 2, 1, 5); px(g, sx, sy, 2, 1); px(g, sx + 1, sy - 2, 1, 2); } else { px(g, sx - 2, sy, 5, 1); px(g, sx - 1, sy - 1, 1, 1); px(g, sx + 1, sy + 1, 1, 1); } g.fillStyle = pal.main; px(g, sx, sy, 1, 1); }
@@ -104,8 +105,8 @@ function orbiters(g, x, y, t, pal, front, kind, n = 3, r = 13) {
   g.globalAlpha = 1;
 }
 // 몸을 감는 바람 고리 (기울어진 타원 일부)
-function windBands(g, x, y, t, pal, front) {
-  for (let b = 0; b < 2; b++) {
+function windBands(g, x, y, t, pal, front, faint = false) {
+  for (let b = 0; b < (faint ? 1 : 2); b++) {
     const cy = y - 8 - b * 9, rx = 12 - b * 2, ry = 3;
     const n = 26;
     for (let i = 0; i < n; i++) {
@@ -114,7 +115,7 @@ function windBands(g, x, y, t, pal, front) {
       if (isFront !== front) continue;
       const seg = (i + Math.floor(t * 10)) % 13;
       if (seg > 6) continue;
-      g.globalAlpha = (isFront ? 0.95 : 0.5) * (1 - seg / 8);
+      g.globalAlpha = (isFront ? (faint ? 0.4 : 0.95) : 0.5) * (1 - seg / 8);
       g.fillStyle = seg < 2 ? pal.light : pal.main;
       px(g, x + Math.cos(a) * rx, cy + Math.sin(a) * ry + (Math.cos(a) * 2));
     }
@@ -185,7 +186,7 @@ export function drawAuraFront(g, tier, x, y, t, pal, cls = 'warrior') {
       orbiters(g, x, y, t, pal, true, 'dagger');
     }
   } else if (cls === 'archer') {
-    if (tier >= 2) windBands(g, x, y, t, pal, true);
+    if (tier >= 2) { g.globalAlpha = 0.5; windBands(g, x, y, t, pal, true, true); }
     if (tier >= 3) { halo(g, x, y, t, pal); orbiters(g, x, y, t, pal, true, 'feather'); }
   } else if (cls === 'mage') {
     if (tier >= 2) orbiters(g, x, y + 2, t * 0.8, pal, true, 'orb', 2, 11);
@@ -197,6 +198,7 @@ export function drawAuraFront(g, tier, x, y, t, pal, cls = 'warrior') {
 // 매 프레임 새로 생길 오라 입자 (필드용)
 export function auraParticles(tier, x, y, pal, cls = 'warrior', rnd = Math.random) {
   const out = [];
+  // 만든 입자는 캐릭터 뒤에 그림 (behind)
   if (!tier || !pal) return out;
   const rate = [0, 0.35, 0.5, 0.7][tier];
   if (rnd() > rate) return out;
@@ -204,6 +206,7 @@ export function auraParticles(tier, x, y, pal, cls = 'warrior', rnd = Math.rando
   else if (cls === 'archer') out.push({ x: x - 14 + rnd() * 4, y: y - 4 - rnd() * 22, vx: 22 + rnd() * 14, vy: -4 + rnd() * 8, life: 0.9, color: rnd() < 0.5 ? pal.light : pal.main, nograv: true, shape: 'leaf' });
   else if (cls === 'mage') out.push({ x: x + (rnd() * 24 - 12), y: y - rnd() * 26, vx: 0, vy: -6, life: 0.8, color: rnd() < 0.6 ? pal.light : pal.main, nograv: true, shape: 'star' });
   else out.push({ x: x + (rnd() * 20 - 10), y: y - rnd() * 4, vx: rnd() * 6 - 3, vy: -(8 + rnd() * 8), life: 0.9, color: rnd() < 0.7 ? pal.deep : pal.main, nograv: true, sz: 3 });
+  for (const p of out) p.behind = true;
   return out;
 }
 

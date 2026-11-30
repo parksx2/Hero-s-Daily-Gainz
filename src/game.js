@@ -437,10 +437,11 @@ export function runGame(root, onReset) {
     if (!cur) return {};
     const key = exKey(cur.sport, cur.name);
     const saved = s().setInput[key];
-    if (saved) return { ...saved };
+    const fs = fieldsFor(cur.sport, cur.name);
+    if (saved && fs.every((f) => saved[f.k] != null)) return Object.fromEntries(fs.map((f) => [f.k, saved[f.k]])); // 예전 단위로 저장된 값은 무시
     const last = lastSession(cur.sport, cur.name);
     const v = {};
-    for (const f of fieldsFor(cur.sport, cur.name)) v[f.k] = last ? last.sets[last.sets.length - 1].v[f.k] ?? f.def : f.def;
+    for (const f of fs) v[f.k] = last ? last.sets[last.sets.length - 1].v[f.k] ?? f.def : f.def;
     return v;
   }
   function paintSetRow() {
@@ -452,6 +453,7 @@ export function runGame(root, onReset) {
     if (!cur) return;
     const vals = curValues();
     for (const f of fieldsFor(cur.sport, cur.name)) {
+      if (f.k === 'm' || f.k === 's') { setRow.append(h('div', { class: 'mini-step px-box timed' }, h('span', { class: 'u' }, `⏱ ${f.unit === '초' ? '버틴 시간' : '운동 시간'}은 아래 타이머로 자동 기록`))); continue; }
       const set = (nv) => {
         vals[f.k] = Math.max(0, Math.round(nv * 100) / 100);
         s().setInput[exKey(cur.sport, cur.name)] = { ...vals };
