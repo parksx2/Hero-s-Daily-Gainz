@@ -2,7 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
-  HUNT_XP_DAILY_CAP, killXp, BOSS, bodyEval, DIET, MAX_LV, rebirthGold, shopItem, CLASSES,
+  HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, MAX_LV, rebirthGold, shopItem, CLASSES,
 } from './data.js';
 
 const KEY = 'fitquest.save.v1';
@@ -321,14 +321,15 @@ export function huntXpLeft() {
 export function onKill(elite) {
   const s = store.s;
   if (s.dead) return null;
-  s.gold += REWARD.killGold * (elite ? 3 : 1);
+  const gold = elite ? REWARD.eliteGold : (Math.random() < REWARD.mobGoldChance ? 1 : 0);
+  s.gold += gold;
   s.stats.kills += 1;
   s.field.kills += 1;
   const want = killXp(s.lv, elite);
   const give = Math.min(want, huntXpLeft());
   s.daily.huntXp = (s.daily.huntXp || 0) + give;
   const r = addXp(give);
-  return { ...r, gold: REWARD.killGold * (elite ? 3 : 1), capped: give < want };
+  return { ...r, gold, capped: give < want };
 }
 
 // ── 보스 도전 (운동 시간) ─────────────────────────────────────
@@ -437,7 +438,7 @@ export function bossPreview() {
   const counted = min >= BOSS.minMinutes ? min : 0;
   const cleared = b.mode === 'move' ? counted > 0 && bossProgress() >= 0.9 : counted >= Math.ceil(b.durationMin * 0.9);
   const xp = Math.round(counted * BOSS.xpPerMin * (cleared ? 1 + BOSS.clearBonus : 1));
-  return { min, counted, cleared, xp, gold: counted * BOSS.goldPerMin, km: b.mode === 'move' ? Math.round(b.distM / 100) / 10 : null };
+  return { min, counted, cleared, xp, gold: bossGold(counted), km: b.mode === 'move' ? Math.round(b.distM / 100) / 10 : null };
 }
 export function bossFinish() {
   const s = store.s;

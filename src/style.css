@@ -279,3 +279,36 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .rest-wrap.dragging .ex-move { cursor: grabbing; background: #5a3a12; }
 .ex-move .move-ic { width: 22px; height: 22px; display: block; }
 .rest-wrap.dragging { opacity: .85; }
+
+/* ── 프로필 아래 쌓이는 영역: 보스 패널 / 쓰러짐 안내 / 지금 하는 운동 ── */
+.under-hud { position: absolute; left: 6px; right: 6px; top: calc(104px + var(--safe-top)); display: flex; flex-direction: column; align-items: stretch; gap: 6px; pointer-events: none; z-index: 3; }
+.under-hud > * { pointer-events: auto; }
+.under-hud .boss-panel { position: static; }
+.under-hud .center-msg { position: static; pointer-events: none; }
+.under-hud .center-msg:empty { display: none; }
+.under-hud .ex-box { align-self: flex-start; align-items: flex-start; pointer-events: none; }
+.under-hud .ex-pick { font-size: 13px; padding: 5px 10px; max-width: 70vw; }
+.under-hud .ex-hist { font-size: 13px; padding: 5px 7px; }
+.under-hud .ex-sets { margin: 2px 0 0 4px; }
+.under-hud .mini-step button { width: 28px; height: 28px; font-size: 14px; }
+.under-hud .mini-step input { width: 46px; font-size: 14px; }
+
+/* ── 운동/휴식 타이머 블록 (탭 대상) ── */
+.rest-timer.tm-block { pointer-events: auto; cursor: pointer; background: rgba(20, 10, 15, 0.62); padding: 4px 16px 8px; box-shadow: 0 0 0 2px rgba(0,0,0,.6), inset 0 0 0 2px rgba(247,197,72,.25);
+  font-size: 20px; color: #ffffff; min-width: 190px; user-select: none; -webkit-tap-highlight-color: transparent; }
+.rest-timer.tm-block::after { content: none; }
+.rest-timer.tm-block:active { background: rgba(60, 35, 20, 0.75); }
+.rest-timer.tm-block.on-light { color: #ffffff; text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000; }
+.tm-top { display: flex; align-items: center; gap: 6px; justify-content: space-between; margin-bottom: 2px; }
+.tm-top .ex-move { background: transparent; padding: 2px; }
+.tm-title { font-size: 11px; color: var(--muted); text-shadow: none; font-weight: normal; }
+.tm-row { font-size: 20px; opacity: .5; line-height: 1.15; }
+.tm-row.active { font-size: 42px; opacity: 1; }
+.tm-row.work.active { color: #9be7ff; }
+.tm-row.rest.active { color: #ffffff; }
+.tm-row.rest.warn { color: #ff3b3b; animation: blink .5s steps(2) infinite; }
+.tm-hint { font-size: 12px; font-weight: normal; color: var(--gold); margin-top: 4px; text-shadow: 1px 1px 0 #000; }
+.tm-block.ready .tm-hint { animation: glow3 .8s steps(2) infinite; }
+.tm-ctrl { display: flex; gap: 6px; pointer-events: auto; }
+.tm-ctrl:empty { display: none; }
+.rest-timer.tm-block:not(.running) { opacity: 1; }

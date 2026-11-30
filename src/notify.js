@@ -24,7 +24,7 @@ async function ensureChannels() {
 }
 const channelId = () => (CHANNELS[sound.noti] || CHANNELS.pixel).id;
 
-export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, TEST: 900 };
+export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, WORK_END: 105, TEST: 900 };
 
 export async function ensureNotifyPermission() {
   try {

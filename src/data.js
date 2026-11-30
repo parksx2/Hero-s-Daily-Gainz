@@ -8,7 +8,8 @@ export const REWARD = {
   goalMultiplier: 2.5,                        // 목표 달성 = 기준 미션 × 2.5
   goalGold: 50,
   goalHp: 50,
-  killGold: 1,                                // 몬스터 처치 골드 (XP는 killXp() 참고)
+  eliteGold: 3,                               // 엘리트 몬스터 처치 골드
+  mobGoldChance: 0.05,                        // 일반 몬스터는 5% 확률로만 1골드 (XP는 killXp() 참고)
 };
 
 // ── 사냥 (운동이 주가 되도록 사냥 경험치는 하루 한도) ─────────
@@ -34,7 +35,8 @@ export const BOSS = {
   minMinutes: 10,                       // 최소 인정 시간
   xpPerMin: 1,                          // 장소 안에서 보낸 1분당 XP
   clearBonus: 0.5,                      // 설정 시간의 90% 이상 채우면 +50% (보스 처치)
-  goldPerMin: 1,
+  goldMax: 100,                         // 보스 골드: 120분 = 100G, 시간에 비례 (최대 100G)
+  goldFullMin: 120,
   hp: 30,
   outsideAlertSec: 60,                  // 이 시간 이상 장소를 벗어나 있으면 알림
   remindEveryMin: 10,                   // 이탈 상태가 계속되면 반복 알림 간격
@@ -46,6 +48,7 @@ export const BOSS = {
   pauseGraceSec: 180,                   // 신호 대기 등 3분까지 멈춘 건 시간에 포함
   maxAccM: 35,                          // 정확도가 이보다 나쁜 위치는 거리 계산에서 뺌
 };
+export const bossGold = (min) => Math.min(BOSS.goldMax, Math.round((min * BOSS.goldMax) / BOSS.goldFullMin));
 export const GOAL_XP = Math.round(REWARD.workout.xp * REWARD.goalMultiplier); // 100
 
 export const GOAL_LOCK_DAYS = 7;       // 목표 설정 후 변경/달성 불가 기간
@@ -121,25 +124,25 @@ export const SPORTS = {
 // 단계별 외형 = 무기 교체 + 오라 색. assets 교체 시 body/weapons만 바꾸면 됨.
 export const CLASSES = {
   warrior: {
-    name: '전사', body: 'knight', attack: 'melee', range: 14, atkInterval: 0.55, dmg: 1, skill: '회전베기',
+    name: '전사', body: 'knight', attack: 'melee', range: 14, atkInterval: 0.55, dmg: 1, skill: '회전베기', skills: ['회전베기', '대지 가르기', '돌진 베기', '성검 낙하'],
     desc: '튼튼한 근접 딜러. 묵직하게 베어 넘긴다.',
     titles: ['견습 전사', '기사', '성기사', '검성'],
     weapons: ['weapon_rusty_sword', 'weapon_regular_sword', 'weapon_knight_sword', 'weapon_lavish_sword'],
   },
   archer: {
-    name: '궁수', body: 'elf', attack: 'arrow', range: 70, atkInterval: 0.7, dmg: 1, skill: '삼연사',
+    name: '궁수', body: 'elf', attack: 'arrow', range: 70, atkInterval: 0.7, dmg: 1, skill: '삼연사', skills: ['삼연사', '관통 화살', '화살비', '폭풍 화살'],
     desc: '멀리서 화살을 쏜다. 다가오기 전에 끝낸다.',
     titles: ['견습 궁수', '레인저', '저격수', '신궁'],
     weapons: ['weapon_bow', 'weapon_bow', 'weapon_bow_2', 'weapon_bow_2'],
   },
   mage: {
-    name: '마법사', body: 'wizzard', attack: 'magic', range: 60, atkInterval: 0.8, dmg: 1.4, skill: '화염 폭발',
+    name: '마법사', body: 'wizzard', attack: 'magic', range: 60, atkInterval: 0.8, dmg: 1.4, skill: '화염 폭발', skills: ['화염 폭발', '얼음 창', '연쇄 번개', '메테오'],
     desc: '마법 구체로 한 방에 크게. 느리지만 강하다.',
     titles: ['견습 마법사', '위저드', '아크메이지', '대마도사'],
     weapons: ['weapon_green_magic_staff', 'weapon_green_magic_staff', 'weapon_red_magic_staff', 'weapon_red_magic_staff'],
   },
   rogue: {
-    name: '도적', body: 'lizard', attack: 'melee', range: 12, atkInterval: 0.35, dmg: 0.7, skill: '그림자 연격',
+    name: '도적', body: 'lizard', attack: 'melee', range: 12, atkInterval: 0.35, dmg: 0.7, skill: '그림자 연격', skills: ['그림자 연격', '독 단검', '분신술', '그림자 폭풍'],
     desc: '빠른 연속 베기. 눈 깜짝할 새 끝난다.',
     titles: ['견습 도적', '어쌔신', '섀도우', '그림자 군주'],
     weapons: ['weapon_knife', 'weapon_machete', 'weapon_katana', 'weapon_duel_sword'],

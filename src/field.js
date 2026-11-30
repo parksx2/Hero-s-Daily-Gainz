@@ -3,7 +3,7 @@
 // - 일정 거리 이동/처치 수 → 다음 맵(테마)으로 전환
 // - 직업별 일반 공격 모션 2종 + 스킬
 // - 보스 도전 모드: 큰 보스를 운동 시간 동안 계속 공격
-import { anim, draw, frames, tintedSheet } from './atlas.js';
+import { anim, draw, frames, tintedSheet, sheet as atlasSheet } from './atlas.js';
 import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle, makeTrail } from './aura.js';
 import {
   CLASSES, TIER_AURA, MAPS, bandForLevel, monsterHp, heroDamage, SKILL_EVERY,
@@ -28,8 +28,9 @@ export function createField(canvas, hooks) {
   let mapIdx = getState().map % MAPS.length;
   let metersAcc = getState().meters || 0;
 
-  const hero = { x: 40, y: 0, face: 1, t: 0, state: 'run', atkT: 0.4, atkN: 0, anim: null, animT: 0, animDur: 0, combo: [], blink: 0 };
+  const hero = { x: 40, y: 0, face: 1, t: 0, state: 'run', atkT: 0.4, atkN: 0, skillN: 0, jump: null, dash: null, anim: null, animT: 0, animDur: 0, combo: [], blink: 0 };
   let mobs = [], shots = [], parts = [], floats = [], rings = [], coins = [];
+  let falls = [], bolts = [], clones = [], ghosts = [], slashes = []; // 스킬 연출
   const pet = { x: 20, y: 0, t: 0, face: 1, mode: 'follow', atkT: 1.5, target: null, moving: false };
   let pillar = null; // 전직·환생 빛기둥 연출
   let spawnCount = 0;
@@ -98,11 +99,11 @@ export function createField(canvas, hooks) {
   }
   function ring(x, y, color, r = 30) { rings.push({ x, y, r: 2, max: r, life: 0.35, color }); }
 
-  function damage(m, dmg, color = '#ffffff') {
+  function damage(m, dmg, color = '#ffffff', noKnock = false) {
     if (!m || m.dying) return;
     m.hp -= dmg;
     m.flash = 0.12;
-    m.x += 3 * hero.face;
+    if (!noKnock) m.x += 3 * hero.face;
     addFloat(String(Math.max(1, Math.round(dmg))), m.x + rng(-3, 3), m.y - (frames[mobFrame(m)]?.h || 16) - 2, color);
     burst(m.x, m.y - 8, '#ffffff', 3, 25);
     sfx('hit');
@@ -115,7 +116,7 @@ export function createField(canvas, hooks) {
       if (r) {
         if (r.gained) addFloat(`+${r.gained}XP`, m.x, m.y - 24, '#f7c548');
         else if (r.capped && !capNotified) { capNotified = true; addFloat('오늘 사냥 XP 한도!', hero.x, hero.y - 34, '#ff9b9b'); }
-        coins.push({ x: m.x, y: m.y - 6, vy: -60, life: 0.8, t: 0, gy: m.y - 2 });
+        if (r.gold > 0) { coins.push({ x: m.x, y: m.y - 6, vy: -60, life: 0.8, t: 0, gy: m.y - 2 }); addFloat(`+${r.gold}G`, m.x + 8, m.y - 16, '#ffd23d'); sfx('coin'); }
       }
       mapKills++;
     }
@@ -124,6 +125,8 @@ export function createField(canvas, hooks) {
   let mapKills = getState().mapKills || 0;
 
   // ── 공격 / 스킬 ─────────────────────────────────────
+  // ── 공격 · 스킬 ─────────────────────────────────────
+  // 일반 공격은 전직할수록 모션이 늘고, 스킬은 전직 단계마다 하나씩 열려서 번갈아 씀
   function attack(target, st) {
     const cls = CLASSES[st.cls];
     const dmg = heroDamage(st.lv, st.tier, cls.dmg);
@@ -131,46 +134,129 @@ export function createField(canvas, hooks) {
     const isSkill = hero.atkN % SKILL_EVERY === 0;
     sfx(`${st.cls}_${isSkill ? 'skill' : 'atk'}`);
     if (isSkill) {
-      addFloat(cls.skill + '!', hero.x, hero.y - 30, '#7cf0ff', 8);
-      if (st.cls === 'warrior') {
-        setAnim('spin', 0.45);
-        ring(hero.x, hero.y - 8, '#ffffff', 34);
+      const k = hero.skillN++ % (st.tier + 1);
+      addFloat(cls.skills[k] + '!', hero.x, hero.y - 30, ['#7cf0ff', '#a6ff8a', '#ffd36b', '#ff8af0'][k], 8);
+      castSkill(st.cls, k, target, dmg, st);
+      return;
+    }
+    const n = hero.atkN, tier = st.tier;
+    const sx = hero.x + 7 * hero.face, sy = hero.y - 12;
+    if (st.cls === 'warrior') {
+      if (tier >= 1 && n % 3 === 0) { // 내려찍기
+        setAnim('spin', 0.3); damage(target, dmg * 1.4, '#ffe08a'); ring(target.x, target.y - 4, '#ffe08a', 16);
+      } else { setAnim(n % 2 ? 'slash' : 'thrust', 0.2); damage(target, dmg); }
+      if (tier >= 2 && Math.random() < 0.3) setTimeout(() => { setAnim('slash', 0.18); damage(target, dmg * 0.7, '#ffcf9a'); }, 160); // 연속 베기
+      if (tier >= 3 && n % 4 === 0) shots.push({ kind: 'wave', x: sx, y: hero.y - 8, target, dmg: dmg * 0.8 }); // 검기
+    } else if (st.cls === 'archer') {
+      setAnim('shoot', 0.2);
+      const big = tier >= 2;
+      shots.push({ kind: 'arrow', x: sx, y: sy, target, dmg, big });
+      if (tier >= 1 && n % 3 === 0) setTimeout(() => shots.push({ kind: 'arrow', x: hero.x + 7 * hero.face, y: hero.y - 10, target, dmg: dmg * 0.7, big }), 100);
+      if (tier >= 3 && Math.random() < 0.25) targetsNear(hero, 120).slice(1, 3).forEach((t) => shots.push({ kind: 'arrow', x: sx, y: sy, target: t, dmg: dmg * 0.7, big }));
+    } else if (st.cls === 'mage') {
+      setAnim('cast', 0.25);
+      if (tier >= 1 && n % 3 === 0) shots.push({ kind: 'ice', x: sx, y: hero.y - 14, target, dmg: dmg * 1.1, slow: 1.2 });
+      else if (n % 2 === 0) {
+        shots.push({ kind: 'magic', x: sx, y: hero.y - 16, target, dmg: dmg * 0.6 });
+        setTimeout(() => shots.push({ kind: 'magic', x: hero.x + 8 * hero.face, y: hero.y - 10, target, dmg: dmg * 0.6 }), 120);
+      } else shots.push({ kind: 'magic', x: sx, y: hero.y - 14, target, dmg, big: tier >= 3 });
+      if (tier >= 2 && n % 4 === 0) { const t2 = targetsNear(target, 50).find((m) => m !== target); if (t2) setTimeout(() => { bolts.push({ pts: [[target.x, target.y - 8], [t2.x, t2.y - 8]], life: 0.2, color: '#c9f3ff' }); damage(t2, dmg * 0.6, '#c9f3ff'); }, 200); }
+    } else {
+      setAnim(n % 2 ? 'slash' : 'thrust', 0.15);
+      const crit = tier >= 1 && Math.random() < 0.25;
+      damage(target, dmg * (crit ? 2 : 1), crit ? '#ff5a5a' : '#ffffff');
+      if (crit) { addFloat('치명타!', target.x, target.y - 26, '#ff5a5a'); slashes.push({ x: target.x, y: target.y - 8, life: 0.25, color: '#ff5a5a' }); }
+      if (tier >= 2 && n % 3 === 0) shots.push({ kind: 'dagger', x: sx, y: sy, target: targetsNear(hero, 100)[1] || target, dmg: dmg * 0.8 });
+      if (tier >= 3) setTimeout(() => damage(target, dmg * 0.5, '#d4b5ff'), 90);
+    }
+  }
+
+  function castSkill(c, k, target, dmg, st) {
+    const fx = hero.x + 8 * hero.face;
+    if (c === 'warrior') {
+      if (k === 0) { // 회전베기
+        setAnim('spin', 0.45); ring(hero.x, hero.y - 8, '#ffffff', 34);
         for (const m of targetsNear(hero, 36)) damage(m, dmg * 2, '#ffe08a');
         shake = 0.2;
-      } else if (st.cls === 'archer') {
-        setAnim('shoot', 0.3);
-        const ts = targetsNear(hero, 140).slice(0, 3);
-        while (ts.length < 3) ts.push(target);
+      } else if (k === 1) { // 대지 가르기: 뛰어올라 내려찍기
+        hero.jump = { t: 0, dur: 0.3 }; setAnim('spin', 0.3);
+        setTimeout(() => {
+          shake = 0.4; ring(hero.x, hero.y, '#c9a06b', 56); ring(hero.x, hero.y, '#ffe08a', 36);
+          burst(hero.x, hero.y, '#8a6a4a', 24, 60);
+          for (let i = -4; i <= 4; i++) parts.push({ x: hero.x + i * 7, y: hero.y + Math.abs(i) % 2, vx: 0, vy: 0, life: 0.6, color: '#3a2a1a', nograv: true, sz: 3 });
+          for (const m of targetsNear(hero, 54)) damage(m, dmg * 2.2, '#ffcf6b');
+        }, 300);
+      } else if (k === 2) { // 돌진 베기: 앞으로 돌진하며 지나가는 적 모두 베기
+        const to = target.x + 26 * hero.face;
+        const lo = Math.min(hero.x, to), hi = Math.max(hero.x, to);
+        hero.dash = { from: hero.x, to, t: 0, dur: 0.2 };
+        setAnim('thrust', 0.25);
+        const hit = (boss ? [boss] : aliveMobs()).filter((m) => m.x >= lo - 6 && m.x <= hi + 6 && Math.abs(m.y - hero.y) < 16);
+        hit.forEach((m, i) => setTimeout(() => { damage(m, dmg * 2.4, '#ffb36b'); slashes.push({ x: m.x, y: m.y - 8, life: 0.3, color: '#ffd36b' }); }, 60 + i * 30));
+      } else { // 성검 낙하
+        const w = st.cos?.weapon || CLASSES[st.cls].weapons[st.tier];
+        falls.push({ kind: 'sword', sprite: w, x: target.x, y: -30, tx: target.x, ty: target.y, t: 0, dur: 0.45,
+          hit: () => { shake = 0.55; ring(target.x, target.y, '#fff4b0', 70); ring(target.x, target.y, '#f7c548', 48); burst(target.x, target.y - 6, '#f7c548', 40, 80); burst(target.x, target.y - 6, '#ffffff', 20, 50);
+            for (const m of targetsNear({ x: target.x, y: target.y }, 62)) damage(m, dmg * 4, '#fff4b0'); } });
+      }
+    } else if (c === 'archer') {
+      setAnim('shoot', 0.3);
+      if (k === 0) { // 삼연사
+        const ts = targetsNear(hero, 140).slice(0, 3); while (ts.length < 3) ts.push(target);
         ts.forEach((t, i) => setTimeout(() => shots.push({ kind: 'arrow', x: hero.x + 7 * hero.face, y: hero.y - 12, target: t, dmg: dmg * 1.2, big: true }), i * 90));
-      } else if (st.cls === 'mage') {
-        setAnim('cast', 0.4);
-        shots.push({ kind: 'fireball', x: hero.x + 8 * hero.face, y: hero.y - 14, target, dmg: dmg * 2.5, aoe: 30 });
-      } else {
-        // 그림자 연격: 적 뒤로 순간이동 후 4연타
+      } else if (k === 1) { // 관통 화살: 일직선으로 날아가며 모두 꿰뚫음
+        const dx = target.x - hero.x, dy = (target.y - 8) - (hero.y - 12), d = Math.hypot(dx, dy) || 1;
+        shots.push({ kind: 'pierce', x: fx, y: hero.y - 12, vx: (dx / d) * 230, vy: (dy / d) * 230, life: 0.9, hitSet: new Set(), dmg: dmg * 2.2 });
+      } else if (k === 2) { // 화살비
+        for (let i = 0; i < 10; i++) {
+          const ox = target.x + rng(-26, 26), oy = target.y + rng(-10, 10);
+          falls.push({ kind: 'arrow', x: ox - 10, y: -20, tx: ox, ty: oy, t: -i * 0.06, dur: 0.3, hit: () => { burst(ox, oy - 2, '#c4f58a', 4, 25); for (const m of targetsNear({ x: ox, y: oy }, 13)) damage(m, dmg * 0.9, '#c4f58a'); } });
+        }
+      } else { // 폭풍 화살: 바람과 함께 사방으로
+        ring(hero.x, hero.y - 8, '#c8fff0', 40); ring(hero.x, hero.y - 8, '#3ad6b0', 24);
+        const ts = targetsNear(hero, 160); if (!ts.length) ts.push(target);
+        for (let i = 0; i < 10; i++) setTimeout(() => shots.push({ kind: 'arrow', x: hero.x + rng(-6, 6), y: hero.y - 12 + rng(-6, 6), target: ts[i % ts.length], dmg: dmg * 1.3, big: true }), i * 45);
+      }
+    } else if (c === 'mage') {
+      setAnim('cast', 0.4);
+      if (k === 0) shots.push({ kind: 'fireball', x: fx, y: hero.y - 14, target, dmg: dmg * 2.5, aoe: 30 }); // 화염 폭발
+      else if (k === 1) { // 얼음 창 3발 + 둔화
+        const ts = targetsNear(hero, 120).slice(0, 3); while (ts.length < 3) ts.push(target);
+        ts.forEach((t, i) => setTimeout(() => shots.push({ kind: 'ice', x: hero.x + 8 * hero.face, y: hero.y - 18 + i * 4, target: t, dmg: dmg * 1.6, slow: 2.5, big: true }), i * 70));
+      } else if (k === 2) { // 연쇄 번개
+        const chain = [target]; let cur = target;
+        while (chain.length < 5) { const nx = (boss ? [] : aliveMobs()).filter((m) => !chain.includes(m) && dist(m, cur) < 60).sort((a, b) => dist(a, cur) - dist(b, cur))[0]; if (!nx) break; chain.push(nx); cur = nx; }
+        const pts = [[hero.x + 8 * hero.face, hero.y - 22], ...chain.map((m) => [m.x, m.y - 8])];
+        bolts.push({ pts, life: 0.4, color: '#e8fbff' }); bolts.push({ pts, life: 0.4, color: '#7ab8ff', off: 1 });
+        chain.forEach((m, i) => setTimeout(() => { damage(m, dmg * 1.8, '#c9f3ff'); burst(m.x, m.y - 8, '#c9f3ff', 6, 30); }, i * 60));
+        shake = 0.15;
+      } else { // 메테오
+        falls.push({ kind: 'meteor', x: target.x - 70, y: -40, tx: target.x, ty: target.y, t: 0, dur: 0.6,
+          hit: () => { shake = 0.6; ring(target.x, target.y, '#ff9b3d', 76); ring(target.x, target.y, '#ffd23d', 50); burst(target.x, target.y - 6, '#ff6b3d', 46, 90); burst(target.x, target.y - 6, '#ffd23d', 24, 60);
+            for (const m of targetsNear({ x: target.x, y: target.y }, 70)) { damage(m, dmg * 5, '#ffb347'); if (!m.isBoss) m.dot = { left: 3, t: 0.5, dmg: dmg * 0.4, color: '#ff8a3d' }; } } });
+      }
+    } else {
+      if (k === 0) { // 그림자 연격
         burst(hero.x, hero.y - 8, '#6b5b95', 12);
-        hero.x = target.x + 10 * hero.face;
-        hero.face *= -1;
+        hero.x = target.x + 10 * hero.face; hero.face *= -1;
         burst(hero.x, hero.y - 8, '#6b5b95', 12);
         setAnim('slash', 0.5);
         for (let i = 0; i < 4; i++) setTimeout(() => { damage(target, dmg * 0.8, '#d4b5ff'); burst(target.x, target.y - 8, '#b18cff', 4); }, i * 110);
-      }
-      return;
-    }
-    // 일반 공격 (모션 번갈아)
-    const alt = hero.atkN % 2 === 0;
-    if (cls.attack === 'melee') {
-      setAnim(alt ? 'thrust' : 'slash', 0.2);
-      damage(target, dmg);
-    } else if (cls.attack === 'arrow') {
-      setAnim('shoot', 0.2);
-      shots.push({ kind: 'arrow', x: hero.x + 7 * hero.face, y: hero.y - 12, target, dmg });
-    } else {
-      setAnim('cast', 0.25);
-      if (alt) {
-        shots.push({ kind: 'magic', x: hero.x + 8 * hero.face, y: hero.y - 16, target, dmg: dmg * 0.6 });
-        setTimeout(() => shots.push({ kind: 'magic', x: hero.x + 8 * hero.face, y: hero.y - 10, target, dmg: dmg * 0.6 }), 120);
-      } else {
-        shots.push({ kind: 'magic', x: hero.x + 8 * hero.face, y: hero.y - 14, target, dmg });
+      } else if (k === 1) { // 독 단검 5개 부채꼴 + 중독
+        setAnim('slash', 0.25);
+        const ts = targetsNear(hero, 120).slice(0, 5); while (ts.length < 5) ts.push(target);
+        ts.forEach((t, i) => shots.push({ kind: 'dagger', x: hero.x + 6 * hero.face, y: hero.y - 16 + i * 2, target: t, dmg: dmg * 0.8, poison: dmg * 0.4 }));
+      } else if (k === 2) { // 분신술
+        for (const oy of [-10, 10]) { clones.push({ x: hero.x - 12 * hero.face, y: Math.max(playTop + 6, Math.min(playBottom, hero.y + oy)), face: hero.face, life: 2.6, atkT: 0.2, dmg: dmg * 0.6 }); burst(hero.x, hero.y + oy - 8, '#6b5b95', 10); }
+      } else { // 그림자 폭풍: 적 사이를 순간이동하며 베기
+        const ts = targetsNear(hero, 130).slice(0, 6); if (!ts.length) ts.push(target);
+        ts.forEach((m, i) => setTimeout(() => {
+          ghosts.push({ x: hero.x, y: hero.y, face: hero.face, life: 0.35 });
+          hero.x = m.x - 8 * hero.face; hero.y = Math.max(playTop + 6, Math.min(playBottom, m.y));
+          setAnim('slash', 0.12); damage(m, dmg * 1.6, '#ff8af0');
+          slashes.push({ x: m.x, y: m.y - 8, life: 0.35, color: '#ff4a6a' });
+        }, i * 95));
+        setTimeout(() => { ring(hero.x, hero.y - 6, '#5a2a4a', 44); burst(hero.x, hero.y - 8, '#ff4a6a', 20, 50); shake = 0.3; }, ts.length * 95 + 50);
       }
     }
   }
@@ -189,7 +275,7 @@ export function createField(canvas, hooks) {
   function doSwap() {
     mapIdx = pendingMap != null ? pendingMap % MAPS.length : (hooks.nextMap ? hooks.nextMap(mapIdx) : (mapIdx + 1) % MAPS.length);
     pendingMap = null;
-    mobs = []; shots = []; coins = [];
+    mobs = []; shots = []; coins = []; falls = []; bolts = []; clones = [];
     cols.clear();
     metersAcc = 0; mapKills = 0;
     onMapChange?.(mapIdx);
@@ -234,6 +320,15 @@ export function createField(canvas, hooks) {
     cam += (camTarget - cam) * Math.min(1, dt * 3);
 
     if (pillar) { pillar.life -= dt; if (pillar.life <= 0) pillar = null; }
+    if (hero.jump) { hero.jump.t += dt; if (hero.jump.t >= hero.jump.dur) hero.jump = null; }
+    if (hero.dash) {
+      const d = hero.dash; d.t += dt;
+      const k = Math.min(1, d.t / d.dur);
+      hero.x = d.from + (d.to - d.from) * k;
+      ghosts.push({ x: hero.x, y: hero.y, face: hero.face, life: 0.25 });
+      if (k >= 1) hero.dash = null;
+      updateFx(dt); return;
+    }
     if (st.dead) { hero.state = 'dead'; stepPet(dt, []); updateFx(dt); return; }
 
     if (boss) {
@@ -269,16 +364,19 @@ export function createField(canvas, hooks) {
       if (m.flash > 0) m.flash -= dt;
       if (m.lunge > 0) m.lunge -= dt;
       if (m.dying) { m.dying += dt; if (m.dying > 0.35) m.gone = true; continue; }
+      if (m.slow > 0) m.slow -= dt;
+      if (m.dot) { m.dot.t -= dt; if (m.dot.t <= 0) { m.dot.t = 0.5; m.dot.left -= 1; damage(m, m.dot.dmg, m.dot.color, true); if (m.dot.left <= 0) m.dot = null; } if (m.dying) continue; }
       const d = dist(m, hero);
+      const slowK = m.slow > 0 ? 0.35 : 1;
       if (d < 60) {
-        const sp = 14;
+        const sp = 14 * slowK;
         if (d > 12) { m.x += ((hero.x - m.x) / d) * sp * dt; m.y += ((hero.y - m.y) / d) * sp * dt; }
         else if (Math.random() < dt * 0.8) { m.lunge = 0.15; hero.blink = 0.12; }
         m.face = hero.x < m.x ? -1 : 1;
       } else {
         m.wanderT -= dt;
         if (m.wanderT <= 0) { m.wanderT = rng(1, 3); m.vx = rng(-8, 8); m.vy = rng(-6, 6); }
-        m.x += m.vx * dt; m.y += m.vy * dt;
+        m.x += m.vx * dt * slowK; m.y += m.vy * dt * slowK;
         if (m.vx) m.face = Math.sign(m.vx);
       }
       m.y = Math.max(playTop + 4, Math.min(playBottom, m.y));
@@ -324,26 +422,66 @@ export function createField(canvas, hooks) {
     if (hero.blink > 0) hero.blink -= dt;
     // 투사체
     for (const s of shots) {
+      if (s.kind === 'pierce') {
+        s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.ang = Math.atan2(s.vy, s.vx);
+        for (const m of (boss ? [boss] : aliveMobs())) if (!s.hitSet.has(m) && Math.abs(m.x - s.x) < 9 && Math.abs((m.y - 8) - s.y) < 12) { s.hitSet.add(m); damage(m, s.dmg, '#c8fff0'); burst(m.x, m.y - 8, '#c8fff0', 5, 30); }
+        parts.push({ x: s.x, y: s.y, vx: 0, vy: 0, life: 0.25, color: '#c8fff0', nograv: true, sz: 2 });
+        if (s.life <= 0) s.done = true;
+        continue;
+      }
       const t = s.target;
       const tx = t.x, ty = t.y - (t.isBoss ? 18 : 8);
       const dx = tx - s.x, dy = ty - s.y, d = Math.hypot(dx, dy);
-      const sp = s.kind === 'arrow' ? 170 : s.kind === 'fireball' ? 90 : s.kind === 'pet' ? 110 : 120;
+      const sp = s.kind === 'arrow' ? 170 : s.kind === 'fireball' ? 90 : s.kind === 'pet' ? 110 : s.kind === 'dagger' ? 210 : s.kind === 'wave' ? 140 : 120;
       if (d < 4 || (t.dying && !t.isBoss)) {
         s.done = true;
         if (s.aoe) {
           ring(tx, ty, '#ff9b3d', s.aoe); shake = 0.25;
           burst(tx, ty, '#ff6b3d', 22, 60); burst(tx, ty, '#ffd23d', 12, 40);
           for (const m of targetsNear({ x: tx, y: ty + 8 }, s.aoe)) damage(m, s.dmg, '#ffb347');
-        } else if (!t.dying || t.isBoss) damage(t, s.dmg, s.big ? '#9be7ff' : '#ffffff');
+        } else if (!t.dying || t.isBoss) {
+          damage(t, s.dmg, s.kind === 'ice' ? '#bfefff' : s.kind === 'dagger' ? '#b8ffb8' : s.big ? '#9be7ff' : '#ffffff');
+          if (s.slow && !t.isBoss) { t.slow = s.slow; burst(tx, ty, '#bfefff', 6, 25); }
+          if (s.poison && !t.isBoss && !t.dying) t.dot = { left: 3, t: 0.5, dmg: s.poison, color: '#7cff7c' };
+          if (s.kind === 'wave') ring(tx, ty, '#ffe08a', 14);
+        }
         continue;
       }
       s.x += (dx / d) * sp * dt; s.y += (dy / d) * sp * dt;
       s.ang = Math.atan2(dy, dx);
-      if (s.kind !== 'arrow' && Math.random() < 0.7) {
-        parts.push({ x: s.x, y: s.y, vx: rng(-8, 8), vy: rng(-8, 8), life: 0.25, color: s.kind === 'pet' ? s.color : s.kind === 'fireball' ? pick(['#ff6b3d', '#ffd23d']) : (st.tier >= 2 ? '#ff6b6b' : '#7cf0a0'), nograv: true });
+      if (s.kind !== 'arrow' && s.kind !== 'dagger' && Math.random() < 0.7) {
+        parts.push({ x: s.x, y: s.y, vx: rng(-8, 8), vy: rng(-8, 8), life: 0.25, color: s.kind === 'pet' ? s.color : s.kind === 'ice' ? pick(['#bfefff', '#ffffff']) : s.kind === 'wave' ? '#ffe08a' : s.kind === 'fireball' ? pick(['#ff6b3d', '#ffd23d']) : (st.tier >= 2 ? '#ff6b6b' : '#7cf0a0'), nograv: true });
       }
     }
     shots = shots.filter((s) => !s.done);
+    for (const f of falls) {
+      f.t += dt;
+      if (f.t < 0) continue;
+      const k = Math.min(1, f.t / f.dur);
+      f.cx = f.x + (f.tx - f.x) * k; f.cy = f.y + (f.ty - 6 - f.y) * k;
+      if (f.kind === 'meteor') parts.push({ x: f.cx + rng(-3, 3), y: f.cy + rng(-3, 3), vx: -10, vy: -10, life: 0.4, color: pick(['#ff6b3d', '#ffd23d', '#5a3a2a']), nograv: true, sz: 2 });
+      if (k >= 1 && !f.done) { f.done = true; f.hit?.(); }
+    }
+    falls = falls.filter((f) => !f.done);
+    for (const b of bolts) b.life -= dt;
+    bolts = bolts.filter((b) => b.life > 0);
+    for (const g of ghosts) g.life -= dt;
+    ghosts = ghosts.filter((g) => g.life > 0);
+    if (ghosts.length > 20) ghosts.splice(0, ghosts.length - 20);
+    for (const sl of slashes) sl.life -= dt;
+    slashes = slashes.filter((sl) => sl.life > 0);
+    for (const c of clones) {
+      c.life -= dt; c.atkT -= dt; c.t = (c.t || 0) + dt;
+      const tg = (boss ? [boss] : aliveMobs()).sort((a, b) => dist(a, c) - dist(b, c))[0];
+      if (tg) {
+        const d = dist(tg, c);
+        if (d > 12) { c.x += ((tg.x - c.x) / d) * 50 * dt; c.y += ((tg.y - c.y) / d) * 50 * dt; c.face = tg.x >= c.x ? 1 : -1; }
+        else if (c.atkT <= 0) { c.atkT = 0.35; c.swing = 0.15; damage(tg, c.dmg, '#d4b5ff'); }
+      }
+      if (c.swing > 0) c.swing -= dt;
+      if (c.life <= 0) burst(c.x, c.y - 8, '#6b5b95', 8);
+    }
+    clones = clones.filter((c) => c.life > 0);
     for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (!p.nograv) p.vy += 120 * dt; }
     parts = parts.filter((p) => p.life > 0);
     if (parts.length > 300) parts.splice(0, parts.length - 300);
@@ -443,6 +581,10 @@ export function createField(canvas, hooks) {
     if (st.cos?.pet) ents.push({ y: pet.y + (st.cos.pet.fly ? 20 : 0), pet: true });
     if (boss) ents.push({ y: boss.y, m: boss });
     ents.sort((a, b) => a.y - b.y);
+    // 잔상 · 분신 (몸 실루엣을 반투명하게)
+    const bodyName = `${cls.body}_${st.gender}`;
+    for (const g of ghosts) drawShadowHero(bodyName, g.x, g.y, g.face, Math.max(0, g.life * 1.6), '#6b5b95');
+    for (const c of clones) drawShadowHero(bodyName, c.x, c.y, c.face, Math.min(0.75, c.life), '#2a1650', c.swing > 0, c.t);
     for (const e of ents) {
       if (e.hero) drawHero(st, cls);
       else if (e.pet) drawPet();
@@ -451,7 +593,21 @@ export function createField(canvas, hooks) {
 
     // 투사체
     for (const s of shots) {
-      if (s.kind === 'arrow') draw(ctx, 'weapon_arrow', s.x, s.y, { rot: (s.ang || 0) + Math.PI / 2, anchorY: 0.5 });
+      if (s.kind === 'arrow') {
+        if (s.big) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#9be7ff'; ctx.fillRect(Math.round(s.x) - 2, Math.round(s.y) - 2, 4, 4); ctx.globalAlpha = 1; }
+        draw(ctx, 'weapon_arrow', s.x, s.y, { rot: (s.ang || 0) + Math.PI / 2, anchorY: 0.5 });
+      } else if (s.kind === 'pierce') {
+        ctx.globalAlpha = 0.6; ctx.fillStyle = '#3ad6b0'; ctx.fillRect(Math.round(s.x) - 3, Math.round(s.y) - 3, 6, 6); ctx.globalAlpha = 1;
+        draw(ctx, 'weapon_arrow', s.x, s.y, { rot: (s.ang || 0) + Math.PI / 2, anchorY: 0.5, scale: 1.5 });
+      } else if (s.kind === 'dagger') draw(ctx, 'weapon_knife', s.x, s.y, { rot: (s.ang || 0) + Math.PI / 2, anchorY: 0.5 });
+      else if (s.kind === 'ice') {
+        const x = Math.round(s.x), y = Math.round(s.y);
+        ctx.fillStyle = '#5fb7ff'; ctx.fillRect(x - 3, y - 1, 7, 3); ctx.fillRect(x - 1, y - 3, 3, 7);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 1, 3, 3);
+      } else if (s.kind === 'wave') {
+        const x = Math.round(s.x), y = Math.round(s.y);
+        ctx.fillStyle = '#ffe08a'; ctx.fillRect(x - 1, y - 7, 3, 14); ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y - 5, 1, 10);
+      }
       else if (s.kind === 'pet') {
         ctx.fillStyle = s.color; ctx.fillRect(Math.round(s.x) - 2, Math.round(s.y) - 2, 4, 4);
         ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 2, 2);
@@ -463,6 +619,29 @@ export function createField(canvas, hooks) {
         ctx.fillRect(Math.round(s.x) - 2, Math.round(s.y) - 2, 4, 4);
         ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 2, 2);
       }
+    }
+    // 하늘에서 떨어지는 것 (성검 · 화살비 · 메테오)
+    for (const f of falls) {
+      if (f.t < 0 || f.cx == null) continue;
+      if (f.kind === 'sword') { ctx.globalAlpha = 0.35; ctx.fillStyle = '#fff4b0'; ctx.fillRect(Math.round(f.cx) - 6, -10, 12, Math.round(f.cy) + 10); ctx.globalAlpha = 1; draw(ctx, f.sprite, f.cx, f.cy, { rot: Math.PI, anchorY: 0.1, scale: 2.5 }); }
+      else if (f.kind === 'arrow') draw(ctx, 'weapon_arrow', f.cx, f.cy, { rot: Math.PI - 0.3, anchorY: 0.5 });
+      else { const x = Math.round(f.cx), y = Math.round(f.cy); ctx.fillStyle = '#5a3a2a'; ctx.fillRect(x - 7, y - 7, 14, 14); ctx.fillStyle = '#ff6b3d'; ctx.fillRect(x - 6, y - 6, 12, 12); ctx.fillStyle = '#ffd23d'; ctx.fillRect(x - 3, y - 3, 6, 6); ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 1, 2, 2); }
+    }
+    // 번개 (지그재그)
+    for (const b of bolts) {
+      ctx.globalAlpha = Math.min(1, b.life * 4); ctx.fillStyle = b.color;
+      for (let i = 0; i < b.pts.length - 1; i++) {
+        const [x1, y1] = b.pts[i], [x2, y2] = b.pts[i + 1];
+        const n = Math.max(2, Math.round(Math.hypot(x2 - x1, y2 - y1) / 2));
+        for (let j = 0; j <= n; j++) { const k = j / n; const jit = j % 4 === 2 ? rng(-3, 3) : 0; ctx.fillRect(Math.round(x1 + (x2 - x1) * k + jit + (b.off || 0)), Math.round(y1 + (y2 - y1) * k + jit), 1, 1); }
+      }
+      ctx.globalAlpha = 1;
+    }
+    // 베기 자국 (X)
+    for (const sl of slashes) {
+      ctx.globalAlpha = Math.min(1, sl.life * 4); ctx.fillStyle = sl.color;
+      for (let i = -6; i <= 6; i++) { ctx.fillRect(Math.round(sl.x + i), Math.round(sl.y + i), 1, 1); ctx.fillRect(Math.round(sl.x + i), Math.round(sl.y - i), 1, 1); }
+      ctx.globalAlpha = 1;
     }
     for (const c of coins) { const fr = anim('coin'); draw(ctx, fr[Math.floor(c.t * 12) % fr.length], c.x, c.y, { alpha: Math.min(1, c.life * 3) }); }
     for (const r of rings) {
@@ -549,10 +728,26 @@ export function createField(canvas, hooks) {
     }
   }
 
+  // 몸 실루엣을 색으로 칠한 반투명 그림자 (잔상·분신용)
+  const shadowCv = document.createElement('canvas'); shadowCv.width = 32; shadowCv.height = 32;
+  const shadowG = shadowCv.getContext('2d');
+  function drawShadowHero(body, x, y, face, alpha, color, swing = false, t = 0) {
+    const fr = anim(body, 'run'); const name = fr[Math.floor((t || hero.t) * 10) % fr.length];
+    const f = frames[name]; if (!f) return;
+    shadowG.clearRect(0, 0, 32, 32); shadowG.globalCompositeOperation = 'source-over';
+    shadowG.drawImage(f.img || atlasSheet, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+    shadowG.globalCompositeOperation = 'source-atop'; shadowG.fillStyle = color; shadowG.globalAlpha = 0.75; shadowG.fillRect(0, 0, 32, 32); shadowG.globalAlpha = 1;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(Math.round(x), Math.round(y)); ctx.scale(face, 1);
+    ctx.drawImage(shadowCv, 0, 0, f.w, f.h, -Math.round(f.w / 2), -f.h, f.w, f.h);
+    if (swing) { ctx.fillStyle = '#d4b5ff'; ctx.fillRect(4, -14, 6, 1); ctx.fillRect(8, -16, 2, 5); }
+    ctx.restore();
+  }
+
   function drawHero(st, cls) {
     const body = `${cls.body}_${st.gender}`;
-    const x = Math.round(hero.x), y = Math.round(hero.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x - 6, y - 2, 12, 3);
+    const x = Math.round(hero.x), y0 = Math.round(hero.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x - 6, y0 - 2, 12, 3);
+    const y = hero.jump ? y0 - Math.round(Math.sin(Math.PI * hero.jump.t / hero.jump.dur) * 14) : y0;
     if (hero.state === 'dead') {
       draw(ctx, anim(body, 'idle')[0], x, y - 4, { rot: -Math.PI / 2, alpha: 0.6, anchorY: 0.5 });
       draw(ctx, 'skull', x + 2, y - 16 + Math.sin(hero.t * 3) * 2);
@@ -690,6 +885,8 @@ export function createField(canvas, hooks) {
     destroy() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     forceMapChange(idx = null) { changeMap(idx); },
     celebrate,
+    // 디버그: 스킬 바로 쓰기
+    testSkill(k) { const t = boss || aliveMobs().sort((a, b) => dist(a, hero) - dist(b, hero))[0]; if (!t) return false; const cls = CLASSES[st.cls]; addFloat(cls.skills[k] + '!', hero.x, hero.y - 30, '#ffd36b', 8); castSkill(st.cls, k, t, heroDamage(st.lv, st.tier, cls.dmg), st); sfx(`${st.cls}_skill`); return true; },
     mapName() { return MAPS[mapIdx].name; },
     isLight() { return !!MAPS[mapIdx].light; },
     mapIndex() { return mapIdx; },

@@ -13,7 +13,7 @@ import {
   SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
-  MAX_LV, rebirthGold, SHOP, SHOP_TABS, shopItem,
+  MAX_LV, rebirthGold, SHOP, SHOP_TABS, shopItem, bossGold,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
@@ -120,22 +120,30 @@ export function runGame(root, onReset) {
   const center = h('div', { class: 'center-msg' });
   const bossPanel = h('div', { class: 'boss-panel hidden' });
   const bossBtn = h('button', { class: 'boss-btn btn', onclick: () => openBossDialog() }, icon('skull', 2), h('span', {}, '보스 도전'));
-  const timerEl = h('div', { class: 'rest-timer' });
+  // 운동/휴식 타이머 블록: 이 블록을 탭할 때만 세트가 시작·완료됨
+  const workRow = h('div', { class: 'tm-row work' });
+  const restRow = h('div', { class: 'tm-row rest' });
+  const tmHint = h('div', { class: 'tm-hint' });
+  const tmCtrl = h('div', { class: 'tm-ctrl' });
+  const timerEl = h('div', { class: 'rest-timer tm-block' },
+    h('div', { class: 'tm-top' }, h('button', { class: 'ex-move', title: '끌어서 옮기기 (두 번 누르면 원래 자리)' }, moveIcon()), h('span', { class: 'tm-title' })),
+    workRow, restRow, tmHint);
   const exLabel = h('span', { class: 'ex-name' });
   const exSets = h('span', { class: 'ex-sets' });
   const setRow = h('div', { class: 'set-row' });
   const exBox = h('div', { class: 'ex-box' },
     h('div', { class: 'ex-top' },
-      h('button', { class: 'ex-move px-box', title: '끌어서 옮기기 (두 번 누르면 원래 자리)' }, moveIcon()),
       h('button', { class: 'ex-pick px-box', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')),
       h('button', { class: 'ex-hist px-box', onclick: () => openLastRecord() }, '📜')),
     setRow, exSets);
   let setRowKey = '';
-  const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '휴식 타이머'));
+  const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '타이머 설정'));
   const sheet = h('div', { class: 'sheet px-box hidden' });
   const nav = h('nav', { class: 'bottom-nav' });
-  const restWrap = h('div', { class: 'rest-wrap' }, exBox, timerEl);
-  const gameEl = h('div', { class: 'game' }, canvas, hud, topRight, center, restWrap, bossPanel, bossBtn, timerBtn, sheet, nav);
+  const restWrap = h('div', { class: 'rest-wrap' }, timerEl, tmCtrl);
+  // 프로필 아래: 보스 패널 → 쓰러짐 안내 → 지금 하는 운동 (겹치지 않게 위에서부터 쌓음)
+  const underHud = h('div', { class: 'under-hud' }, bossPanel, center, exBox);
+  const gameEl = h('div', { class: 'game' }, canvas, hud, topRight, underHud, restWrap, bossBtn, timerBtn, sheet, nav);
   root.append(gameEl);
 
   // ── 운동 선택 + 타이머 묶음을 ✥ 손잡이로 끌어서 옮기기 (위치 기억) ──
@@ -152,10 +160,10 @@ export function runGame(root, onReset) {
     if (gr.height) restPos.y = Math.max(-base + 70, Math.min(gr.height - base - hgt - 60, restPos.y));
     restWrap.style.transform = `translate(${Math.round(restPos.x)}px, ${Math.round(restPos.y)}px)`;
   }
-  const moveHandle = exBox.querySelector('.ex-move');
+  const moveHandle = timerEl.querySelector('.ex-move');
   let drag = null, lastTap = 0;
   moveHandle.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); e.stopPropagation();
+    e.preventDefault(); e.stopPropagation(); moveHandle.dataset.dragged = '';
     const nowT = Date.now();
     if (nowT - lastTap < 350) { restPos = { x: 0, y: 0 }; applyRestPos(); localStorage.setItem(POS_KEY, JSON.stringify(restPos)); toast('원래 자리로 돌려놨어요'); lastTap = 0; return; }
     lastTap = nowT;
@@ -166,6 +174,7 @@ export function runGame(root, onReset) {
   moveHandle.addEventListener('pointermove', (e) => {
     if (!drag) return;
     restPos.x = drag.ox + (e.clientX - drag.sx); restPos.y = drag.oy + (e.clientY - drag.sy);
+    if (Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) > 4) moveHandle.dataset.dragged = '1';
     applyRestPos();
   });
   const endDrag = () => { if (!drag) return; drag = null; restWrap.classList.remove('dragging'); try { localStorage.setItem(POS_KEY, JSON.stringify(restPos)); } catch {} };
@@ -307,57 +316,113 @@ export function runGame(root, onReset) {
     }
   }
 
-  // ── 휴식 타이머 (세트 사이 쉬는 시간) ─────────────────
-  // 필드(상·하단 UI 제외) 아무 곳이나 한 번 탭 → 시작, 다시 탭 → 리셋
-  const rest = { endAt: 0, running: false, doneAt: 0 };
+  // ── 운동/휴식 타이머 ─────────────────────────────────
+  // 타이머 블록을 탭할 때만 동작 (필드 아무 데나 눌러서 세트가 잘못 세지던 문제 방지)
+  //  대기 → [탭] 운동(세트) 시작 → [탭] 세트 완료 = 기록 + 휴식 시작 → 휴식 끝
+  //   · 세트 시간을 정해둔 운동(예: 테니스 30분): 시간이 다 되면 자동으로 세트 완료 → 휴식. 휴식 끝나면 '탭해서 다음 세트'
+  //   · 세트 시간이 없는 운동(예: 벤치프레스): 휴식이 끝나면 다음 세트 운동 시간이 자동으로 흐름 → 끝나면 탭 한 번
+  const ws = () => (s().ws ||= { phase: 'idle', workStart: 0, workEnd: 0, restEnd: 0, doneAt: 0 });
   const restSec = () => s().timer?.sec ?? 120;
-  canvas.addEventListener('click', () => {
-    if (!s().timer?.on && s().timer) return;
-    if (rest.running) { stopRest(); toast('휴식 타이머 리셋'); }
-    else startRest();
+  const setMin = () => { const c = s().current; return c ? (s().setTime?.[exKey(c.sport, c.name)] || 0) : 0; };
+  timerEl.addEventListener('click', async (e) => {
+    if (e.target.closest('.ex-move')) return;
+    const w = ws();
+    if (w.phase === 'idle' || w.phase === 'ready') return startWork();
+    if (w.phase === 'rest') return toast('휴식 중이에요 · 아래 "휴식 건너뛰기"로 바로 다음 세트를 시작할 수 있어요');
+    if (w.phase === 'work') {
+      const el = Date.now() - w.workStart;
+      if (el < 3000) return toast('방금 시작했어요 · 세트가 끝나면 다시 탭하세요');
+      if (w.workEnd) {
+        const ok = await modal({ title: '세트를 지금 끝낼까요?', body: h('p', {}, `정해둔 ${setMin()}분 중 `, h('b', {}, fmtRest(Math.round(el / 1000))), ' 했어요. 지금까지 한 만큼 기록하고 휴식을 시작해요.'), actions: [{ label: '계속하기', value: false }, { label: '세트 완료', value: true, kind: 'primary' }] });
+        if (!ok) return;
+      }
+      completeSet(Date.now());
+    }
   });
-  function startRest() {
+  function startWork(at = Date.now()) {
+    const w = ws();
+    const m = setMin();
+    w.phase = 'work'; w.workStart = at; w.workEnd = m ? at + m * 60000 : 0; w.restEnd = 0; w.doneAt = 0;
+    cancelNotify([NOTI.REST]);
+    if (w.workEnd) notifyAt(NOTI.WORK_END, w.workEnd, '세트 시간 끝!', `${m}분 세트를 마쳤어요. ${fmtRest(restSec())} 쉬어요.`);
+    store.save(); updateRest();
+  }
+  function completeSet(at) {
+    const w = ws();
     const cur = s().current;
     if (cur) {
-      const e = logSet(cur.sport, cur.name, curValues());
-      toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`);
+      const v = curValues();
+      // 시간을 재는 운동은 실제로 한 시간으로 기록 (분/초 칸)
+      const secs = Math.max(1, Math.round((at - w.workStart) / 1000));
+      for (const f of fieldsFor(cur.sport, cur.name)) { if (f.k === 'm') v.m = Math.max(1, Math.round(secs / 60)); if (f.k === 's') v.s = secs; }
+      const e = logSet(cur.sport, cur.name, v);
+      toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`, 'good');
     }
-    rest.running = true; rest.doneAt = 0;
-    rest.endAt = Date.now() + restSec() * 1000;
-    notifyAt(NOTI.REST, rest.endAt, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
-    updateRest();
+    w.phase = 'rest'; w.restEnd = at + restSec() * 1000; w.workEnd = 0;
+    cancelNotify([NOTI.WORK_END]);
+    if (w.restEnd > Date.now()) notifyAt(NOTI.REST, w.restEnd, '휴식 끝! 다음 세트 시작', `${fmtRest(restSec())} 휴식이 끝났어요. 💪`);
+    store.save(); updateRest();
   }
-  function stopRest() { rest.running = false; rest.doneAt = 0; cancelNotify([NOTI.REST]); updateRest(); }
+  function stopSession() {
+    const w = ws();
+    w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0;
+    cancelNotify([NOTI.REST, NOTI.WORK_END]);
+    store.save(); updateRest();
+  }
+  function skipRest() { const w = ws(); if (w.phase !== 'rest') return; w.restEnd = Date.now(); updateRest(); }
+  function stopRest() { stopSession(); }
   function fmtRest(sec) { return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }
+  let ctrlKey = '';
   function updateRest() {
     const on = s().timer?.on ?? true;
-    timerEl.classList.toggle('hidden', !on || tab !== 'field');
+    restWrap.classList.toggle('hidden', !on || tab !== 'field');
     exBox.classList.toggle('hidden', tab !== 'field');
     const cur = s().current;
     exLabel.textContent = cur ? `${SPORTS[cur.sport]?.name || ''} · ${cur.name}` : '지금 하는 운동 선택';
     exBox.classList.toggle('empty', !cur);
     const n = cur ? setsToday(cur.sport, cur.name).length : 0;
-    exSets.textContent = cur ? (n ? `오늘 ${n}세트 완료 · 세트 끝나면 화면 탭` : '세트가 끝나면 화면을 탭 → 기록 + 휴식 시작') : '';
+    exSets.textContent = cur ? `오늘 ${n}세트` : '';
     paintSetRow();
     checkBrightness();
-    exBox.classList.toggle('on-light', timerEl.classList.contains('on-light'));
     if (!on) return;
-    let left = restSec();
-    if (rest.running) {
-      left = Math.ceil((rest.endAt - Date.now()) / 1000);
-      if (left <= 0) {
-        rest.running = false; rest.doneAt = Date.now();
-        try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {}
-        sfx('timer_end', { force: sound.noti !== 'silent' });
-      }
+    const w = ws(), nowT = Date.now();
+    // 시간이 다 된 단계 넘기기 (앱이 꺼져 있던 동안 포함)
+    if (w.phase === 'work' && w.workEnd && nowT >= w.workEnd) { beep(); completeSet(w.workEnd); return; }
+    if (w.phase === 'rest' && nowT >= w.restEnd) {
+      beep();
+      if (setMin()) { w.phase = 'ready'; w.doneAt = nowT; store.save(); }
+      else startWork(w.restEnd);
+      return;
     }
-    if (rest.running && left <= 5 && left > 0 && left !== rest.lastTick) { rest.lastTick = left; sfx('tick'); }
-    const done = rest.doneAt && Date.now() - rest.doneAt < 4000;
-    timerEl.textContent = done ? '세트 시작!' : fmtRest(Math.max(0, left));
-    timerEl.classList.toggle('warn', rest.running && left <= 10);
-    timerEl.classList.toggle('running', rest.running);
-    timerEl.classList.toggle('done', !!done);
-    timerEl.dataset.hint = rest.running ? '탭하면 리셋' : done ? '' : '화면을 탭하면 시작';
+    const m = setMin();
+    const workSec = w.phase === 'work' ? Math.floor((nowT - w.workStart) / 1000) : 0;
+    const workTxt = m ? fmtRest(w.phase === 'work' ? Math.max(0, Math.ceil((w.workEnd - nowT) / 1000)) : m * 60) : fmtRest(workSec);
+    const restLeft = w.phase === 'rest' ? Math.max(0, Math.ceil((w.restEnd - nowT) / 1000)) : restSec();
+    if (w.phase === 'rest' && restLeft <= 5 && restLeft > 0 && restLeft !== w.lastTick) { w.lastTick = restLeft; sfx('tick'); }
+    if (w.phase === 'work' && m && w.workEnd - nowT <= 5000 && w.workEnd > nowT) { const l = Math.ceil((w.workEnd - nowT) / 1000); if (l !== w.lastTick) { w.lastTick = l; sfx('tick'); } }
+    workRow.textContent = `운동 ${workTxt}`;
+    restRow.textContent = `휴식 ${fmtRest(restLeft)}`;
+    workRow.classList.toggle('active', w.phase === 'work');
+    restRow.classList.toggle('active', w.phase === 'rest');
+    restRow.classList.toggle('warn', w.phase === 'rest' && restLeft <= 10);
+    timerEl.querySelector('.tm-title').textContent = m ? `세트 ${m}분 · 휴식 ${fmtRest(restSec())}` : `휴식 ${fmtRest(restSec())}`;
+    timerEl.classList.toggle('running', w.phase === 'work' || w.phase === 'rest');
+    const ready = w.phase === 'ready' || (w.doneAt && nowT - w.doneAt < 4000);
+    tmHint.textContent = w.phase === 'idle' ? '여기를 탭 → 세트 시작'
+      : w.phase === 'ready' ? '휴식 끝! 탭 → 다음 세트 시작'
+      : w.phase === 'work' ? (m ? '시간이 다 되면 자동 기록 · 탭하면 일찍 끝내기' : '세트가 끝나면 여기를 탭')
+      : '휴식 중… 끝나면 알려줘요';
+    timerEl.classList.toggle('ready', !!ready);
+    const key = `${w.phase}`;
+    if (key !== ctrlKey) {
+      ctrlKey = key; clear(tmCtrl);
+      if (w.phase === 'rest') tmCtrl.append(h('button', { class: 'btn sm', onclick: skipRest }, '휴식 건너뛰기'));
+      if (w.phase !== 'idle') tmCtrl.append(h('button', { class: 'btn sm', onclick: async () => { const ok = await modal({ title: '운동 타이머를 멈출까요?', body: '이미 기록한 세트는 그대로 남아요.', actions: [{ label: '취소', value: false }, { label: '멈추기', value: true, kind: 'danger' }] }); if (ok) stopSession(); } }, '■ 그만'));
+    }
+  }
+  function beep() {
+    try { navigator.vibrate?.([300, 120, 300, 120, 500]); } catch {}
+    sfx('timer_end', { force: sound.noti !== 'silent' });
   }
 
   // 배경 밝기에 맞춰 글자색 (맵 테마 정보 사용 — 캔버스 픽셀을 읽으면 느려져서 쓰지 않음)
@@ -474,28 +539,36 @@ export function runGame(root, onReset) {
 
   async function openTimerDialog() {
     const t = s().timer || (s().timer = { sec: 120, on: true });
+    const cur = s().current;
+    const key = cur ? exKey(cur.sport, cur.name) : null;
     let sec = t.sec;
+    let sm = key ? (s().setTime?.[key] || 0) : 0;
     const body = h('div', {});
     const paint = () => {
       clear(body);
       body.append(
-        h('p', { class: 'small muted' }, '세트 사이 쉬는 시간이에요. 설정하면 기본 화면 아래에 시간이 떠 있고, 화면(위·아래 메뉴 제외) 아무 곳이나 한 번 탭하면 흐르기 시작해요. 다시 탭하면 리셋돼요.'),
-        h('label', {}, '빠른 선택'),
+        h('p', { class: 'small muted' }, '화면 아래 타이머를 탭하면 세트가 시작되고, 다시 탭하면 세트 완료(기록) + 휴식이 시작돼요. 필드를 눌러도 아무 일도 안 일어나요.'),
+        h('label', {}, '세트 사이 휴식'),
         h('div', { class: 'chips' }, [30, 45, 60, 90, 120, 150, 180, 240].map((v) => h('button', { class: `chip ${sec === v ? 'on' : ''}`, onclick: () => { sec = v; paint(); } }, fmtRest(v)))),
-        h('label', {}, '직접 설정 (초)'),
         stepper({ value: sec, step: 5, min: 5, unit: '초', onchange: (v) => { sec = v; } }),
+        h('label', {}, cur ? `한 세트 시간 — ${cur.name}` : '한 세트 시간'),
+        cur ? h('div', {},
+          h('div', { class: 'chips' }, [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map((v) => h('button', { class: `chip ${sm === v ? 'on' : ''}`, onclick: () => { sm = v; paint(); } }, v ? `${v}분` : '정하지 않음'))),
+          h('p', { class: 'small muted' }, sm ? `세트마다 ${sm}분을 세다가 다 되면 자동으로 기록하고 휴식을 시작해요. 휴식이 끝나면 타이머를 탭해서 다음 세트를 시작하세요.` : '세트 시간을 재기만 해요. 세트가 끝나면 타이머를 탭하세요. 휴식이 끝나면 다음 세트 시간이 자동으로 흘러요.'))
+          : h('p', { class: 'small muted' }, '위에서 "지금 하는 운동"을 고르면 운동마다 세트 시간을 정할 수 있어요 (예: 테니스 30분).'),
         h('label', {}, '화면 표시'),
         h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${t.on === v ? 'on' : ''}`, onclick: () => { t.on = v; paint(); } }, l))),
-        h('p', { class: 'small muted' }, '10초 이하로 남으면 빨간 글씨, 끝나면 진동·소리·알림으로 알려줘요. 모든 운동에서 쓸 수 있어요.'),
+        h('p', { class: 'small muted' }, '끝나기 5초 전부터 째깍, 끝나면 진동·소리·알림으로 알려줘요. 화면을 꺼도 알림이 와요.'),
       );
     };
     paint();
-    const ok = await modal({ title: '⏱ 휴식 타이머', body, wide: true, actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
+    const ok = await modal({ title: '⏱ 운동 · 휴식 타이머', body, wide: true, actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
     if (!ok) return;
     t.sec = Math.max(5, Math.round(sec));
-    stopRest();
+    if (key) { s().setTime ||= {}; if (sm) s().setTime[key] = sm; else delete s().setTime[key]; }
     store.save();
-    toast(`휴식 타이머 ${fmtRest(t.sec)}`);
+    updateRest();
+    toast(`휴식 ${fmtRest(t.sec)}${key && sm ? ` · ${cur.name} 세트 ${sm}분` : ''}`);
   }
 
   // ── 보스 도전 ───────────────────────────────────────
@@ -586,7 +659,7 @@ export function runGame(root, onReset) {
         kids.push(
           h('label', {}, '운동할 시간 = 보스를 잡을 시간'),
           h('div', { class: 'chips' }, BOSS.durations.map((m) => h('button', { class: `chip ${dur === m ? 'on' : ''}`, onclick: () => { dur = m; paint(); } }, `${m}분`))),
-          h('p', { class: 'small gold' }, `끝까지 하면 최대 +${preview}XP · +${dur * BOSS.goldPerMin}G · 체력 +${BOSS.hp}`),
+          h('p', { class: 'small gold' }, `끝까지 하면 최대 +${preview}XP · +${bossGold(dur)}G · 체력 +${BOSS.hp}`),
           h('p', { class: 'small muted' }, `${BOSS.minMinutes}분 미만은 인정되지 않아요. 설정 시간의 90% 이상 채우면 보스 처치 보너스 +${BOSS.clearBonus * 100}%.`));
       } else {
         const estMin = goalType === 'time' ? moveMin : Math.round(km * 6.5); // 거리 목표는 1km 6분 30초로 대략 계산
@@ -597,8 +670,8 @@ export function runGame(root, onReset) {
             ? h('div', { class: 'chips' }, BOSS.moveDurations.map((m) => h('button', { class: `chip ${moveMin === m ? 'on' : ''}`, onclick: () => { moveMin = m; paint(); } }, `${m}분`)))
             : h('div', { class: 'chips' }, BOSS.moveKm.map((k) => h('button', { class: `chip ${km === k ? 'on' : ''}`, onclick: () => { km = k; paint(); } }, `${k}km`))),
           h('p', { class: 'small gold' }, goalType === 'time'
-            ? `끝까지 달리면 +${Math.round(moveMin * BOSS.xpPerMin * (1 + BOSS.clearBonus))}XP · +${moveMin * BOSS.goldPerMin}G · 체력 +${BOSS.hp}`
-            : `${km}km 달리면 보스 처치! 달린 시간 1분당 +${BOSS.xpPerMin}XP · +${BOSS.goldPerMin}G (예: ${estMin}분이면 +${Math.round(estMin * (1 + BOSS.clearBonus))}XP)`),
+            ? `끝까지 달리면 +${Math.round(moveMin * BOSS.xpPerMin * (1 + BOSS.clearBonus))}XP · +${bossGold(moveMin)}G · 체력 +${BOSS.hp}`
+            : `${km}km 달리면 보스 처치! 달린 시간만큼 XP·골드 (예: ${estMin}분이면 +${Math.round(estMin * (1 + BOSS.clearBonus))}XP · +${bossGold(estMin)}G)`),
           h('p', { class: 'small muted' }, `달린 시간만 인정돼요 (${BOSS.pauseGraceSec / 60}분 넘게 멈추면 그동안은 빠져요). 차·자전거처럼 시속 ${BOSS.maxKmh}km보다 빠른 구간은 거리에서 빠져요. ${BOSS.minMinutes}분 미만은 보상 없음, 목표의 90% 이상이면 처치 보너스 +${BOSS.clearBonus * 100}%.`));
       }
       body.append(...kids);
@@ -1066,7 +1139,7 @@ export function runGame(root, onReset) {
           h('p', {}, h('b', { class: 'gold' }, c.titles[st.tier]), ` · ${c.name}`),
           h('p', { class: 'small' }, st.lv >= MAX_LV ? `Lv.${MAX_LV} (최대 레벨)` : `Lv.${st.lv} · 다음 레벨까지 ${xpToNext(st.lv) - st.xp}XP`),
           st.rebirths > 0 && h('p', { class: 'small gold' }, `★ 환생 ${st.rebirths}회`),
-          h('p', { class: 'small muted' }, `스킬: ${c.skill}`),
+          h('p', { class: 'small muted' }, '스킬: ', ...c.skills.map((n, k) => h('span', { class: k <= st.tier ? 'gold' : 'muted', style: { opacity: k <= st.tier ? 1 : 0.5 } }, `${k ? ' · ' : ''}${n}${k > st.tier ? `(${JOB_LEVELS[k]})` : ''}`))),
           h('p', { class: 'small muted' }, next ? `다음 전직: Lv.${next}` : st.lv >= MAX_LV ? '환생할 수 있어요!' : `최종 전직 완료! Lv.${MAX_LV}에 환생할 수 있어요`),
         ),
       ),
@@ -1384,6 +1457,7 @@ export function runGame(root, onReset) {
           act('골드 +100', () => { st.gold += 100; }),
           act('골드 +1000', () => { st.gold += 1000; }),
           act('환생 직전 (Lv.100 최종 전직)', () => { st.lv = MAX_LV; st.xp = 0; st.tier = 3; st.dead = false; if (st.hp <= 0) st.hp = HP_MAX; }),
+          ...CLASSES[st.cls].skills.map((n, k) => act(`스킬: ${n}`, () => { tab = 'field'; setTimeout(() => { if (!field.testSkill(k)) toast('근처에 몬스터가 없어요'); }, 400); })),
           act('전직 연출 보기', () => { tab = 'field'; setTimeout(() => field.celebrate(`★ 전직: ${CLASSES[st.cls].titles[Math.max(1, st.tier)]} ★`, Math.max(1, st.tier)), 300); }),
           act('사냥 한도 리셋', () => { st.daily.huntXp = 0; }),
           act('오늘 미션 리셋', () => { st.daily.done = {}; }),
