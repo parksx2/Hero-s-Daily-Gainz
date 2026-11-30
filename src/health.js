@@ -104,3 +104,33 @@ export async function syncHealth() {
     return { error: e.message };
   }
 }
+
+// 진단(디버그): 최근 N일 헬스 커넥트 데이터를 하트 지급 없이 그대로 읽어서 보여줌
+export async function diagnoseHealth(days = 7) {
+  const H = plugin();
+  if (!H) return ['안드로이드 앱에서만 쓸 수 있어요'];
+  const out = [];
+  const to = new Date(), from = new Date(Date.now() - days * 86400000);
+  from.setHours(0, 0, 0, 0);
+  const range = { startDate: from.toISOString(), endDate: to.toISOString() };
+  try {
+    const a = await H.isHealthAvailable(); out.push(`헬스 커넥트 사용 가능: ${a.available}`);
+    const p = await H.checkHealthPermissions({ permissions: PERMS });
+    out.push(`권한: ${JSON.stringify(p.permissions)}`);
+  } catch (e) { out.push(`권한 확인 실패: ${e.message}`); }
+  for (const [type, unit, fmt] of [['steps', '보', (v) => Math.round(v).toLocaleString()], ['distance', 'km', (v) => (v / 1000).toFixed(2)], ['active-calories', 'kcal', (v) => Math.round(v)]]) {
+    try {
+      const { aggregatedData } = await H.queryAggregated({ ...range, dataType: type, bucket: 'day' });
+      const rows = (aggregatedData || []).filter((b) => b.value);
+      out.push(`[${type}] ${rows.length ? rows.map((b) => `${String(b.startDate).slice(5, 10)} ${fmt(b.value)}${unit}`).join(' / ') : '데이터 없음'}`);
+    } catch (e) { out.push(`[${type}] 실패: ${e.message}`); }
+  }
+  try {
+    const { workouts } = await H.queryWorkouts({ ...range, includeHeartRate: false, includeRoute: false, includeSteps: false });
+    out.push(`[운동 기록] ${workouts?.length || 0}개`);
+    for (const w of (workouts || []).slice(0, 15)) {
+      out.push(` · ${String(w.startDate).slice(5, 16).replace('T', ' ')} ${TYPE_KO[w.workoutType] || w.workoutType} ${Math.round((w.duration || 0) / 60)}분${w.distance ? ` ${(w.distance / 1000).toFixed(2)}km` : ''}${w.calories ? ` ${Math.round(w.calories)}kcal` : ''} ${w.sourceName || w.sourceBundleId || ''} → 💗${CARDIO.has(w.workoutType) ? heartsForWorkout(w) : 0}`);
+    }
+  } catch (e) { out.push(`[운동 기록] 실패: ${e.message}`); }
+  return out;
+}

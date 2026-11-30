@@ -37,7 +37,7 @@ import {
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
-import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings } from './health.js';
+import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth } from './health.js';
 
 
 // ── 상점 미리보기: 움직이는 작은 캔버스 ─────────────────────
@@ -1590,6 +1590,12 @@ export function runGame(root, onReset) {
       h('p', { class: 'small' }, `💗 ${st.hearts || 0}개 · 유산소 10분당 1 + 1km당 1 (한 번에 최대 30) · 걸음 2000보당 1 (하루 최대 5)`),
       hs.on
         ? h('div', {}, h('p', { class: 'small gold' }, `연결됨 · 마지막 동기화 ${hs.lastSync ? new Date(hs.lastSync).toLocaleString() : '-'}`),
+          !(st.stats.heartsEarned > 0) && h('div', { class: 'small px-box', style: { padding: '8px', margin: '6px 0' } },
+            h('b', {}, '💡 계속 0개라면'),
+            h('p', {}, '득근 퀘스트는 헬스 커넥트에 모인 기록만 읽어요. 삼성 헬스·갤럭시 워치 기록이 헬스 커넥트로 넘어가야 해요.'),
+            h('p', {}, '① 삼성 헬스 앱 → 오른쪽 위 ⋮ → 설정 → 헬스 커넥트 → 걸음 수·운동·거리 "쓰기" 허용'),
+            h('p', {}, '② 아래 "권한 설정"에서 득근 퀘스트의 읽기 권한이 켜져 있는지 확인'),
+            h('p', { class: 'muted' }, '다른 앱의 권한은 보안상 이 앱이 대신 켤 수 없어서 직접 켜야 해요.')),
           h('div', { class: 'row' }, h('button', { class: 'btn sm primary', onclick: sync }, '지금 가져오기'), h('button', { class: 'btn sm', onclick: () => openHealthSettings() }, '권한 설정')))
         : h('button', { class: 'btn primary', onclick: async () => {
           const r = await connectHealth();
@@ -1659,6 +1665,7 @@ export function runGame(root, onReset) {
   }
 
   // ── 디버그 탭 ───────────────────────────────────────
+  let hcDiag = [];
   function debugTab() {
     const st = s();
     setFlag('dev');
@@ -1731,6 +1738,14 @@ export function runGame(root, onReset) {
           act('권한 요청', async () => toast((await ensureNotifyPermission()) ? '알림 허용됨' : '알림 권한 없음')),
           act('알림 테스트', async () => { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '보스 사냥을 종료해야 경험치가 정산돼요!', '테스트 알림이에요.'); toast('알림 보냄'); }),
         )),
+      section('헬스 커넥트 진단',
+        h('p', { class: 'small muted' }, '최근 7일 헬스 커넥트에 들어있는 걸음·거리·칼로리·운동 기록을 하트 지급 없이 그대로 읽어와요. 삼성 헬스 기록이 넘어오는지 확인용이에요.'),
+        h('div', { class: 'row wrap' },
+          act('최근 7일 읽어오기', async () => { hcDiag = ['읽는 중…']; refreshTab(); hcDiag = await diagnoseHealth(7); }),
+          act('헬스 커넥트 설정 열기', () => openHealthSettings()),
+          act('지금 동기화 (하트 지급)', async () => { const r = await syncHealth(); hcDiag = [r?.error ? `실패: ${r.error}` : r ? `운동 ${r.workouts.length}개 · 💗+${r.hearts} · 오늘 걸음 ${r.steps}` : '연결 안 됨']; }),
+          act('연결 시작일을 7일 전으로', () => { if (!st.hc?.on) return toast('먼저 연결하세요'); st.hc.since = Date.now() - 7 * 86400000; st.hc.lastSync = st.hc.since; toast('다음 동기화 때 최근 7일 기록도 하트로 바꿔요'); })),
+        h('div', { class: 'dbg-out' }, (hcDiag.length ? hcDiag : ['(아직 안 읽었어요)']).map((l) => h('div', {}, l)))),
       section('맵',
         h('div', { class: 'small muted' }, `지금: ${field.mapName()} · 진행 ${field.progress().meters}m / ${field.progress().kills}킬 (다음 맵: ${MAP_CHANGE_METERS}m 또는 ${MAP_CHANGE_KILLS}킬)`),
         h('div', { class: 'chips' }, MAPS.map((m, i) => h('button', { class: `chip ${field.mapIndex() === i ? 'on' : ''}`, onclick: () => { field.forceMapChange(i); toast(`${m.name}(으)로 이동해요 — 모험 탭에서 확인`); setTimeout(refreshTab, 900); } }, m.name))),
