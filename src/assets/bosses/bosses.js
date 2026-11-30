@@ -1,0 +1,21 @@
+// Ninja Adventure 보스 (CC0): idle 프레임 + 얼굴(38x38)
+export const NA_BOSSES = {
+  cyclop: { x: 0, y: 0, w: 50, h: 50, n: 5, face: [578, 0] },
+  cyclop2: { x: 0, y: 52, w: 50, h: 50, n: 5, face: [578, 52] },
+  bamboo: { x: 0, y: 104, w: 62, h: 62, n: 6, face: [578, 104] },
+  bamboo2: { x: 0, y: 168, w: 62, h: 62, n: 6, face: [578, 168] },
+  samurai_b: { x: 0, y: 232, w: 48, h: 48, n: 12, face: [578, 232] },
+  samurai_r: { x: 0, y: 282, w: 48, h: 48, n: 12, face: [578, 282] },
+  flam: { x: 0, y: 332, w: 50, h: 50, n: 5, face: [578, 332] },
+  spirit: { x: 0, y: 384, w: 50, h: 50, n: 5, face: [578, 384] },
+  frog: { x: 0, y: 436, w: 40, h: 40, n: 5, face: [578, 436] },
+  frog2: { x: 0, y: 478, w: 40, h: 40, n: 5, face: [578, 478] },
+  racoon: { x: 0, y: 520, w: 60, h: 60, n: 6, face: [578, 520] },
+  racoon_g: { x: 0, y: 582, w: 60, h: 60, n: 6, face: [578, 582] },
+  slime: { x: 0, y: 644, w: 62, h: 52, n: 5, face: [578, 644] },
+  slime2: { x: 0, y: 698, w: 62, h: 52, n: 5, face: [578, 698] },
+  squid_g: { x: 0, y: 752, w: 76, h: 79, n: 4, face: [578, 752] },
+  squid_r: { x: 0, y: 833, w: 76, h: 79, n: 4, face: [578, 833] },
+  tengu_b: { x: 0, y: 914, w: 68, h: 68, n: 6, face: [578, 914] },
+  tengu_r: { x: 0, y: 984, w: 82, h: 82, n: 6, face: [578, 984] },
+};

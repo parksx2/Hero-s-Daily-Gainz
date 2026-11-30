@@ -112,7 +112,7 @@ export function createField(canvas, hooks) {
       m.dying = 0.001;
       burst(m.x, m.y - 8, m.elite ? '#f7c548' : '#c9c9c9', m.elite ? 18 : 10);
       sfx('kill');
-      const r = onKill(m.elite);
+      const r = onKill(m.elite, m.name);
       if (r) {
         if (r.gained) addFloat(`+${r.gained}XP`, m.x, m.y - 24, '#f7c548');
         else if (r.capped && !capNotified) { capNotified = true; addFloat('오늘 사냥 XP 한도!', hero.x, hero.y - 34, '#ff9b9b'); }
@@ -289,8 +289,9 @@ export function createField(canvas, hooks) {
     const bm = st.bossMode;
     if (bm && !boss) {
       mobs = []; shots = [];
-      boss = { isBoss: true, name: bm.name, x: cam + W * 0.68, y: (playTop + playBottom) / 2 + 10, t: 0, flash: 0, hp: 1, maxHp: 1, face: -1, defeated: false, deathT: 0 };
+      boss = { isBoss: true, name: bm.name, scale: bm.scale || 2, x: cam + W * 0.68, y: (playTop + playBottom) / 2 + 10, t: 0, flash: 0, hp: 1, maxHp: 1, face: -1, defeated: false, deathT: 0 };
       hero.x = cam + W * 0.3; hero.y = boss.y;
+    } else if (bm && boss && boss.name !== bm.name) { boss.name = bm.name; boss.scale = bm.scale || 2;
     } else if (!bm && boss) {
       boss = null;
     }
@@ -703,7 +704,7 @@ export function createField(canvas, hooks) {
 
   function drawMob(m, src) {
     const name = m.isBoss ? anim(m.name, 'idle')[Math.floor(m.t * 6) % anim(m.name, 'idle').length] : mobFrame(m);
-    const s = m.isBoss ? 2 : 1;
+    const s = m.isBoss ? (m.scale || 2) : 1;
     const f = frames[name];
     const h = (f?.h || 16) * s;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -889,6 +890,8 @@ export function createField(canvas, hooks) {
     destroy() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     forceMapChange(idx = null) { changeMap(idx); },
     celebrate,
+    // 짧은 알림 연출 (최고 기록·업적 등)
+    notice(text, color = '#f7c548') { banner = { text, life: 2.4 }; burst(hero.x, hero.y - 14, color, 26, 60); for (let i = 0; i < 10; i++) parts.push({ x: hero.x + rng(-12, 12), y: hero.y - rng(4, 30), vx: 0, vy: -rng(10, 24), life: rng(0.6, 1.1), color, nograv: true, shape: 'star' }); },
     // 디버그: 스킬 바로 쓰기
     testSkill(k) { const t = boss || aliveMobs().sort((a, b) => dist(a, hero) - dist(b, hero))[0]; if (!t) return false; const cls = CLASSES[st.cls]; addFloat(cls.skills[k] + '!', hero.x, hero.y - 30, '#ffd36b', 8); castSkill(st.cls, k, t, heroDamage(st.lv, st.tier, cls.dmg), st); sfx(`${st.cls}_skill`); return true; },
     mapName() { return MAPS[mapIdx].name; },

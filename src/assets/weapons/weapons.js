@@ -33,4 +33,11 @@ export const WX = {
   frost_staff: [35, 30, 8, 30],
   arcane_staff: [44, 30, 8, 30],
   gold_staff: [53, 30, 8, 30],
+  crystal_sword: [62, 30, 10, 29],
+  sakura_katana: [73, 30, 6, 29],
+  thunder_bow: [80, 30, 14, 26],
+  void_staff: [95, 30, 8, 30],
+  comet_sword: [104, 30, 10, 29],
+  wind_bow: [115, 30, 14, 26],
+  sunrise_staff: [130, 30, 8, 30],
 };

@@ -2,7 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
-  HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, MAX_LV, rebirthGold, shopItem, CLASSES,
+  HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, shopItem, CLASSES,
 } from './data.js';
 
 const KEY = 'fitquest.save.v1';
@@ -139,6 +139,10 @@ export function advance() {
   return true;
 }
 
+// 숨은 업적 플래그 (progress.js 와 같은 자리)
+function flagAch(k) { const s = store.s; s.ach ||= { got: {}, flags: {} }; s.ach.flags ||= {}; if (!s.ach.flags[k]) s.ach.flags[k] = dayKey(); }
+const bump = (k, n = 1) => { const s = store.s; s.stats[k] = (s.stats[k] || 0) + n; return s.stats[k]; };
+
 export function pushLog(text) {
   const s = store.s;
   s.log.unshift({ t: now(), text });
@@ -195,7 +199,7 @@ export function dailyTick() {
     }
   }
   // 레벨이 전직 기준 아래로 내려가면 전직 단계도 내려감
-  if (demoted) s.tier = Math.min(s.tier, tierForLevel(s.lv));
+  if (demoted) { s.tier = Math.min(s.tier, tierForLevel(s.lv)); flagAch('fallen'); }
   s.lastDecayCheckDay = today;
   if (lost > 0) {
     msgs.push(`${t - lastW}일째 운동 기록이 없어 체력이 ${lost} 줄었어요.`);
@@ -235,6 +239,7 @@ export function revive() {
   s.dead = false;
   s.deadDay = null;
   s.hp = REVIVE_HP;
+  if (bump('revives') >= 5) flagAch('phoenix');
   pushLog('부활!');
   store.save();
   return true;
@@ -338,7 +343,7 @@ export function bossStart(sportId, durationMin, pos) {
   const s = store.s;
   const t = now();
   s.boss = {
-    sport: sportId, place: { ...s.sports[sportId].place }, durationMin,
+    sport: sportId, place: { ...s.sports[sportId].place }, durationMin, bossId: bossFor(sportId, { type: 'time', min: durationMin }).id,
     startAt: t, lastT: t, lastInside: true, insideMs: 0,
     outsideSince: null, alerts: 0, lastAlertAt: 0, track: [{ t, ok: true, d: pos?.dist ?? 0, acc: pos?.acc ?? 0 }],
   };
@@ -350,7 +355,7 @@ export function bossStartMove(sportId, goal) {
   const s = store.s;
   const t = now();
   s.boss = {
-    sport: sportId, mode: 'move', goal, place: null,
+    sport: sportId, mode: 'move', goal, place: null, bossId: bossFor(sportId, goal).id,
     durationMin: goal.type === 'time' ? goal.min : 0,
     startAt: t, lastT: t, lastInside: true, insideMs: 0, distM: 0, lastPos: null, lastMoveAt: t, doneNotified: false,
     outsideSince: null, alerts: 0, lastAlertAt: 0, track: [],
@@ -589,11 +594,20 @@ export function buyItem(id) {
   const s = store.s; const it = shopItem(id);
   if (!it) return { ok: false, msg: '없는 물건이에요' };
   if (it.kind !== 'potion' && owns(id)) return { ok: false, msg: '이미 가지고 있어요' };
-  if (s.gold < it.price) return { ok: false, msg: `골드가 ${it.price - s.gold}G 부족해요` };
-  s.gold -= it.price;
+  if (it.drop) return { ok: false, msg: '보스 상자에서만 나와요' };
+  const lock = SHOP_UNLOCK[id];
+  if (lock && s.lv < lock && !s.rebirths) return { ok: false, msg: `Lv.${lock}에 열려요` };
+  if (it.hearts) {
+    if ((s.hearts || 0) < it.hearts) return { ok: false, msg: `💗가 ${it.hearts - (s.hearts || 0)}개 부족해요 (헬스 커넥트 유산소로 모아요)` };
+    s.hearts -= it.hearts;
+  } else {
+    if (s.gold < it.price) return { ok: false, msg: `골드가 ${it.price - s.gold}G 부족해요` };
+    s.gold -= it.price;
+  }
+  bump('bought');
   if (it.kind === 'potion') s.inv.potions[id] = (s.inv.potions[id] || 0) + 1;
   else { s.inv.owned.push(id); s.inv.equip[it.kind] = id; }
-  pushLog(`상점: ${it.name} 구매 (-${it.price}G)`);
+  pushLog(`상점: ${it.name} 구매 (-${it.hearts ? `💗${it.hearts}` : `${it.price}G`})`);
   store.save();
   return { ok: true, it };
 }
@@ -610,6 +624,7 @@ export function usePotion(id) {
   if (s.dead) return { ok: false, msg: '쓰러진 상태에선 물약을 못 써요. 먼저 부활하세요' };
   if (s.hp >= HP_MAX) return { ok: false, msg: '체력이 이미 가득해요' };
   s.inv.potions[id] -= 1;
+  if (bump('potions') >= 10) flagAch('potion10');
   const before = s.hp; s.hp = Math.min(HP_MAX, s.hp + it.hp);
   pushLog(`${it.name} 사용 (체력 ${before}→${s.hp})`);
   store.save();

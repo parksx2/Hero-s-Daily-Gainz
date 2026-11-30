@@ -326,4 +326,96 @@ export const SHOP = [
   { id: 'w_gold_staff', kind: 'weapon', weapon: 'wx_gold_staff', name: '황금 지팡이', price: 1500, for: 'magic' },
 ];
 export const SHOP_TABS = [['pet', '펫'], ['weapon', '무기 외형'], ['aura', '오라 색'], ['trail', '발자국'], ['potion', '물약']];
+// 보스 상자에서만 나오는 외형 (drop) / 헬스 커넥트 유산소 하트로만 사는 외형 (hearts)
+SHOP.push(
+  { id: 'd_pet_cat_black', kind: 'pet', pet: 'cat_black', name: '검은 늑대고양이', drop: true, atk: 'dash', power: 1.2, desc: '보스 상자 전용' },
+  { id: 'd_pet_cat_cyclop', kind: 'pet', pet: 'cat_cyclop', name: '외눈 고양이', drop: true, atk: 'dash', desc: '보스 상자 전용' },
+  { id: 'd_pet_dog2', kind: 'pet', pet: 'dog2', name: '솜사탕 강아지', drop: true, atk: 'dash', desc: '보스 상자 전용' },
+  { id: 'd_pet_racoon', kind: 'pet', pet: 'racoon', name: '꼬마 너구리', drop: true, atk: 'dash', power: 1.3, desc: '보스 상자 전용' },
+  { id: 'd_w_crystal', kind: 'weapon', weapon: 'wx_crystal_sword', name: '수정 검', drop: true, for: 'melee', desc: '보스 상자 전용' },
+  { id: 'd_w_sakura', kind: 'weapon', weapon: 'wx_sakura_katana', name: '벚꽃 카타나', drop: true, for: 'melee', desc: '보스 상자 전용' },
+  { id: 'd_w_thunder', kind: 'weapon', weapon: 'wx_thunder_bow', name: '뇌전 활', drop: true, for: 'arrow', desc: '보스 상자 전용' },
+  { id: 'd_w_void', kind: 'weapon', weapon: 'wx_void_staff', name: '공허의 지팡이', drop: true, for: 'magic', desc: '보스 상자 전용' },
+  { id: 'd_aura_emerald', kind: 'aura', aura: 'emerald', name: '에메랄드 오라', drop: true, desc: '보스 상자 전용' },
+  { id: 'd_aura_sunset', kind: 'aura', aura: 'sunset', name: '노을 오라', drop: true, desc: '보스 상자 전용' },
+  { id: 'd_aura_ocean', kind: 'aura', aura: 'ocean', name: '심해 오라', drop: true, desc: '보스 상자 전용' },
+  { id: 'd_trail_bubble', kind: 'trail', trail: 'bubble', name: '물방울 발자국', drop: true, desc: '보스 상자 전용' },
+  { id: 'd_trail_sakura', kind: 'trail', trail: 'sakura', name: '벚꽃잎 발자국', drop: true, desc: '보스 상자 전용' },
+  { id: 'd_trail_sparkle', kind: 'trail', trail: 'sparkle', name: '반짝이 발자국', drop: true, desc: '보스 상자 전용' },
+
+  { id: 'h_pet_hamster', kind: 'pet', pet: 'hamster', name: '쳇바퀴 햄스터', hearts: 30, atk: 'dash', desc: '유산소 전용 · 쉬지 않고 달려요' },
+  { id: 'h_pet_dog_yellow', kind: 'pet', pet: 'dog_yellow', name: '러닝 메이트 시바', hearts: 60, atk: 'dash', power: 1.3, desc: '유산소 전용 · 같이 달리는 친구' },
+  { id: 'h_pet_hyena', kind: 'pet', pet: 'hyena', name: '질주 하이에나', hearts: 100, atk: 'dash', power: 1.5, desc: '유산소 전용' },
+  { id: 'h_pet_boar', kind: 'pet', pet: 'boar', name: '돌진 멧돼지', hearts: 150, atk: 'dash', power: 1.8, desc: '유산소 전용 · 묵직한 돌진' },
+  { id: 'h_trail_speed', kind: 'trail', trail: 'speed', name: '스피드 라인', hearts: 20, desc: '유산소 전용 · 바람을 가르는 선' },
+  { id: 'h_trail_comet', kind: 'trail', trail: 'comet', name: '혜성 꼬리', hearts: 50, desc: '유산소 전용' },
+  { id: 'h_aura_neon', kind: 'aura', aura: 'neon', name: '네온 오라', hearts: 40, desc: '유산소 전용' },
+  { id: 'h_aura_sunrise', kind: 'aura', aura: 'sunrise', name: '일출 오라', hearts: 80, desc: '유산소 전용' },
+  { id: 'h_w_comet', kind: 'weapon', weapon: 'wx_comet_sword', name: '혜성 검', hearts: 60, for: 'melee', desc: '유산소 전용' },
+  { id: 'h_w_wind', kind: 'weapon', weapon: 'wx_wind_bow', name: '바람의 활', hearts: 60, for: 'arrow', desc: '유산소 전용' },
+  { id: 'h_w_sunrise', kind: 'weapon', weapon: 'wx_sunrise_staff', name: '여명의 지팡이', hearts: 60, for: 'magic', desc: '유산소 전용' },
+);
+// 레벨이 올라가야 열리는 상점 물건 (새 보상이 계속 열리게)
+export const SHOP_UNLOCK = {
+  pet_lion: 15, pet_bat: 20, pet_flam: 30, pet_panda: 40, pet_dragon: 60,
+  w_golden: 40, w_lavish: 30, w_shadow_sword: 60, w_shadow_bow: 60, w_gold_staff: 60, w_frost_sword: 25, w_flame_sword: 25, w_venom_sword: 35,
+  aura_white: 30, aura_black: 50, trail_rainbow: 25, trail_fire: 10,
+};
+export const DROP_POOL = SHOP.filter((x) => x.drop).map((x) => x.id);
+
 export const shopItem = (id) => SHOP.find((x) => x.id === id);
+
+// ── 보스: 운동 종목 × 도전 시간(거리)마다 다른 보스 ─────────────────
+// tier 0: ~30분(~3km) / 1: ~60분(~5km) / 2: ~90분(~10km) / 3: 그 이상
+// src: 'na' = Ninja Adventure 보스(nb_<id>), '72' = 0x72 큰 몬스터(2배로 그림)
+export const BOSS_DEX = [
+  { id: 'ogre', name: '오우거', src: '72', sport: 'gym', tier: 0 },
+  { id: 'cyclop', name: '붉은 외눈 악마', src: 'na', sport: 'gym', tier: 1 },
+  { id: 'samurai_r', name: '적색 거대 무사', src: 'na', sport: 'gym', tier: 2 },
+  { id: 'big_demon', name: '대악마', src: '72', sport: 'gym', tier: 3 },
+  { id: 'racoon', name: '분노한 너구리', src: 'na', sport: 'run', tier: 0 },
+  { id: 'tengu_b', name: '푸른 텐구', src: 'na', sport: 'run', tier: 1 },
+  { id: 'bamboo', name: '식인 대나무', src: 'na', sport: 'run', tier: 2 },
+  { id: 'racoon_g', name: '황금 너구리', src: 'na', sport: 'run', tier: 3 },
+  { id: 'slime', name: '심해 슬라임', src: 'na', sport: 'swim', tier: 0 },
+  { id: 'frog', name: '거대 두꺼비', src: 'na', sport: 'swim', tier: 1 },
+  { id: 'squid_g', name: '녹색 크라켄', src: 'na', sport: 'swim', tier: 2 },
+  { id: 'squid_r', name: '붉은 크라켄', src: 'na', sport: 'swim', tier: 3 },
+  { id: 'flam', name: '업화의 정령', src: 'na', sport: 'tennis', tier: 0 },
+  { id: 'cyclop2', name: '초록 외눈 악마', src: 'na', sport: 'tennis', tier: 1 },
+  { id: 'tengu_r', name: '붉은 텐구', src: 'na', sport: 'tennis', tier: 2 },
+  { id: 'samurai_b', name: '청색 거대 무사', src: 'na', sport: 'tennis', tier: 3 },
+  { id: 'slime2', name: '늪 슬라임', src: 'na', sport: 'badminton', tier: 0 },
+  { id: 'spirit', name: '서리 혼령', src: 'na', sport: 'badminton', tier: 1 },
+  { id: 'bamboo2', name: '불꽃 대나무', src: 'na', sport: 'badminton', tier: 2 },
+  { id: 'frog2', name: '독두꺼비 왕', src: 'na', sport: 'badminton', tier: 3 },
+];
+export const BOSS_TIER_NAMES = ['30분 이하', '60분 이하', '90분 이하', '90분 초과'];
+export function bossTierFor(goal) {
+  if (goal.type === 'dist') return goal.km <= 3 ? 0 : goal.km <= 5 ? 1 : goal.km <= 10 ? 2 : 3;
+  const m = goal.min;
+  return m <= 30 ? 0 : m <= 60 ? 1 : m <= 90 ? 2 : 3;
+}
+export function bossFor(sport, goal) {
+  const t = bossTierFor(goal);
+  return BOSS_DEX.find((b) => b.sport === sport && b.tier === t) || BOSS_DEX[t];
+}
+export const bossInfo = (id) => BOSS_DEX.find((b) => b.id === id);
+export const BOSS_FIRST_GOLD = 100; // 보스를 처음 쓰러뜨리면 추가 골드 + 상자 확정
+export const BOSS_DROP_CHANCE = 0.25; // 그 뒤로는 처치할 때마다 25% 확률로 상자 외형
+
+// ── 몬스터 도감 이름 ─────────────────────────────────────────
+export const MOB_NAMES = {
+  tiny_zombie: '꼬마 좀비', goblin: '고블린', tiny_slug: '꼬마 민달팽이', imp: '임프', skelet: '해골병사', muddy: '진흙 덩어리',
+  orc_warrior: '오크 전사', masked_orc: '가면 오크', orc_shaman: '오크 주술사', swampy: '늪 괴물', chort: '초르트', wogol: '워골',
+  zombie: '좀비', ice_zombie: '얼음 좀비', necromancer: '강령술사', slug: '민달팽이', ogre: '오우거', big_zombie: '거대 좀비', big_demon: '대악마',
+};
+
+// ── 주간 연속 기록 ───────────────────────────────────────────
+// 종목마다 정한 '주 N회'를 모두 채우면 그 주 성공 → 골드. 4주 연속마다 보호막 1개 (실패한 주를 한 번 막아줌)
+export const STREAK = { baseGold: 30, perWeekGold: 5, maxGold: 60, shieldEvery: 4, maxShields: 3 };
+export const streakGold = (weeks) => Math.min(STREAK.maxGold, STREAK.baseGold + STREAK.perWeekGold * Math.max(0, weeks - 1));
+// 개인 최고 기록
+export const PR = { gold: 10, dailyCap: 3 };
+// 헬스 커넥트 유산소 → 💗 하트 (유산소 전용 상점 화폐)
+export const HEART = { perTenMin: 1, perKm: 1, perWorkoutMax: 30, stepsPer: 2000, stepsDailyMax: 5 }; // 유산소 10분당 1 + 1km당 1 (기록 하나에 최대 30), 걸음 2000보당 1 (하루 최대 5)

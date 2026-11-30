@@ -31,6 +31,13 @@ import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
+import {
+  initProgress, markDay, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
+  onShopClick, onSpend, onMapEnter, setFlag, checkAchievements, achValue, setScore,
+} from './progress.js';
+import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
+import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
+import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings } from './health.js';
 
 
 // ── 상점 미리보기: 움직이는 작은 캔버스 ─────────────────────
@@ -100,11 +107,22 @@ function moveIcon() {
 }
 
 const BOSS_NAMES = { big_zombie: '거대 좀비', ogre: '오우거', big_demon: '대악마' };
+// 보스 그림 이름/크기: Ninja Adventure 보스는 원래 크게 그려져 있어서 1배, 0x72 큰 몬스터는 2배
+const bossSprite = (id) => { const b = bossInfo(id); return b && b.src === 'na' ? { name: `nb_${id}`, scale: 1 } : { name: id || 'big_demon', scale: 2 }; };
+function bossFace(id, scale = 1) {
+  const b = bossInfo(id);
+  if (b?.src === 'na') return icon(`nbface_${id}`, scale);
+  return icon(anim(id, 'idle')[0], scale);
+}
+const BOSS_DROP_CHANCE_TXT = 0.25;
+// 달력 점 색 (종목별)
+const SPORT_COLOR = { gym: '#ff7a4a', run: '#6abe30', swim: '#4dc3ff', tennis: '#ffe14d', badminton: '#ff7ad1' };
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
 export function runGame(root, onReset) {
   const s = () => store.s;
   clear(root);
+  initProgress();
 
   // 디버그: 가짜 위치 (장소 안/밖)
   let fakePlace = null;
@@ -195,11 +213,12 @@ export function runGame(root, onReset) {
       return {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
         map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache, cos: cosCache,
-        bossMode: b ? { name: bandForLevel(st.lv).boss, done: bossProgress() >= 1 } : null,
+        bossMode: b ? { ...bossSprite(b.bossId || bandForLevel(st.lv).boss), done: bossProgress() >= 1 } : null,
       };
     },
-    onKill: (elite) => {
+    onKill: (elite, name) => {
       const r = onKill(elite);
+      onMobKill(name, elite);
       if (r) { s().field.mapKills += 1; dirty = true; afterXp(r); }
       return r;
     },
@@ -218,6 +237,7 @@ export function runGame(root, onReset) {
     onMapChange: (idx) => {
       const f = s().field; f.map = idx; if (f.bag) f.bag = f.bag.filter((i) => i !== idx); f.meters = 0; f.mapKills = 0; f.stage += 1;
       pushLog(`${MAPS[idx].name}(으)로 이동`); dirty = true;
+      onMapEnter(MAPS[idx].name);
       playBgm(s().boss ? 'boss' : MAPS[idx].bgm);
       setTimeout(() => checkBrightness(), 50);
     },
@@ -250,9 +270,10 @@ export function runGame(root, onReset) {
     }) }, `☠ ${st.name}`));
   }
   const goldEl = h('span');
+  const heartEl = h('span');
   const stageEl = h('span');
   const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
-  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => openTab('shop') }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
+  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
 
   let lastPortraitKey = '';
   function updateHud() {
@@ -268,13 +289,15 @@ export function runGame(root, onReset) {
       clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
-    nameEl.textContent = `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${st.nickname} · ${cls.titles[st.tier]}`;
+    const ttl = st.ach?.title ? achById(st.ach.title)?.title : null;
+    nameEl.textContent = `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${ttl ? `「${ttl}」` : ''}${st.nickname} · ${cls.titles[st.tier]}`;
     hpFill.style.width = `${(st.hp / HP_MAX) * 100}%`;
     hpText.textContent = `HP ${st.hp}/${HP_MAX}`;
     const need = xpToNext(st.lv);
     xpFill.style.width = st.lv >= MAX_LV ? '100%' : `${(st.xp / need) * 100}%`;
     xpText.textContent = st.lv >= MAX_LV ? (canRebirth() ? 'EXP MAX · 환생 가능!' : 'EXP MAX') : `EXP ${st.xp}/${need}`;
     goldEl.textContent = st.gold;
+    heartEl.textContent = st.hearts ? ` 💗${st.hearts}` : '';
     const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
     huntEl.textContent = hx >= HUNT_XP_DAILY_CAP ? `⚔ 사냥 XP 오늘 한도 ${hx}/${HUNT_XP_DAILY_CAP}` : `⚔ 사냥 XP ${hx}/${HUNT_XP_DAILY_CAP}`;
     huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
@@ -341,6 +364,8 @@ export function runGame(root, onReset) {
   });
   function startWork(at = Date.now()) {
     const w = ws();
+    if (w.phase === 'rest' || w.phase === 'ready') { onNextSetStart({ restSec: restSec(), skippedEarly: !!w.skipped }); }
+    w.skipped = false;
     const m = setMin();
     w.phase = 'work'; w.workStart = at; w.workEnd = m ? at + m * 60000 : 0; w.restEnd = 0; w.doneAt = 0;
     cancelNotify([NOTI.REST]);
@@ -357,6 +382,8 @@ export function runGame(root, onReset) {
       for (const f of fieldsFor(cur.sport, cur.name)) { if (f.k === 'm') v.m = Math.max(1, Math.round(secs / 60)); if (f.k === 's') v.s = secs; }
       const e = logSet(cur.sport, cur.name, v);
       toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`, 'good');
+      handleEvents(onSetLogged(e, { workSec: secs }));
+      store.save();
     }
     w.phase = 'rest'; w.restEnd = at + restSec() * 1000; w.workEnd = 0;
     cancelNotify([NOTI.WORK_END]);
@@ -369,7 +396,7 @@ export function runGame(root, onReset) {
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     store.save(); updateRest();
   }
-  function skipRest() { const w = ws(); if (w.phase !== 'rest') return; w.restEnd = Date.now(); updateRest(); }
+  function skipRest() { const w = ws(); if (w.phase !== 'rest') return; w.skipped = true; w.restEnd = Date.now(); updateRest(); }
   function stopRest() { stopSession(); }
   function fmtRest(sec) { return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }
   let ctrlKey = '';
@@ -594,8 +621,8 @@ export function runGame(root, onReset) {
     const prog = bossProgress();
     const cred = bossCreditedMs();
     const done = prog >= 1;
-    const bossKey = bandForLevel(s().lv).boss;
-    bossTitle.textContent = `${done ? '☠ ' : ''}${BOSS_NAMES[bossKey] || '보스'}${done ? ' 처치!' : ''}`;
+    const bossKey = b.bossId || bandForLevel(s().lv).boss;
+    bossTitle.textContent = `${done ? '☠ ' : ''}${bossInfo(bossKey)?.name || BOSS_NAMES[bossKey] || '보스'}${done ? ' 처치!' : ''}`;
     const move = b.mode === 'move';
     bossPanel.querySelector('#boss-sport').textContent = move ? `${SPORTS[b.sport].name} · ${b.goal.type === 'time' ? `${b.goal.min}분` : `${b.goal.km}km`} 목표` : `${SPORTS[b.sport].name} · ${b.place.name}`;
     bossHpFill.style.width = `${(1 - prog) * 100}%`;
@@ -676,6 +703,12 @@ export function runGame(root, onReset) {
             : `${km}km 달리면 보스 처치! 달린 시간만큼 XP·골드 (예: ${estMin}분이면 +${Math.round(estMin * (1 + BOSS.clearBonus))}XP · +${bossGold(estMin)}G)`),
           h('p', { class: 'small muted' }, `달린 시간만 인정돼요 (${BOSS.pauseGraceSec / 60}분 넘게 멈추면 그동안은 빠져요). 차·자전거처럼 시속 ${BOSS.maxKmh}km보다 빠른 구간은 거리에서 빠져요. ${BOSS.minMinutes}분 미만은 보상 없음, 목표의 90% 이상이면 처치 보너스 +${BOSS.clearBonus * 100}%.`));
       }
+      const goal = move ? (goalType === 'time' ? { type: 'time', min: moveMin } : { type: 'dist', km }) : { type: 'time', min: dur };
+      const bi = bossFor(sel, goal); const rec = s().dex.bosses[bi.id];
+      kids.push(h('div', { class: 'boss-preview px-box' }, h('div', { class: 'boss-face' }, rec ? bossFace(bi.id, 2) : h('span', { class: 'dex-q' }, '?')),
+        h('div', {}, h('b', {}, `이번 상대: ${rec ? bi.name : '??? (처음 만나는 보스)'}`),
+          h('p', { class: 'small muted' }, rec ? `${rec.kills}번 쓰러뜨렸어요 · 처치하면 ${Math.round(BOSS_DROP_CHANCE_TXT * 100)}% 확률로 상자` : `처음 쓰러뜨리면 +${BOSS_FIRST_GOLD}G + 보스 상자 확정!`),
+          h('p', { class: 'small muted' }, '종목과 시간(러닝은 거리)마다 다른 보스가 나와요.'))));
       body.append(...kids);
     };
     paint();
@@ -726,9 +759,20 @@ export function runGame(root, onReset) {
     if (!ok) return;
     await stopTracking();
     cancelBossNotices();
+    const bossId = b.bossId || bandForLevel(s().lv).boss, sport = b.sport, isRun = b.mode === 'move';
     const res = bossFinish();
     syncBgm();
-    if (res.counted) { toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
+    if (res.counted) {
+      toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res);
+      const evs = [markDay(sport, { boss: res.cleared ? 1 : 0, min: res.counted, km: isRun ? res.km || 0 : 0 })];
+      if (isRun && res.km) s().stats.runKm = (s().stats.runKm || 0) + res.km;
+      handleEvents(evs);
+      if (res.cleared) {
+        const d = onBossCleared(bossId, res, { run: isRun });
+        await bossRewardModal(bossId, d);
+      }
+      store.save();
+    }
     updateHud(); refreshTab();
   }
 
@@ -771,7 +815,7 @@ export function runGame(root, onReset) {
     for (const t of TABS) {
       const ic = t.id === 'char' ? icon(anim(`${CLASSES[s().cls].body}_${s().gender}`, 'idle')[0], 2) : icon(t.icon, 2);
       const badge = (t.id === 'mission' && pendingMissions() > 0) || (t.id === 'char' && canAdvance()) || (t.id === 'goal' && clearableGoals() > 0);
-      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') || (t.id === 'char' && tab === 'shop') ? 'on' : ''}`, onclick: () => openTab(t.id) },
+      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') || (t.id === 'char' && (tab === 'shop' || tab === 'ach' || tab === 'dex')) ? 'on' : ''}`, onclick: () => openTab(t.id) },
         ic, h('span', {}, t.label), badge && h('i', { class: 'badge' })));
     }
   }
@@ -787,6 +831,8 @@ export function runGame(root, onReset) {
     if (tab === 'settings') sheet.append(settingsTab());
     if (tab === 'debug') sheet.append(debugTab());
     if (tab === 'shop') sheet.append(shopTab());
+    if (tab === 'ach') sheet.append(achTab());
+    if (tab === 'dex') sheet.append(dexTab());
     if (tab !== lastTab) sheet.scrollTop = 0;
     updateRest();
     lastTab = tab;
@@ -806,7 +852,67 @@ export function runGame(root, onReset) {
     return n;
   }
 
+
+  // ── 진행 이벤트 연출 (최고 기록 · 주간 목표 · 업적) ─────────
+  function handleEvents(evs) {
+    for (const e of (evs || []).filter(Boolean)) {
+      if (e.type === 'pr') {
+        field.notice('★ NEW RECORD! ★', '#ffd23d'); sfx('levelup');
+        toast(`최고 기록 경신! ${e.ex}${e.gold ? ` +${e.gold}G` : ''}`, 'good');
+      } else if (e.type === 'week') {
+        field.notice(`주간 목표 달성! ${e.weeks}주 연속`, '#7cf0a0'); sfx('levelup');
+        modal({ title: '🔥 주간 목표 달성!', body: h('div', { class: 'center' },
+          h('p', {}, `이번 주 종목별 목표 횟수를 모두 채웠어요. `, h('b', { class: 'gold' }, `${e.weeks}주 연속!`)),
+          h('p', { class: 'gold' }, `+${e.gold}G`),
+          e.shield ? h('p', {}, '🛡 4주 연속 보상으로 ', h('b', {}, '보호막 1개'), '를 받았어요. 못 채운 주가 생기면 대신 막아줘요.') : null) });
+      } else if (e.type === 'shield') toast(`🛡 보호막이 지난주를 막아줬어요 (${e.weeks}주 연속 유지)`, 'good');
+      else if (e.type === 'break') toast(`주간 연속 기록이 끊겼어요 (${e.weeks}주). 이번 주부터 다시!`, 'bad');
+    }
+    updateHud();
+  }
+  // 업적은 주기적으로 확인 (여러 곳에서 값이 바뀌어서 한 곳에서 몰아서)
+  const achQueue = [];
+  let achShowing = false;
+  function achLoop() {
+    if (!s()) return;
+    const got = checkAchievements();
+    if (got.length) { achQueue.push(...got); updateHud(); }
+    if (!achShowing && achQueue.length) {
+      achShowing = true;
+      const a = achQueue.shift();
+      if (tab === 'field') field.notice(`🏆 ${a.hidden ? '숨은 업적! ' : ''}${a.name}`, '#f7c548');
+      sfx('levelup');
+      toast(`🏆 업적 달성: ${a.name}${a.gold ? ` +${a.gold}G` : ''} · 칭호 「${a.title}」`, 'good');
+      setTimeout(() => { achShowing = false; }, 2600);
+    }
+  }
+  const achTimer = setInterval(achLoop, 1500);
+
+  // 보스 첫 처치 · 상자 보상
+  async function bossRewardModal(bossId, d) {
+    const b = bossInfo(bossId);
+    if (!d.first && !d.drop && !d.gold) return;
+    await modal({ title: d.first ? '🏆 첫 처치!' : '🎁 보스 상자!', body: h('div', { class: 'center' },
+      h('div', { class: 'boss-face' }, bossFace(bossId, 3)),
+      h('p', {}, h('b', {}, b?.name || '보스'), d.first ? '을(를) 처음 쓰러뜨렸어요! 도감에 등록됐어요.' : '이(가) 상자를 떨어뜨렸어요!'),
+      d.gold ? h('p', { class: 'gold' }, `+${d.gold}G`) : null,
+      d.drop ? h('div', { class: 'drop-box px-box' }, shopPreview(d.drop), h('p', {}, h('b', { class: 'gold' }, d.drop.name), ' 획득! (상점에서 장착)')) : null) });
+  }
+
   // ── 미션 탭 ─────────────────────────────────────────
+  function streakCard() {
+    const st = s(); const p = weekProgress(); const k = st.streak;
+    const wd = ['월', '화', '수', '목', '금', '토', '일'];
+    const today = dayKey();
+    return h('div', { class: 'card px-box streak-card' },
+      h('div', { class: 'row space' }, h('b', {}, `🔥 주간 연속 ${k.weeks}주`), h('span', { class: 'small' }, `🛡 보호막 ${k.shields}/${STREAK.maxShields}`)),
+      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''}` }, wd[i]))),
+      h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
+      h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
+        ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
+        : `종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G. 4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).`));
+  }
+
   function missionTab() {
     const st = s();
     const d = daysUntilDecay();
@@ -816,6 +922,7 @@ export function runGame(root, onReset) {
         d > 0 ? `💡 ${d}일 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
       h('p', { class: 'small muted' }, `⚔ 사냥 경험치 오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()}/${HUNT_XP_DAILY_CAP} (운동이 주인공이라 사냥은 하루 한도가 있어요)`),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
+      streakCard(),
       bodyMissionCard(),
       Object.entries(st.sports).map(([id, sp]) => {
         const S = SPORTS[id];
@@ -936,14 +1043,14 @@ export function runGame(root, onReset) {
     if (!r) return;
     if (!r.ok) return modal({ title: '출석 실패', body: h('p', {}, `${sp.place.name}에서 약 `, h('b', {}, `${r.dist}m`), ` 떨어져 있어요.`, h('br'), `(GPS 정확도 ±${r.acc}m · ${r.allow}m 안에서 출석할 수 있어요)`) });
     const res = completeAttend(id);
-    if (res) { toast(`출석 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
+    if (res) { toast(`출석 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); handleEvents([markDay(id)]); store.save(); }
     refreshTab(); updateHud();
   }
   async function doWorkout(id, lvTxt) {
     const ok = await honorConfirm(`${SPORTS[id].workoutText} (${lvTxt})`, `보상: +${REWARD.workout.xp}XP · +${REWARD.workout.gold}G · 체력 +${REWARD.workout.hp}`);
     if (!ok) return;
     const res = completeWorkout(id);
-    if (res) { toast(`운동 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); }
+    if (res) { toast(`운동 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); handleEvents([markDay(id)]); store.save(); }
     refreshTab(); updateHud();
   }
 
@@ -1038,7 +1145,104 @@ export function runGame(root, onReset) {
 
   // ── 기록 탭 (타임라인) ─────────────────────────────────
   let logFilter = null; // exKey 또는 null(전체)
+  // 기록 탭: 달력 / 주간 리포트 / 전체 기록
+  let logView = 'cal';
+  let calMonth = null; // 'YYYY-MM'
+  let calSel = null;   // 선택한 날짜
   function logTab() {
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, '운동 기록'), h('button', { class: 'btn sm', onclick: addRecordManually }, '+ 기록 추가')),
+      h('div', { class: 'chips' }, [['cal', '📅 달력'], ['report', '📊 주간 리포트'], ['all', '📜 전체 기록']].map(([k, l]) => h('button', { class: `chip ${logView === k ? 'on' : ''}`, onclick: () => { logView = k; refreshTab(); } }, l))),
+      logView === 'cal' ? calendarView() : logView === 'report' ? reportView() : allLogView());
+  }
+  const WD = ['일', '월', '화', '수', '목', '금', '토'];
+  const dayLabel2 = (d) => { const [y, mo, da] = d.split('-').map(Number); return `${mo}/${da} (${WD[new Date(y, mo - 1, da).getDay()]})`; };
+  function calendarView() {
+    const st = s();
+    const today = dayKey();
+    if (!calMonth) calMonth = today.slice(0, 7);
+    if (!calSel) calSel = today;
+    const [y, m] = calMonth.split('-').map(Number);
+    const first = new Date(y, m - 1, 1), nDays = new Date(y, m, 0).getDate();
+    const lead = (first.getDay() + 6) % 7; // 월요일 시작
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push(h('div', { class: 'cal-cell empty' }));
+    let monthDays = 0;
+    for (let d = 1; d <= nDays; d++) {
+      const k = `${calMonth}-${String(d).padStart(2, '0')}`;
+      const rec = st.days[k];
+      const sp = Object.keys(rec?.sp || {});
+      if (sp.length) monthDays++;
+      cells.push(h('button', { class: `cal-cell ${sp.length ? 'on' : ''} ${k === today ? 'today' : ''} ${k === calSel ? 'sel' : ''}`, onclick: () => { calSel = k; refreshTab(); } },
+        h('span', { class: 'cal-d' }, d),
+        h('span', { class: 'cal-ic' }, sp.map((id) => h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] || '#f7c548' } }))),
+        (rec?.boss || rec?.pr) ? h('i', { class: 'cal-star' }, rec.boss ? '☠' : '★') : null));
+    }
+    const move = (dm) => { const d = new Date(y, m - 1 + dm, 1); calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; refreshTab(); };
+    return h('div', {},
+      h('div', { class: 'row space cal-head' }, h('button', { class: 'btn sm', onclick: () => move(-1) }, '◀'), h('b', {}, `${y}년 ${m}월 · 운동 ${monthDays}일`), h('button', { class: 'btn sm', onclick: () => move(1) }, '▶')),
+      h('div', { class: 'cal-grid' }, ['월', '화', '수', '목', '금', '토', '일'].map((w) => h('div', { class: 'cal-wd' }, w)), cells),
+      h('p', { class: 'small muted' }, Object.keys(st.sports).map((id) => h('span', {}, h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] } }), ` ${SPORTS[id].name}  `)), '☠ 보스 처치 · ★ 최고 기록. 날짜를 누르면 그날 기록이 아래에 나와요.'),
+      dayTimeline(calSel));
+  }
+  // 하루 타임라인: 세트·출석·보스·헬스 커넥트
+  function dayTimeline(day) {
+    const st = s();
+    const rec = st.days[day] || {};
+    const sets = st.workLog.filter((e) => e.day === day).reverse();
+    const byEx = new Map();
+    for (const e of sets) { const k = exKey(e.sport, e.ex); if (!byEx.has(k)) byEx.set(k, []); byEx.get(k).push(e); }
+    const items = [];
+    const sp = Object.keys(rec.sp || {});
+    if (sp.length) items.push(h('div', { class: 'small' }, '🏷 ', sp.map((id) => SPORTS[id]?.name).join(' · ')));
+    if (rec.boss || rec.min) items.push(h('div', { class: 'small' }, `☠ 보스 ${rec.boss || 0}마리 처치 · 보스 시간 ${rec.min || 0}분`));
+    if (rec.pr) items.push(h('div', { class: 'small gold' }, `★ 최고 기록 ${rec.pr}번 경신`));
+    if (rec.hcMin || rec.steps) items.push(h('div', { class: 'small' }, `💗 헬스 커넥트: ${rec.hcMin ? `유산소 ${rec.hcMin}분${rec.hcKm ? ` · ${rec.hcKm}km` : ''}` : ''}${rec.steps ? ` · 걸음 ${rec.steps.toLocaleString()}보` : ''}`));
+    for (const list of byEx.values()) {
+      const e0 = list[0];
+      const vol = list.reduce((a, e) => a + (e.v.w || 0) * (e.v.r || 0), 0);
+      items.push(h('div', { class: 'tl-ex' },
+        h('div', { class: 'row space' }, h('b', {}, `${new Date(e0.t).toTimeString().slice(0, 5)} ${SPORTS[e0.sport]?.name || ''} · ${e0.ex}`), h('span', { class: 'small muted' }, `${list.length}세트${vol ? ` · ${vol.toLocaleString()}kg` : ''}`)),
+        h('div', { class: 'set-chips' }, list.map((e, i) => h('span', { class: 'set-chip' }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`)))));
+    }
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'tl-day' }, dayLabel2(day)),
+      items.length ? items : h('p', { class: 'small muted' }, '이날은 기록이 없어요.'));
+  }
+  // 주간 리포트: 이번 주 vs 지난주
+  function weekStats(wk) {
+    const st = s(); const ds = weekDays(wk);
+    const sets = st.workLog.filter((e) => ds.includes(e.day));
+    const sum = (k) => ds.reduce((a, d) => a + (st.days[d]?.[k] || 0), 0);
+    return {
+      days: ds.filter((d) => Object.keys(st.days[d]?.sp || {}).length).length,
+      sets: sets.length,
+      vol: sets.reduce((a, e) => a + (e.v.w || 0) * (e.v.r || 0), 0),
+      km: Math.round((sum('km') + sum('hcKm')) * 10) / 10,
+      boss: sum('boss'), bossMin: sum('min'), pr: sum('pr'), steps: sum('steps'),
+      top: [...sets.reduce((m, e) => m.set(e.ex, (m.get(e.ex) || 0) + 1), new Map()).entries()].sort((a, b) => b[1] - a[1]).slice(0, 3),
+      ds,
+    };
+  }
+  function reportView(wk = weekOf(dayKey())) {
+    const a = weekStats(wk), b = weekStats(wk - 1);
+    const p = weekProgress(wk);
+    const diff = (x, y, unit = '') => { const d = Math.round((x - y) * 10) / 10; return d === 0 ? h('span', { class: 'muted' }, ' (=)') : h('span', { class: d > 0 ? 'gold' : 'red' }, ` (${d > 0 ? '+' : ''}${d.toLocaleString()}${unit})`); };
+    const row = (label, x, y, unit = '') => h('div', { class: 'rep-row' }, h('span', {}, label), h('b', {}, `${x.toLocaleString()}${unit}`, diff(x, y, unit)));
+    return h('div', {},
+      h('div', { class: 'card px-box' },
+        h('div', { class: 'row space' }, h('b', {}, '이번 주'), h('span', { class: 'small muted' }, `${dayLabel2(a.ds[0])} ~ ${dayLabel2(a.ds[6])}`)),
+        h('p', { class: 'small muted' }, '괄호는 지난주와 비교'),
+        row('운동한 날', a.days, b.days, '일'), row('세트', a.sets, b.sets), row('볼륨', a.vol, b.vol, 'kg'), row('달린 거리', a.km, b.km, 'km'),
+        row('보스 처치', a.boss, b.boss, '마리'), row('보스 시간', a.bossMin, b.bossMin, '분'), row('최고 기록 경신', a.pr, b.pr, '번'),
+        a.steps ? row('걸음 수', a.steps, b.steps, '보') : null,
+        h('div', { class: 'small', style: { marginTop: '6px' } }, '주간 목표: ', p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
+        a.top.length ? h('div', { class: 'small' }, '많이 한 운동: ', a.top.map(([n, c]) => `${n} ${c}세트`).join(' · ')) : null),
+      h('div', { class: 'card px-box' },
+        h('b', {}, '지난주'),
+        row('운동한 날', b.days, weekStats(wk - 2).days, '일'), row('세트', b.sets, weekStats(wk - 2).sets), row('보스 처치', b.boss, weekStats(wk - 2).boss, '마리')));
+  }
+  function allLogView() {
     const log = s().workLog;
     const exs = [...new Map(log.map((e) => [exKey(e.sport, e.ex), e])).values()];
     const list = logFilter ? log.filter((e) => exKey(e.sport, e.ex) === logFilter) : log;
@@ -1062,9 +1266,8 @@ export function runGame(root, onReset) {
         h('p', {}, '최고 기록: ', h('b', { class: 'gold' }, fmtSet(best.sport, best.ex, best.v)), ` (${dayLabel(best.day)})`),
         h('p', {}, `최근: ${dayLabel(list[0].day)}`));
     }
-    return h('div', { class: 'tab' },
-      h('div', { class: 'tab-head' }, h('h3', {}, '운동 기록'), h('button', { class: 'btn sm', onclick: addRecordManually }, '+ 기록 추가')),
-      h('p', { class: 'small muted' }, '휴식 타이머를 시작할 때마다 세트가 자동 기록돼요. 세트를 누르면 지울 수 있어요.'),
+    return h('div', {},
+      h('p', { class: 'small muted' }, '타이머에서 세트를 끝낼 때마다 자동 기록돼요. 세트를 누르면 지울 수 있어요.'),
       exs.length > 0 && h('div', { class: 'chips' },
         h('button', { class: `chip ${!logFilter ? 'on' : ''}`, onclick: () => { logFilter = null; refreshTab(); } }, '전체'),
         exs.map((e) => h('button', { class: `chip ${logFilter === exKey(e.sport, e.ex) ? 'on' : ''}`, onclick: () => { logFilter = exKey(e.sport, e.ex); refreshTab(); } }, e.ex))),
@@ -1123,9 +1326,77 @@ export function runGame(root, onReset) {
       st.workLog.push({ t: t0 - (count - i) * 1000, day: dayKey(t0), sport, ex, v: { ...vals } });
     }
     st.workLog.sort((a, b) => b.t - a.t);
+    // 달력·통계 반영 (직접 추가한 기록은 최고 기록 보상 없이 기록만)
+    const k = exKey(sport, ex); const sc = setScore(sport, ex, vals);
+    if (sc > (st.bests[k] || 0)) st.bests[k] = sc;
+    if (st.workLog.filter((e) => e.day === dayKey(t0) && e.sport === sport && e.ex === ex).length === count) st.exDays[k] = (st.exDays[k] || 0) + 1;
+    st.stats.sets = (st.stats.sets || 0) + count;
+    st.stats.volume = (st.stats.volume || 0) + (vals.w || 0) * (vals.r || 0) * count;
+    if (sport === 'run' && vals.d) st.stats.runKm = (st.stats.runKm || 0) + vals.d * count;
+    if (sport === 'swim' && vals.d) st.stats.swimM = (st.stats.swimM || 0) + vals.d * count;
+    handleEvents([markDay(sport, { sets: count, vol: (vals.w || 0) * (vals.r || 0) * count, km: sport === 'run' ? (vals.d || 0) * count : 0 }, dayKey(t0))]);
     store.save();
     toast(`${ex} ${count}세트 추가`);
     refreshTab();
+  }
+
+
+  // ── 업적 탭 ─────────────────────────────────────────
+  let achCat = '꾸준함';
+  function achTab() {
+    const st = s();
+    const list = ACH.filter((a) => a.cat === achCat);
+    const n = (c) => ACH.filter((a) => a.cat === c && st.ach.got[a.id]).length;
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, `🏆 업적 ${Object.keys(st.ach.got).length}/${ACH.length}`), h('button', { class: 'btn sm', onclick: () => openTab('char') }, '← 캐릭터')),
+      h('p', { class: 'small muted' }, '달성한 업적을 누르면 칭호로 달 수 있어요. 칭호는 이름 앞에 붙어요.'),
+      h('div', { class: 'chips' }, ACH_CATS.map((c) => h('button', { class: `chip ${achCat === c ? 'on' : ''}`, onclick: () => { achCat = c; refreshTab(); } }, `${c} ${n(c)}/${ACH.filter((a) => a.cat === c).length}`))),
+      h('div', { class: 'ach-list' }, list.map((a) => {
+        const got = st.ach.got[a.id];
+        const v = Math.min(achValue(a), a.goal);
+        const secret = a.hidden && !got;
+        const on = st.ach.title === a.id;
+        return h('button', { class: `ach px-box ${got ? 'got' : ''} ${on ? 'on' : ''} ${a.crazy ? 'crazy' : ''}`, onclick: () => {
+          if (!got) return toast(secret ? '숨은 업적이에요. 조건은 비밀!' : `${a.desc} — ${v}/${a.goal}`);
+          st.ach.title = on ? null : a.id; store.save(); updateHud(); refreshTab();
+          toast(on ? '칭호를 뗐어요' : `칭호 「${a.title}」 장착`, 'good');
+        } },
+          h('div', { class: 'ach-ic' }, got ? '🏆' : secret ? '❓' : '🔒'),
+          h('div', { class: 'ach-body' },
+            h('b', {}, secret ? '???' : a.name, a.crazy ? h('span', { class: 'red' }, ' (미친 업적)') : null),
+            h('span', { class: 'small muted' }, secret ? '조건은 비밀이에요' : a.desc),
+            !secret && h('div', { class: 'bar ach-bar' }, h('i', { style: { width: `${(v / a.goal) * 100}%` } }), h('span', {}, `${v.toLocaleString()}/${a.goal.toLocaleString()}${a.unit ? ` ${a.unit}` : ''}`)),
+            h('span', { class: 'small gold' }, `칭호 「${secret ? '???' : a.title}」${a.gold ? ` · +${a.gold}G` : ''}${got ? ` · ${got} 달성` : ''}${on ? ' · 장착 중' : ''}`)));
+      })));
+  }
+
+  // ── 도감 탭 ─────────────────────────────────────────
+  let dexView = 'boss';
+  function dexTab() {
+    const st = s();
+    const bossCard = (b) => {
+      const rec = st.dex.bosses[b.id];
+      return h('div', { class: `dex-card px-box ${rec ? 'got' : ''}` },
+        h('div', { class: 'dex-face' }, rec ? bossFace(b.id, 2) : h('span', { class: 'dex-q' }, '?')),
+        h('b', { class: 'small' }, rec ? b.name : '???'),
+        h('span', { class: 'small muted' }, `${SPORTS[b.sport].name} · ${b.sport === 'run' ? ['~3km/30분', '~5km/60분', '~10km/90분', '그 이상'][b.tier] : BOSS_TIER_NAMES[b.tier]}`),
+        h('span', { class: 'small' }, rec ? `${rec.kills}번 처치 · 첫 ${rec.first.slice(5).replace('-', '/')}` : '아직 못 만났어요'));
+    };
+    const mobs = Object.keys(MOB_NAMES);
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, '📖 도감'), h('button', { class: 'btn sm', onclick: () => openTab('char') }, '← 캐릭터')),
+      h('div', { class: 'chips' }, [['boss', `보스 ${Object.keys(st.dex.bosses).length}/${BOSS_DEX.length}`], ['mob', `몬스터 ${mobs.filter((m) => st.dex.mobs[m]).length}/${mobs.length}`]].map(([k, l]) => h('button', { class: `chip ${dexView === k ? 'on' : ''}`, onclick: () => { dexView = k; refreshTab(); } }, l))),
+      dexView === 'boss'
+        ? h('div', {},
+          h('p', { class: 'small muted' }, `보스는 종목과 도전 시간(러닝은 거리)마다 달라요. 처음 쓰러뜨리면 +${BOSS_FIRST_GOLD}G와 보스 상자를 확정으로 줘요.`),
+          Object.keys(SPORTS).map((sp) => h('div', {}, h('label', {}, SPORTS[sp].name), h('div', { class: 'dex-grid' }, BOSS_DEX.filter((b) => b.sport === sp).map(bossCard)))))
+        : h('div', { class: 'dex-grid' }, mobs.map((m) => {
+          const n = st.dex.mobs[m];
+          return h('div', { class: `dex-card px-box ${n ? 'got' : ''}` },
+            h('div', { class: 'dex-face' }, n ? icon(anim(m, 'idle')[0], 2) : h('span', { class: 'dex-q' }, '?')),
+            h('b', { class: 'small' }, n ? MOB_NAMES[m] : '???'),
+            h('span', { class: 'small muted' }, n ? `${n.toLocaleString()}마리` : '-'));
+        })));
   }
 
   // ── 캐릭터 탭 ───────────────────────────────────────
@@ -1162,6 +1433,10 @@ export function runGame(root, onReset) {
       h('div', { class: 'card px-box' },
         h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, '꾸미기 · 펫'), h('button', { class: 'btn sm primary', onclick: () => openTab('shop') }, '상점 가기')),
         h('div', { class: 'small' }, `펫: ${cosCache.pet?.name || '없음'} · 무기: ${shopItem(st.inv.equip.weapon)?.name || '기본'} · 오라 색: ${shopItem(st.inv.equip.aura)?.name || '기본'} · 발자국: ${shopItem(st.inv.equip.trail)?.name || '없음'}`)),
+      h('div', { class: 'row', style: { gap: '6px' } },
+        h('button', { class: 'btn', style: { flex: 1 }, onclick: () => openTab('ach') }, `🏆 업적 ${Object.keys(st.ach.got).length}/${ACH.length}`),
+        h('button', { class: 'btn', style: { flex: 1 }, onclick: () => openTab('dex') }, `📖 도감 ${Object.keys(st.dex.bosses).length}/${BOSS_DEX.length}`)),
+      h('div', { class: 'small muted' }, `칭호: ${st.ach.title ? `「${achById(st.ach.title)?.title}」` : '없음'} (업적 화면에서 바꿔요)`),
       h('label', {}, '전직 루트'),
       h('div', { class: 'tier-path' }, c.titles.map((t, k) => h('div', { class: `tier ${k <= st.tier ? 'got' : ''} ${k === st.tier ? 'cur' : ''}` },
         heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[k], tier: k, cls: st.cls, scale: 2 }),
@@ -1203,45 +1478,60 @@ export function runGame(root, onReset) {
 
   // ── 상점 ────────────────────────────────────────────
   let shopCat = 'pet';
+  // 상점 물건 미리보기 (상점·보스 상자 창 공용)
+  function shopPreview(it) {
+    const st = s(); const cls = CLASSES[st.cls];
+    if (it.kind === 'pet') return icon(`pet_${it.pet}_0`, 3);
+    if (it.kind === 'weapon') return icon(it.weapon, 2);
+    if (it.kind === 'potion') return icon(it.icon, 3);
+    if (it.kind === 'aura') return auraPreview(Math.max(1, st.tier), it.aura, st.cls, `${cls.body}_${st.gender}`, cosCache.weapon);
+    return trailPreview(it.trail, `${cls.body}_${st.gender}`);
+  }
   function shopTab() {
     const st = s();
     const cls = CLASSES[st.cls];
-    const preview = (it) => {
-      if (it.kind === 'pet') return icon(`pet_${it.pet}_0`, 3);
-      if (it.kind === 'weapon') return icon(it.weapon, 2);
-      if (it.kind === 'potion') return icon(it.icon, 3);
-      if (it.kind === 'aura') return auraPreview(Math.max(1, st.tier), it.aura, st.cls, `${cls.body}_${st.gender}`, cosCache.weapon);
-      return trailPreview(it.trail, `${cls.body}_${st.gender}`);
-    };
+    const lockLv = (it) => { const l = SHOP_UNLOCK[it.id]; return l && st.lv < l && !st.rebirths ? l : 0; };
+    const price = (it) => (it.hearts ? `💗${it.hearts}` : `${it.price}G`);
     const action = (it) => {
       if (it.kind === 'potion') {
         const n = st.inv.potions[it.id] || 0;
         return h('div', { class: 'row' },
-          h('button', { class: 'btn sm', onclick: () => { const r = buyItem(it.id); toast(r.ok ? `${it.name} 샀어요` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab(); } }, `구매 ${it.price}G`),
+          h('button', { class: 'btn sm', onclick: () => { const r = buyItem(it.id); if (r.ok) onSpend(it.price); toast(r.ok ? `${it.name} 샀어요` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab(); } }, `구매 ${it.price}G`),
           h('button', { class: 'btn sm primary', disabled: !n, onclick: () => { const r = usePotion(it.id); toast(r.ok ? `체력 +${r.healed}` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab(); } }, `사용 (${n})`));
       }
       if (it.kind === 'weapon' && it.for !== cls.attack) return h('span', { class: 'small muted' }, owns(it.id) ? '보유 · 이 직업은 못 들어요' : `${{ melee: '전사·도적', arrow: '궁수', magic: '마법사' }[it.for]} 전용`);
-      if (!owns(it.id)) return h('button', { class: `btn sm ${st.gold >= it.price ? 'primary' : ''}`, onclick: async () => {
-        const ok = await modal({ title: '구매할까요?', body: h('p', {}, `${it.name} — `, h('b', { class: 'gold' }, `${it.price}G`)), actions: [{ label: '취소', value: false }, { label: '구매', value: true, kind: 'primary' }] });
-        if (!ok) return;
-        const r = buyItem(it.id); toast(r.ok ? `${it.name} 장착!` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
-      } }, `${it.price}G`);
+      if (!owns(it.id)) {
+        if (it.drop) return h('span', { class: 'small muted' }, '🎁 보스 상자');
+        const l = lockLv(it);
+        if (l) return h('span', { class: 'small muted' }, `🔒 Lv.${l}`);
+        const can = it.hearts ? (st.hearts || 0) >= it.hearts : st.gold >= it.price;
+        return h('button', { class: `btn sm ${can ? 'primary' : ''}`, onclick: async () => {
+          const ok = await modal({ title: '구매할까요?', body: h('p', {}, `${it.name} — `, h('b', { class: 'gold' }, price(it))), actions: [{ label: '취소', value: false }, { label: '구매', value: true, kind: 'primary' }] });
+          if (!ok) return;
+          const r = buyItem(it.id); if (r.ok && !it.hearts) onSpend(it.price);
+          toast(r.ok ? `${it.name} 장착!` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
+        } }, price(it));
+      }
       const on = st.inv.equip[it.kind] === it.id;
       return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
     };
-    const list = SHOP.filter((it) => it.kind === shopCat).sort((a, b) => (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
-    return h('div', { class: 'tab' },
-      h('div', { class: 'tab-head' }, h('h3', {}, '상점'), h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold))),
-      h('div', { class: 'chips' }, SHOP_TABS.map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
+    const list = shopCat === 'heart' ? SHOP.filter((it) => it.hearts)
+      : SHOP.filter((it) => it.kind === shopCat && !it.hearts).sort((a, b) => (!!a.drop - !!b.drop) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
+    return h('div', { class: 'tab', onclick: () => onShopClick() },
+      h('div', { class: 'tab-head' }, h('h3', {}, '상점'),
+        h('div', { class: 'row' }, h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold)), h('div', { class: 'pill px-box' }, h('span', {}, `💗 ${st.hearts || 0}`)))),
+      h('div', { class: 'chips' }, [...SHOP_TABS, ['heart', '💗 유산소']].map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
       h('div', { class: 'small muted' }, {
         pet: '펫은 옆에서 같이 싸워요. 펫이 잡아도 골드를 받고, 사냥 경험치 하루 한도는 그대로예요.',
         weapon: `무기 겉모습만 바뀌어요 (공격력은 전직 단계로 정해져요). ${cls.name}용 무기가 위에 있어요.`,
         aura: `오라 색만 바뀌어요. 모양은 직업(${cls.name}: ${AURA_THEME[st.cls]})과 전직 단계로 정해져요${st.tier ? '' : ' — 미리보기는 1차 전직 모습, 실제로는 1차 전직부터 보여요'}.`,
         trail: '달릴 때 발밑에 효과가 생겨요. 미리보기처럼 보여요.',
         potion: '체력이 줄었을 때 회복해요. 쓰러진 뒤엔 부활(100G)이 필요해요.',
+        heart: '💗는 헬스 커넥트로 확인된 유산소 운동(러닝·걷기·자전거·수영 등)과 걸음 수로만 모여요. 골드로는 살 수 없는 물건들이에요. (설정 → 헬스 커넥트)',
       }[shopCat]),
-      h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''}` },
-        h('div', { class: 'shop-prev' }, preview(it)),
+      shopCat !== 'heart' && shopCat !== 'potion' && h('div', { class: 'small muted' }, '🎁 표시는 보스를 처치할 때 나오는 상자에서만 얻을 수 있어요. 🔒는 레벨이 오르면 열려요.'),
+      h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },
+        h('div', { class: 'shop-prev' }, shopPreview(it)),
         h('div', { class: 'shop-info' }, h('b', {}, it.name), it.desc && h('span', { class: 'small muted' }, it.desc)),
         h('div', { class: 'shop-act' }, action(it))))),
     );
@@ -1264,6 +1554,7 @@ export function runGame(root, onReset) {
           h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; store.save(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
       )),
       addSportButton(),
+      healthCard(),
       soundCard(),
       h('div', { class: 'card px-box small' },
         h('b', {}, '체력 규칙'),
@@ -1274,13 +1565,38 @@ export function runGame(root, onReset) {
       h('div', { class: 'card px-box small muted' },
         h('b', {}, '크레딧'),
         h('p', {}, '그래픽: 16x16 DungeonTileset II by 0x72 (CC0)'),
-        h('p', {}, '실외 맵·배경음악: Ninja Adventure by Pixel-boy & AAA (CC0)'),
+        h('p', {}, '실외 맵·배경음악·보스·펫·알림음: Ninja Adventure by Pixel-boy & AAA (CC0)'),
         h('p', {}, '얼음 동굴·공허의 회랑 타일: Dungeon Crawl Stone Soup tiles (CC0)'),
         h('p', {}, '효과음: 앱에서 직접 합성'),
         h('p', {}, '글꼴: Galmuri by Lee Minseo (SIL OFL 1.1)'),
         h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
       ),
     );
+  }
+  // 헬스 커넥트 카드
+  let hcBusy = false;
+  function healthCard() {
+    const st = s(); const hs = healthStatus();
+    const sync = async () => {
+      if (hcBusy) return; hcBusy = true;
+      const r = await syncHealth(); hcBusy = false;
+      if (r?.error) toast(`동기화 실패: ${r.error}`, 'bad');
+      else if (r) toast(r.hearts ? `💗 +${r.hearts} (유산소 ${r.workouts.length}개)` : '새로 가져올 유산소 기록이 없어요');
+      updateHud(); refreshTab();
+    };
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('span', {}, '💗'), h('b', {}, '헬스 커넥트')),
+      h('p', { class: 'small muted' }, '폰·워치가 잰 유산소(러닝·걷기·자전거·수영·테니스 등)와 걸음 수를 가져와서 💗 하트로 바꿔요. 하트는 상점 "💗 유산소" 칸의 전용 물건을 사는 데만 써요. 연결한 날 이후 기록만 바꿔줘요.'),
+      h('p', { class: 'small' }, `💗 ${st.hearts || 0}개 · 유산소 10분당 1 + 1km당 1 (한 번에 최대 30) · 걸음 2000보당 1 (하루 최대 5)`),
+      hs.on
+        ? h('div', {}, h('p', { class: 'small gold' }, `연결됨 · 마지막 동기화 ${hs.lastSync ? new Date(hs.lastSync).toLocaleString() : '-'}`),
+          h('div', { class: 'row' }, h('button', { class: 'btn sm primary', onclick: sync }, '지금 가져오기'), h('button', { class: 'btn sm', onclick: () => openHealthSettings() }, '권한 설정')))
+        : h('button', { class: 'btn primary', onclick: async () => {
+          const r = await connectHealth();
+          if (r.ok) { toast('헬스 커넥트 연결! 오늘부터 유산소가 💗로 쌓여요', 'good'); await sync(); }
+          else { toast(r.msg, 'bad'); if (r.settings) openHealthSettings(); }
+          refreshTab();
+        } }, '헬스 커넥트 연결하기'));
   }
   function soundCard() {
     const onoff = (key) => h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) =>
@@ -1345,6 +1661,7 @@ export function runGame(root, onReset) {
   // ── 디버그 탭 ───────────────────────────────────────
   function debugTab() {
     const st = s();
+    setFlag('dev');
     const out = h('div', { class: 'dbg-out' });
     const act = (label, fn, cls = '') => h('button', { class: `btn sm ${cls}`, onclick: async () => { await fn(); store.save(); updateHud(); refreshTab(); } }, label);
     const section = (title, ...kids) => h('div', { class: 'card px-box' }, h('b', {}, title), ...kids);
@@ -1360,6 +1677,7 @@ export function runGame(root, onReset) {
       if (!b.dead && st.dead) parts.push('💀 쓰러짐');
       (st.dev.sim ||= []).unshift(`${dayKey().slice(5)} (+${n}일) ${parts.join(' · ')}`);
       if (msgs.length) pushLog(`[디버그] ${msgs.join(' / ')}`);
+      setFlag('timetravel'); handleEvents(evalWeeks());
     }
     function setLastWorkout(daysAgo) {
       const t = _dayIndex(dayKey());
@@ -1458,6 +1776,10 @@ export function runGame(root, onReset) {
           act('EXP +100', () => afterXp(addXp(100))),
           act('골드 +100', () => { st.gold += 100; }),
           act('골드 +1000', () => { st.gold += 1000; }),
+          act('💗 +100', () => { st.hearts = (st.hearts || 0) + 100; }),
+          act('이번 주 목표 채우기', () => { const p = weekProgress(); const evs = []; for (const x of p.list) { let n = x.done; for (const d of p.days) { if (n >= x.need) break; if (!st.days[d]?.sp?.[x.id]) { evs.push(markDay(x.id, {}, d)); n++; } } } handleEvents(evs); }),
+          act('최고 기록 연출', () => { tab = 'field'; setTimeout(() => handleEvents([{ type: 'pr', ex: '테스트', gold: 0 }]), 300); }),
+          act('보스 첫 처치 보상 보기', async () => { const pool = BOSS_DEX.filter((b) => !st.dex.bosses[b.id]); const b = pool[0] || BOSS_DEX[0]; const d = onBossCleared(b.id, {}, {}); await bossRewardModal(b.id, d); }),
           act('환생 직전 (Lv.100 최종 전직)', () => { st.lv = MAX_LV; st.xp = 0; st.tier = 3; st.dead = false; if (st.hp <= 0) st.hp = HP_MAX; }),
           ...CLASSES[st.cls].skills.map((n, k) => act(`스킬: ${n}`, () => { tab = 'field'; setTimeout(() => { if (!field.testSkill(k)) toast('근처에 몬스터가 없어요'); }, 400); })),
           act('전직 연출 보기', () => { tab = 'field'; setTimeout(() => field.celebrate(`★ 전직: ${CLASSES[st.cls].titles[Math.max(1, st.tier)]} ★`, Math.max(1, st.tier)), 300); }),
@@ -1489,7 +1811,7 @@ export function runGame(root, onReset) {
           h('div', { class: 'row wrap' },
             act('보스 즉사', () => {
               const b = st.boss; b.lastInside = true; b.lastT = now(); b.outsideSince = null;
-              if (b.mode === 'move') { b.lastMoveAt = now(); b.insideMs = Math.max(b.insideMs, (b.goal.min || Math.round(b.goal.km * 6.5)) * 60000); if (b.goal.type === 'dist') b.distM = b.goal.km * 1000; }
+              if (b.mode === 'move') { b.lastMoveAt = now(); b.insideMs = Math.max(b.insideMs, Math.max(BOSS.minMinutes, b.goal.min || Math.round(b.goal.km * 6.5)) * 60000); if (b.goal.type === 'dist') b.distM = b.goal.km * 1000; }
               else b.insideMs = b.durationMin * 60000;
               tab = 'field'; paintNav();
               setTimeout(() => finishBoss(false), 1800); // 쓰러지는 연출을 보고 정산
@@ -1531,11 +1853,12 @@ export function runGame(root, onReset) {
   }
 
   // ── 일일 체크 / 앱 복귀 ─────────────────────────────
-  function tick() { dailyTick().forEach((m) => toast(m, 'bad')); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
+  function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
     if (document.hidden) return;
     tick();
+    syncHealth().then((r) => { if (r?.hearts) { toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); } });
     const b = s().boss;
     if (b && !b.lastInside) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, b.mode === 'move' ? '한동안 움직임이 없어요. 다 달렸다면 종료를 눌러주세요.' : '장소를 벗어난 상태예요. 운동이 끝났다면 종료를 눌러주세요.')) }), 300);
   };
@@ -1545,7 +1868,7 @@ export function runGame(root, onReset) {
 
   function destroy() {
     playBgm(null);
-    field.destroy(); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
+    field.destroy(); clearInterval(achTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
   }
 
@@ -1555,6 +1878,15 @@ export function runGame(root, onReset) {
   syncBgm();
   if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
   const first = dailyTick();
+  handleEvents(evalWeeks());
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);
+  // 새 주가 시작되면 지난주 리포트를 한 번 보여줌
+  const wkNow = weekOf(dayKey());
+  if (s().lastReportWeek == null) s().lastReportWeek = wkNow;
+  else if (s().lastReportWeek < wkNow) {
+    s().lastReportWeek = wkNow; store.save();
+    setTimeout(() => modal({ title: '📊 지난주 리포트', wide: true, body: reportView(wkNow - 1) }), first.length ? 1200 : 600);
+  }
+  syncHealth().then((r) => { if (r?.hearts) toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); });
   return { destroy };
 }

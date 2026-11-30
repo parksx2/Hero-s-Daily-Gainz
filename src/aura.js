@@ -15,6 +15,12 @@ export const AURA_PALETTES = {
   pink: { main: '#ff7ad1', light: '#ffd6f2', deep: '#c22d8e' },
   white: { main: '#e9f2ff', light: '#ffffff', deep: '#8aa0c8' },
   black: { main: '#4a3d6b', light: '#a99adf', deep: '#120c22' },
+  // 보스 상자 / 유산소 전용
+  emerald: { main: '#2fd47a', light: '#c9ffe0', deep: '#0d6b3a' },
+  sunset: { main: '#ff8a5a', light: '#ffe1b0', deep: '#a0306b' },
+  ocean: { main: '#2f8fd4', light: '#b8f0ff', deep: '#0d2f6b' },
+  neon: { main: '#3dffd8', light: '#ff5af0', deep: '#2a1a6b' },
+  sunrise: { main: '#ffb02e', light: '#fff2c4', deep: '#e04a3a' },
   // 직업 기본색
   ember: { main: '#ff9f3d', light: '#ffe0a0', deep: '#b5481a' },
   blaze: { main: '#ff5a3d', light: '#ffc9a8', deep: '#8a1c12' },
@@ -212,6 +218,8 @@ export function auraParticles(tier, x, y, pal, cls = 'warrior', rnd = Math.rando
 
 export function drawParticle(g, p) {
   if (p.shape === 'star') { star(g, p.x, p.y, p.color, p.life > 0.4); return; }
+  if (p.shape === 'bubble') { g.fillStyle = p.color; px(g, p.x - 1, p.y - 2, 3, 1); px(g, p.x - 1, p.y + 2, 3, 1); px(g, p.x - 2, p.y - 1, 1, 3); px(g, p.x + 2, p.y - 1, 1, 3); g.fillStyle = '#ffffff'; px(g, p.x - 1, p.y - 1, 1, 1); return; }
+  if (p.shape === 'line') { g.fillStyle = p.color; px(g, p.x - 5, p.y, 10, 1); return; }
   if (p.shape === 'leaf') { g.fillStyle = p.color; px(g, p.x, p.y, 2, 1); px(g, p.x + 1, p.y - 1, 2, 1); return; }
   if (p.shape === 'heart') {
     g.fillStyle = p.color; px(g, p.x - 2, p.y - 1, 2, 2); px(g, p.x + 1, p.y - 1, 2, 2); px(g, p.x - 2, p.y, 5, 1); px(g, p.x - 1, p.y + 1, 3, 1); px(g, p.x, p.y + 2, 1, 1);
@@ -228,6 +236,11 @@ export function makeTrail(kind, fx, fy, t, face = 1, rnd = Math.random) {
   if (kind === 'star' && rnd() < 0.35) return [{ x: fx + r(-3, 3), y: fy - r(0, 10), vx: 0, vy: -4, life: 0.7, color: pickOf(['#fff6a8', '#ffffff', '#9be7ff'], rnd), nograv: true, shape: 'star' }];
   if (kind === 'heart' && rnd() < 0.22) return [{ x: fx, y: fy - r(2, 12), vx: r(-4, 4), vy: -12, life: 0.8, color: pickOf(['#ff7ad1', '#ff5a7a', '#ffb3d9'], rnd), nograv: true, shape: 'heart' }];
   if (kind === 'fire' && rnd() < 0.6) return [{ x: fx + r(-2, 2), y: fy - r(0, 2), vx: 0, vy: -r(6, 16), life: r(0.3, 0.6), color: pickOf(['#ff6b3d', '#ffd23d', '#ff9f3d'], rnd), nograv: true, sz: 2 }];
+  if (kind === 'bubble' && rnd() < 0.3) return [{ x: fx + r(-3, 3), y: fy - r(2, 10), vx: r(-3, 3), vy: -r(8, 14), life: 0.9, color: pickOf(['#bfefff', '#ffffff', '#7fd4ff'], rnd), nograv: true, shape: 'bubble' }];
+  if (kind === 'sakura' && rnd() < 0.3) return [{ x: fx + r(-4, 4), y: fy - r(6, 16), vx: r(-10, -2), vy: r(4, 10), life: 1.0, color: pickOf(['#ffc2dd', '#ff9acb', '#ffe4f0'], rnd), nograv: true, shape: 'leaf' }];
+  if (kind === 'sparkle' && rnd() < 0.45) return [{ x: fx + r(-6, 6), y: fy - r(0, 18), vx: 0, vy: 0, life: 0.5, color: pickOf(['#ffffff', '#fff6a8', '#ffd6f2', '#c8fff0'], rnd), nograv: true, shape: 'star' }];
+  if (kind === 'speed') return rnd() < 0.5 ? [{ x: fx - 2, y: fy - r(3, 18), vx: -face * 90, vy: 0, life: 0.18, color: pickOf(['#ffffff', '#c8fff0'], rnd), nograv: true, shape: 'line' }] : [];
+  if (kind === 'comet') return [{ x: fx + r(-1, 1), y: fy - 8 + r(-2, 2), vx: -face * 10, vy: 0, life: 0.45, color: pickOf(['#7ff0ff', '#ffffff', '#3a8cff'], rnd), nograv: true, sz: 2 }];
   if (kind === 'rainbow') return [{ x: fx, y: fy - 2 - r(0, 3), vx: 0, vy: 0, life: 0.55, color: RAINBOW[Math.floor(t * 14) % RAINBOW.length], nograv: true, sz: 2 }];
   return [];
 }

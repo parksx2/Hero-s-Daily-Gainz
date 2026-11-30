@@ -1,0 +1,101 @@
+// 헬스 커넥트(안드로이드) 연동: 유산소 운동 기록과 걸음 수를 읽어 💗 하트로 바꿈
+// 직접 누르는 기록과 달리 폰·워치가 잰 기록이라, 골드가 아닌 전용 화폐(하트)로 따로 보상함
+import { Capacitor } from '@capacitor/core';
+import { store, dayKey, pushLog } from './store.js';
+import { heartsForWorkout, addHearts, markDay } from './progress.js';
+import { HEART } from './data.js';
+import { dbg } from './debuglog.js';
+
+const PERMS = ['READ_WORKOUTS', 'READ_STEPS', 'READ_DISTANCE', 'READ_ACTIVE_CALORIES'];
+// 헬스 커넥트 운동 종류 → 득근 퀘스트 종목 (달력·주간 목표에 반영)
+const TYPE_TO_SPORT = {
+  RUNNING: 'run', RUNNING_TREADMILL: 'run', SWIMMING_POOL: 'swim', SWIMMING_OPEN_WATER: 'swim', TENNIS: 'tennis', BADMINTON: 'badminton',
+};
+const CARDIO = new Set(['RUNNING', 'RUNNING_TREADMILL', 'WALKING', 'HIKING', 'BIKING', 'BIKING_STATIONARY', 'SWIMMING_POOL', 'SWIMMING_OPEN_WATER',
+  'ELLIPTICAL', 'ROWING', 'ROWING_MACHINE', 'STAIR_CLIMBING', 'STAIR_CLIMBING_MACHINE', 'TENNIS', 'BADMINTON', 'TABLE_TENNIS']);
+export const TYPE_KO = {
+  RUNNING: '러닝', RUNNING_TREADMILL: '러닝머신', WALKING: '걷기', HIKING: '등산', BIKING: '자전거', BIKING_STATIONARY: '실내 자전거',
+  SWIMMING_POOL: '수영', SWIMMING_OPEN_WATER: '바다 수영', ELLIPTICAL: '일립티컬', ROWING: '조정', ROWING_MACHINE: '로잉머신',
+  STAIR_CLIMBING: '계단', STAIR_CLIMBING_MACHINE: '천국의 계단', TENNIS: '테니스', BADMINTON: '배드민턴', TABLE_TENNIS: '탁구',
+};
+
+let Health = null;
+async function plugin() {
+  if (!Capacitor.isNativePlatform()) return null;
+  if (!Health) { try { Health = (await import('capacitor-health')).Health; } catch (e) { dbg('hc', `플러그인 없음 ${e.message}`); return null; } }
+  return Health;
+}
+export async function healthAvailable() {
+  const H = await plugin();
+  if (!H) return { ok: false, why: '안드로이드 앱에서만 쓸 수 있어요' };
+  try { const r = await H.isHealthAvailable(); return r.available ? { ok: true } : { ok: false, why: '헬스 커넥트 앱이 없어요', install: true }; }
+  catch (e) { return { ok: false, why: e.message }; }
+}
+export async function connectHealth() {
+  const H = await plugin();
+  if (!H) return { ok: false, msg: '안드로이드 앱에서만 쓸 수 있어요' };
+  const a = await healthAvailable();
+  if (!a.ok) { if (a.install) { try { await H.showHealthConnectInPlayStore(); } catch {} } return { ok: false, msg: a.why }; }
+  try {
+    const r = await H.requestHealthPermissions({ permissions: PERMS });
+    const granted = (r.permissions || []).some((p) => Object.values(p)[0]);
+    if (!granted) return { ok: false, msg: '권한을 허용하지 않았어요. 헬스 커넥트 앱에서 득근 퀘스트 권한을 켜주세요.', settings: true };
+    const s = store.s;
+    s.hc.on = true;
+    // 연결한 날 이전 기록은 하트로 안 바꿈 (오늘 0시부터)
+    if (!s.hc.since) { const d = new Date(); d.setHours(0, 0, 0, 0); s.hc.since = d.getTime(); s.hc.lastSync = d.getTime(); }
+    store.save();
+    return { ok: true };
+  } catch (e) { return { ok: false, msg: e.message }; }
+}
+export async function openHealthSettings() { const H = await plugin(); try { await H?.openHealthConnectSettings(); } catch {} }
+export function healthStatus() { const hc = store.s.hc || {}; return { on: !!hc.on, lastSync: hc.lastSync || 0 }; }
+
+// 동기화: 마지막 동기화 이후 새 유산소 기록 → 하트, 걸음 수 → 하트(하루 최대치)
+export async function syncHealth() {
+  const s = store.s;
+  if (!s?.hc?.on) return null;
+  const H = await plugin();
+  if (!H) return null;
+  const from = new Date(Math.max(s.hc.since || 0, (s.hc.lastSync || Date.now()) - 2 * 86400000)); // 늦게 올라오는 기록 대비 2일 겹쳐 읽기
+  const to = new Date();
+  const res = { workouts: [], hearts: 0, steps: 0 };
+  try {
+    const { workouts } = await H.queryWorkouts({ startDate: from.toISOString(), endDate: to.toISOString(), includeHeartRate: false, includeRoute: false, includeSteps: false });
+    for (const w of workouts || []) {
+      const key = w.id || `${w.startDate}|${w.workoutType}`;
+      if (s.hc.seen[key] || !CARDIO.has(w.workoutType)) continue;
+      if (new Date(w.startDate).getTime() < (s.hc.since || 0)) continue;
+      s.hc.seen[key] = 1;
+      const n = heartsForWorkout(w);
+      const day = dayKey(new Date(w.startDate).getTime());
+      const km = (w.distance || 0) / 1000;
+      const sp = TYPE_TO_SPORT[w.workoutType];
+      // 확인된 운동이라 달력·주간 목표에도 반영 (내 종목일 때)
+      markDay(sp && s.sports[sp] ? sp : null, { hcMin: Math.round((w.duration || 0) / 60), hcKm: Math.round(km * 10) / 10 }, day);
+      if (sp === 'run' && km) s.stats.runKm = (s.stats.runKm || 0) + km;
+      if (n > 0) addHearts(n, `${TYPE_KO[w.workoutType] || '유산소'} ${Math.round((w.duration || 0) / 60)}분${km ? ` ${km.toFixed(1)}km` : ''}`);
+      res.workouts.push({ type: w.workoutType, min: Math.round((w.duration || 0) / 60), km, hearts: n });
+      res.hearts += n;
+    }
+    // 걸음 수: 하루 2000보마다 1하트 (하루 최대 5)
+    const { aggregatedData } = await H.queryAggregated({ startDate: from.toISOString(), endDate: to.toISOString(), dataType: 'steps', bucket: 'day' });
+    for (const b of aggregatedData || []) {
+      const day = dayKey(new Date(b.startDate).getTime());
+      if (new Date(b.endDate).getTime() <= (s.hc.since || 0)) continue;
+      const earned = Math.min(HEART.stepsDailyMax, Math.floor((b.value || 0) / HEART.stepsPer));
+      const prev = s.hc.stepsDay[day] || 0;
+      if (earned > prev) { addHearts(earned - prev, `${day.slice(5)} 걸음 ${Math.round(b.value).toLocaleString()}보`); res.hearts += earned - prev; s.hc.stepsDay[day] = earned; }
+      (s.days[day] ||= { sp: {} }).steps = Math.round(b.value || 0);
+      if (day === dayKey()) res.steps = Math.round(b.value || 0);
+    }
+    s.hc.lastSync = to.getTime();
+    store.save();
+    dbg('hc', `동기화: 운동 ${res.workouts.length}개, 💗+${res.hearts}`);
+    return res;
+  } catch (e) {
+    dbg('hc', `동기화 실패 ${e.message}`);
+    pushLog(`헬스 커넥트 동기화 실패: ${e.message}`);
+    return { error: e.message };
+  }
+}

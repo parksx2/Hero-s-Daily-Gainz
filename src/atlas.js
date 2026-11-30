@@ -8,7 +8,9 @@ import { DC_TILES } from './assets/dcss/dcss_tiles.js';
 import caveUrl from './assets/cave/cave_tiles.png?url';
 import { CAVE_TILES } from './assets/cave/cave_tiles.js';
 import petsUrl from './assets/pets/pets.png?url';
-import { PET_ROWS } from './assets/pets/pets.js';
+import { PET_ROWS, PET_CELL } from './assets/pets/pets.js';
+import bossUrl from './assets/bosses/bosses.png?url';
+import { NA_BOSSES } from './assets/bosses/bosses.js';
 import wxUrl from './assets/weapons/weapons.png?url';
 import { WX } from './assets/weapons/weapons.js';
 import { auraPalette, drawAuraBack, drawAuraFront } from './aura.js';
@@ -50,7 +52,7 @@ export async function loadAtlas() {
     if (name === 'zombie_anim_f10') name = 'zombie_anim_f0'; // 원본 목록 오타 보정
     frames[name] = { x: +p[1], y: +p[2], w: +p[3], h: +p[4] };
   }
-  const [main, naFloor, naVillage, dc, cave, pets, wx] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl), loadImg(dcUrl), loadImg(caveUrl), loadImg(petsUrl), loadImg(wxUrl)]);
+  const [main, naFloor, naVillage, dc, cave, pets, wx, bossImg] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl), loadImg(dcUrl), loadImg(caveUrl), loadImg(petsUrl), loadImg(wxUrl), loadImg(bossUrl)]);
   sheet = main;
   // 실외 바닥 타일: naf_x_y (16x16 격자 좌표)
   for (let y = 0; y < Math.floor(naFloor.height / 16); y++) for (let x = 0; x < Math.floor(naFloor.width / 16); x++) {
@@ -64,7 +66,12 @@ export async function loadAtlas() {
   // 추가 무기 외형: wx_<이름>
   for (const [k, [x, y, w, h]] of Object.entries(WX)) frames[`wx_${k}`] = { x, y, w, h, img: wx };
   // 펫: pet_<id>_<프레임 0~3>
-  for (const [k, r] of Object.entries(PET_ROWS)) for (let i = 0; i < 4; i++) frames[`pet_${k}_${i}`] = { x: i * 16, y: r * 16, w: 16, h: 16, img: pets };
+  for (const [k, r] of Object.entries(PET_ROWS)) for (let i = 0; i < 4; i++) frames[`pet_${k}_${i}`] = { x: i * PET_CELL[0], y: r * PET_CELL[1], w: PET_CELL[0], h: PET_CELL[1], img: pets };
+  // 보스: nb_<id>_<프레임>, 얼굴: nbface_<id>
+  for (const [k, b] of Object.entries(NA_BOSSES)) {
+    for (let i = 0; i < b.n; i++) frames[`nb_${k}_${i}`] = { x: b.x + i * b.w, y: b.y, w: b.w, h: b.h, img: bossImg };
+    frames[`nbface_${k}`] = { x: b.face[0], y: b.face[1], w: 38, h: 38, img: bossImg };
+  }
 }
 
 // 애니메이션 프레임 목록: name_kind_anim_fN → 없으면 name_anim_fN → 없으면 정지 이미지
@@ -77,6 +84,7 @@ export function anim(name, kind = 'idle') {
     for (let i = 0; i < 8; i++) if (frames[pat + i]) out.push(pat + i);
     if (out.length) break;
   }
+  if (!out.length) for (let i = 0; i < 16; i++) if (frames[`${name}_${i}`]) out.push(`${name}_${i}`); // nb_<보스>_<n>
   if (!out.length && frames[name]) out.push(name);
   animCache[k] = out;
   return out;
