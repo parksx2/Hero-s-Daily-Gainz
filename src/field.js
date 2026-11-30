@@ -484,11 +484,9 @@ export function createField(canvas, hooks) {
     if (st.obese) {
       ctx.font = '8px Galmuri7, monospace'; ctx.textAlign = 'center';
       const label = '상태이상: 비만';
-      const tw = Math.ceil(ctx.measureText(label).width) + 6;
       const ty = y - 30 + Math.round(Math.sin(hero.t * 3) * 0.6);
-      ctx.fillStyle = '#000'; ctx.fillRect(x - tw / 2 - 1, ty - 8, tw + 2, 11);
-      ctx.fillStyle = '#7b2d8e'; ctx.fillRect(x - tw / 2, ty - 7, tw, 9);
-      ctx.fillStyle = '#ffd0ff'; ctx.fillText(label, x, ty);
+      ctx.fillStyle = '#000'; ctx.fillText(label, x + 1, ty + 1); // 읽기 쉽게 1px 그림자만
+      ctx.fillStyle = '#ffffff'; ctx.fillText(label, x, ty);
     }
     ctx.save();
     ctx.translate(x, y);
