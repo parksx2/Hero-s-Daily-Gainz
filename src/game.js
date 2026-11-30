@@ -10,7 +10,7 @@ import {
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
-  dayKey, now, pushLog, huntXpLeft, _dayIndex, logSet, deleteSet, setsToday, lastSession, exKey,
+  dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
@@ -1008,6 +1008,34 @@ export function runGame(root, onReset) {
     const section = (title, ...kids) => h('div', { class: 'card px-box' }, h('b', {}, title), ...kids);
     const keys = getKeys();
     let lvInput = st.lv;
+    const tierName = (k) => CLASSES[st.cls].titles[k];
+    function stepDays(n) {
+      const b = { hp: st.hp, lv: st.lv, tier: st.tier, dead: st.dead };
+      st.dev.dayOffset += n;
+      const msgs = dailyTick();
+      const parts = [`HP ${b.hp}→${st.hp}`, `Lv ${b.lv}→${st.lv}${st.lv < b.lv ? ' ↓' : ''}`];
+      if (st.tier !== b.tier) parts.push(`${tierName(b.tier)}→${tierName(st.tier)} ↓`);
+      if (!b.dead && st.dead) parts.push('💀 쓰러짐');
+      (st.dev.sim ||= []).unshift(`${dayKey().slice(5)} (+${n}일) ${parts.join(' · ')}`);
+      if (msgs.length) pushLog(`[디버그] ${msgs.join(' / ')}`);
+    }
+    function setLastWorkout(daysAgo) {
+      const t = _dayIndex(dayKey());
+      st.lastWorkoutDay = keyOf(t - daysAgo);
+      st.lastDecayCheckDay = dayKey(); // 오늘까지는 이미 처리된 걸로 — 다음 날짜 넘기기부터 반영
+    }
+    function setLevel(lv) {
+      st.lv = Math.max(1, Math.min(150, lv)); st.xp = 0;
+      st.tier = Math.min(st.tier, tierForLevel(st.lv));
+    }
+    function setBmi(bmi) {
+      if (!st.dev.bodyBackup) st.dev.bodyBackup = { body: st.body ? { ...st.body } : null };
+      const base = st.body?.height ? st.body : { sex: 'm', age: 30, height: 175 };
+      const w = Math.round(bmi * (base.height / 100) ** 2 * 10) / 10;
+      const nb = { ...base, weight: w }; delete nb.fatPct; delete nb.fatKg;
+      st.body = nb;
+      toast(`체중 ${w}kg으로 바꿨어요 (BMI 기준으로 판정)`);
+    }
 
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '🛠 디버그'), h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; refreshTab(); } }, '◀ 설정')),
@@ -1043,25 +1071,71 @@ export function runGame(root, onReset) {
           act('권한 요청', async () => toast((await ensureNotifyPermission()) ? '알림 허용됨' : '알림 권한 없음')),
           act('알림 테스트', async () => { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '보스 사냥을 종료해야 경험치가 정산돼요!', '테스트 알림이에요.'); toast('알림 보냄'); }),
         )),
-      section('시간',
-        h('div', { class: 'small muted' }, `가상 시각: ${dayKey()} (+${st.dev.dayOffset}일 +${st.dev.minOffset}분)`),
+      section('맵',
+        h('div', { class: 'small muted' }, `지금: ${field.mapName()} · 진행 ${field.progress().meters}m / ${field.progress().kills}킬 (다음 맵: ${MAP_CHANGE_METERS}m 또는 ${MAP_CHANGE_KILLS}킬)`),
+        h('div', { class: 'chips' }, MAPS.map((m, i) => h('button', { class: `chip ${field.mapIndex() === i ? 'on' : ''}`, onclick: () => { field.forceMapChange(i); toast(`${m.name}(으)로 이동해요 — 모험 탭에서 확인`); setTimeout(refreshTab, 900); } }, m.name))),
+        h('div', { class: 'row wrap' }, act('다음 맵', () => field.forceMapChange())),
+      ),
+      section('시간 · 체력 감소 · 사망 · 강등',
+        (() => {
+          const t = _dayIndex(dayKey()), gap = t - _dayIndex(st.lastWorkoutDay), g = grace();
+          const left = daysUntilDecay();
+          return h('div', { class: 'small' },
+            h('div', {}, `가상 오늘: ${dayKey()} (+${st.dev.dayOffset}일 +${st.dev.minOffset}분)`),
+            h('div', {}, `HP ${st.hp}/${HP_MAX} · Lv.${st.lv} · ${CLASSES[st.cls].titles[st.tier]} · 골드 ${st.gold}`),
+            h('div', {}, `마지막 운동 ${st.lastWorkoutDay} (${gap}일 전) · 유예 ${g}일`),
+            st.dead
+              ? h('div', { class: 'red' }, `💀 쓰러짐 (${keyOf(st.deadDay)}) → 하루 지날 때마다 Lv -1, 전직 기준 아래로 내려가면 직업도 강등`)
+              : h('div', { class: left > 0 ? 'gold' : 'red' }, left > 0 ? `체력 감소까지 ${left}일 남음` : `유예 지남 → 하루 지날 때마다 HP -${HP_DECAY_PER_DAY}`));
+        })(),
+        h('div', { class: 'small' }, '날짜 넘기기 (운동 안 한 채로)'),
+        h('div', { class: 'row wrap' }, act('+1일', () => stepDays(1)), act('+3일', () => stepDays(3)), act('+7일', () => stepDays(7)), act('+10분', () => { st.dev.minOffset += 10; })),
+        h('div', { class: 'small' }, '상황 만들기'),
         h('div', { class: 'row wrap' },
-          act('+10분', () => { st.dev.minOffset += 10; }),
-          act('+1일', () => { st.dev.dayOffset += 1; dailyTick().forEach((m) => toast(m)); }),
-          act('+7일', () => { st.dev.dayOffset += 7; dailyTick().forEach((m) => toast(m)); }),
-          act('시간 초기화', () => { st.dev.dayOffset = 0; st.dev.minOffset = 0; }),
-        )),
-      section('캐릭터',
+          act('오늘 운동한 걸로', () => { setLastWorkout(0); toast('유예 기간이 처음부터 다시 시작돼요'); }),
+          act('유예 마지막 날로', () => { setLastWorkout(grace()); toast('+1일 하면 체력이 줄기 시작해요'); }),
+          act('쓰러지기 직전 (HP 20)', () => { setLastWorkout(grace() + 1); st.hp = Math.min(st.hp, HP_DECAY_PER_DAY); st.dead = false; st.deadDay = null; toast('+1일 하면 쓰러져요'); }),
+          act('지금 쓰러지기', () => { st.hp = 0; st.dead = true; st.deadDay = _dayIndex(dayKey()); toast('+1일 할 때마다 레벨이 1씩 떨어져요'); }, 'danger'),
+          act('무료 부활', () => { if (!st.dead) return toast('쓰러진 상태가 아니에요'); st.gold += REVIVE_COST; revive(); toast('부활 (골드 차감 없이)', 'good'); }),
+          act('HP 가득', () => { if (!st.dead) st.hp = HP_MAX; }),
+        ),
+        h('div', { class: 'small' }, '시뮬레이션 기록'),
+        h('div', { class: 'dbg-out' }, (st.dev.sim || []).slice(0, 12).map((l) => h('div', { class: l.includes('Lv') && l.includes('↓') ? 'red' : '' }, l)), !(st.dev.sim || []).length && h('div', { class: 'muted' }, '날짜를 넘기면 HP·레벨 변화가 여기에 쌓여요')),
+        h('div', { class: 'row wrap' }, act('기록 지우기', () => { st.dev.sim = []; }), act('시간 초기화', () => { st.dev.dayOffset = 0; st.dev.minOffset = 0; st.lastDecayCheckDay = dayKey(); })),
+      ),
+      section('레벨 · 전직',
+        h('div', { class: 'small muted' }, `Lv.${st.lv} · EXP ${st.xp}/${xpToNext(st.lv)} · 전직 기준 Lv.${JOB_LEVELS.slice(1).join('/')}`),
+        h('div', { class: 'row wrap' },
+          act('-10', () => setLevel(st.lv - 10)), act('-1', () => setLevel(st.lv - 1)), act('+1', () => setLevel(st.lv + 1)), act('+10', () => setLevel(st.lv + 10))),
         h('div', { class: 'row' }, h('input', { class: 'input', type: 'number', value: st.lv, style: { width: '90px' }, oninput: (e) => { lvInput = +e.target.value; } }),
-          act('레벨 적용', () => { st.lv = Math.max(1, Math.min(150, lvInput | 0)); st.xp = 0; })),
+          act('레벨 적용', () => setLevel(lvInput | 0))),
+        h('div', { class: 'small' }, '직업 단계 (필요하면 레벨도 맞춰 올림)'),
+        h('div', { class: 'chips' }, CLASSES[st.cls].titles.map((t, k) => h('button', { class: `chip ${st.tier === k ? 'on' : ''}`, onclick: () => { st.tier = k; if (st.lv < JOB_LEVELS[k]) st.lv = JOB_LEVELS[k]; st.xp = 0; store.save(); updateHud(); refreshTab(); } }, t))),
         h('div', { class: 'row wrap' },
+          act('레벨업 직전 EXP', () => { st.xp = xpToNext(st.lv) - 1; }),
           act('EXP +100', () => afterXp(addXp(100))),
           act('골드 +100', () => { st.gold += 100; }),
-          act('체력 0 (사망)', () => { st.hp = 0; st.dead = true; st.deadDay = _dayIndex(dayKey()); }),
           act('사냥 한도 리셋', () => { st.daily.huntXp = 0; }),
           act('오늘 미션 리셋', () => { st.daily.done = {}; }),
-          act('다음 맵', () => field.forceMapChange()),
         )),
+      section('몸 · 상태이상',
+        (() => {
+          const e = bodyEval(st.body); const sts = statuses();
+          return h('div', { class: 'small' },
+            h('div', {}, st.body?.height ? `키 ${st.body.height}cm · 체중 ${st.body.weight}kg · BMI ${e?.bmi ?? '-'} (${e?.bmiClass ?? '-'})${e?.fatPct != null ? ` · 체지방 ${e.fatPct}%` : ''}` : '몸 정보 없음 (버튼을 누르면 175cm 남성으로 채워요)'),
+            sts.length ? h('div', { class: 'red' }, `상태이상: ${sts.map((x) => `${x.name} — ${x.reasons.join(', ')}`).join(' / ')}`) : h('div', { class: 'gold' }, '상태이상 없음'));
+        })(),
+        h('div', { class: 'row wrap' },
+          act('비만 만들기 (BMI 30)', () => setBmi(30)),
+          act('비만 전단계 (BMI 24)', () => setBmi(24)),
+          act('정상 (BMI 21)', () => setBmi(21)),
+          act('원래 몸 정보로', () => { if (!st.dev.bodyBackup) return toast('바꾼 적이 없어요'); st.body = st.dev.bodyBackup.body; st.dev.bodyBackup = null; toast('되돌렸어요'); }),
+        ),
+        dietActive() ? h('div', { class: 'row wrap' },
+          act('오늘 식단 못 지킴', () => { if (!answerDiet(false)) toast('오늘은 이미 답했어요'); }),
+          act('오늘 식단 답 지우기', () => { delete st.diet.log[dayKey()]; }),
+        ) : h('div', { class: 'small muted' }, '식단 관리가 꺼져 있어요 (미션 탭 몸 관리에서 켜면 식단 상태이상도 테스트 가능)'),
+      ),
       section('보스',
         st.boss ? h('div', { class: 'small' },
           h('div', {}, `${SPORTS[st.boss.sport].name} · ${st.boss.durationMin}분 · 인정 ${mmss(bossCreditedMs())} · ${st.boss.lastInside ? '안' : '밖'} · 알림 ${st.boss.alerts}회`),

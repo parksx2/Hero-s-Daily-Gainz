@@ -178,11 +178,14 @@ export function createField(canvas, hooks) {
   }
 
   // ── 맵 전환 ─────────────────────────────────────────
-  function changeMap() {
+  let pendingMap = null;
+  function changeMap(idx = null) {
+    pendingMap = idx;
     fadeDir = 1;
   }
   function doSwap() {
-    mapIdx = (mapIdx + 1) % MAPS.length;
+    mapIdx = pendingMap != null ? pendingMap % MAPS.length : (mapIdx + 1) % MAPS.length;
+    pendingMap = null;
     mobs = []; shots = []; coins = [];
     cols.clear();
     metersAcc = 0; mapKills = 0;
@@ -603,7 +606,7 @@ export function createField(canvas, hooks) {
 
   return {
     destroy() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
-    forceMapChange() { changeMap(); },
+    forceMapChange(idx = null) { changeMap(idx); },
     mapName() { return MAPS[mapIdx].name; },
     isLight() { return !!MAPS[mapIdx].light; },
     mapIndex() { return mapIdx; },
