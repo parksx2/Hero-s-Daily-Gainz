@@ -360,3 +360,11 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .boss-mini { display: none; }
 .boss-panel.folded .boss-mini { display: block; }
 .boss-panel.folded .bar.boss, .boss-panel.folded .boss-time, .boss-panel.folded .boss-loc, .boss-panel.folded .boss-box > .row:last-child { display: none; }
+/* 시트가 옆으로 밀리지 않게: 내용이 넓어도 가로 스크롤 없이 줄어들게 */
+.sheet { overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; }
+.sheet .tab, .sheet .card, .sheet .row { min-width: 0; max-width: 100%; }
+.tier-path { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tier canvas { max-width: 100%; height: auto; }
+.char-hero { flex: none; max-width: 42%; }
+.char-hero canvas { max-width: 100%; height: auto; display: block; }
+.char-top > div:last-child { min-width: 0; }
