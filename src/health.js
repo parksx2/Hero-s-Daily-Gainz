@@ -1,6 +1,7 @@
 // 헬스 커넥트(안드로이드) 연동: 유산소 운동 기록과 걸음 수를 읽어 💗 하트로 바꿈
 // 직접 누르는 기록과 달리 폰·워치가 잰 기록이라, 골드가 아닌 전용 화폐(하트)로 따로 보상함
 import { Capacitor } from '@capacitor/core';
+import { Health } from 'capacitor-health';
 import { store, dayKey, pushLog } from './store.js';
 import { heartsForWorkout, addHearts, markDay } from './progress.js';
 import { HEART } from './data.js';
@@ -19,20 +20,20 @@ export const TYPE_KO = {
   STAIR_CLIMBING: '계단', STAIR_CLIMBING_MACHINE: '천국의 계단', TENNIS: '테니스', BADMINTON: '배드민턴', TABLE_TENNIS: '탁구',
 };
 
-let Health = null;
-async function plugin() {
+// 주의: Capacitor 플러그인 객체를 async 함수에서 return 하거나 await 하면
+// JS가 .then()을 호출해 'HealthPlugin.then() is not implemented' 오류가 남 → 동기 함수로만 꺼냄
+function plugin() {
   if (!Capacitor.isNativePlatform()) return null;
-  if (!Health) { try { Health = (await import('capacitor-health')).Health; } catch (e) { dbg('hc', `플러그인 없음 ${e.message}`); return null; } }
   return Health;
 }
 export async function healthAvailable() {
-  const H = await plugin();
+  const H = plugin();
   if (!H) return { ok: false, why: '안드로이드 앱에서만 쓸 수 있어요' };
   try { const r = await H.isHealthAvailable(); return r.available ? { ok: true } : { ok: false, why: '헬스 커넥트 앱이 없어요', install: true }; }
   catch (e) { return { ok: false, why: e.message }; }
 }
 export async function connectHealth() {
-  const H = await plugin();
+  const H = plugin();
   if (!H) return { ok: false, msg: '안드로이드 앱에서만 쓸 수 있어요' };
   const a = await healthAvailable();
   if (!a.ok) { if (a.install) { try { await H.showHealthConnectInPlayStore(); } catch {} } return { ok: false, msg: a.why }; }
@@ -48,14 +49,14 @@ export async function connectHealth() {
     return { ok: true };
   } catch (e) { return { ok: false, msg: e.message }; }
 }
-export async function openHealthSettings() { const H = await plugin(); try { await H?.openHealthConnectSettings(); } catch {} }
+export async function openHealthSettings() { const H = plugin(); try { await H?.openHealthConnectSettings(); } catch {} }
 export function healthStatus() { const hc = store.s.hc || {}; return { on: !!hc.on, lastSync: hc.lastSync || 0 }; }
 
 // 동기화: 마지막 동기화 이후 새 유산소 기록 → 하트, 걸음 수 → 하트(하루 최대치)
 export async function syncHealth() {
   const s = store.s;
   if (!s?.hc?.on) return null;
-  const H = await plugin();
+  const H = plugin();
   if (!H) return null;
   const from = new Date(Math.max(s.hc.since || 0, (s.hc.lastSync || Date.now()) - 2 * 86400000)); // 늦게 올라오는 기록 대비 2일 겹쳐 읽기
   const to = new Date();
