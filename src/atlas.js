@@ -9,6 +9,8 @@ import caveUrl from './assets/cave/cave_tiles.png?url';
 import { CAVE_TILES } from './assets/cave/cave_tiles.js';
 import petsUrl from './assets/pets/pets.png?url';
 import { PET_ROWS } from './assets/pets/pets.js';
+import wxUrl from './assets/weapons/weapons.png?url';
+import { WX } from './assets/weapons/weapons.js';
 import { auraPalette, drawAuraBack, drawAuraFront } from './aura.js';
 
 // Ninja Adventure(CC0) 실외 소품 영역 (tileset_village_abandoned.png)
@@ -48,7 +50,7 @@ export async function loadAtlas() {
     if (name === 'zombie_anim_f10') name = 'zombie_anim_f0'; // 원본 목록 오타 보정
     frames[name] = { x: +p[1], y: +p[2], w: +p[3], h: +p[4] };
   }
-  const [main, naFloor, naVillage, dc, cave, pets] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl), loadImg(dcUrl), loadImg(caveUrl), loadImg(petsUrl)]);
+  const [main, naFloor, naVillage, dc, cave, pets, wx] = await Promise.all([loadImg(sheetUrl), loadImg(naFloorUrl), loadImg(naVillageUrl), loadImg(dcUrl), loadImg(caveUrl), loadImg(petsUrl), loadImg(wxUrl)]);
   sheet = main;
   // 실외 바닥 타일: naf_x_y (16x16 격자 좌표)
   for (let y = 0; y < Math.floor(naFloor.height / 16); y++) for (let x = 0; x < Math.floor(naFloor.width / 16); x++) {
@@ -59,6 +61,8 @@ export async function loadAtlas() {
   for (const [k, [x, y]] of Object.entries(DC_TILES)) frames[`dc_${k}`] = { x, y, w: 32, h: 32, img: dc };
   // 이끼 동굴·용암 지대 (Ninja Adventure 재배색, 16px): cv_<이름>
   for (const [k, [x, y, w, h]] of Object.entries(CAVE_TILES)) frames[`cv_${k}`] = { x, y, w, h, img: cave };
+  // 추가 무기 외형: wx_<이름>
+  for (const [k, [x, y, w, h]] of Object.entries(WX)) frames[`wx_${k}`] = { x, y, w, h, img: wx };
   // 펫: pet_<id>_<프레임 0~3>
   for (const [k, r] of Object.entries(PET_ROWS)) for (let i = 0; i < 4; i++) frames[`pet_${k}_${i}`] = { x: i * 16, y: r * 16, w: 16, h: 16, img: pets };
 }
@@ -108,7 +112,7 @@ export function icon(name, scale = 2, cls = '') {
 
 // 히어로 이미지(몸 + 무기 + 전직 오라) — 캐릭터 선택/프로필/전직 화면용
 // tier: 전직 단계(오라 모양), auraKey: 상점 오라 색, t: 오라 애니메이션 시각
-export function heroCanvas({ body, weapon, tier = 0, auraKey = null, scale = 3, frame = 0, spread = 1, t = 0.6, pet = null }) {
+export function heroCanvas({ body, weapon, tier = 0, auraKey = null, cls = 'warrior', scale = 3, frame = 0, spread = 1, t = 0.6, pet = null, wscale = 1 }) {
   const W = 44, H = 54, fx = 22, fy = 49;
   const c = document.createElement('canvas');
   c.width = W * scale; c.height = H * scale;
@@ -116,13 +120,13 @@ export function heroCanvas({ body, weapon, tier = 0, auraKey = null, scale = 3, 
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.scale(scale, scale);
-  const pal = auraPalette(tier, auraKey);
-  if (pal) drawAuraBack(g, tier, fx, fy, t, pal);
+  const pal = auraPalette(tier, auraKey, cls);
+  if (pal) drawAuraBack(g, tier, fx, fy, t, pal, cls);
   const fr = anim(body, 'idle');
   if (spread !== 1) { g.save(); g.translate(fx - 1, 0); g.scale(spread, 1); draw(g, fr[frame % fr.length], 0, fy); g.restore(); }
   else draw(g, fr[frame % fr.length], fx - 1, fy);
   if (weapon) draw(g, weapon, fx + 7, fy - 2, { rot: 0.25, anchorY: 0.85 });
-  if (pal) drawAuraFront(g, tier, fx, fy, t, pal);
+  if (pal) drawAuraFront(g, tier, fx, fy, t, pal, cls);
   if (pet) draw(g, `pet_${pet}_0`, fx - 14, fy + 1);
   return c;
 }

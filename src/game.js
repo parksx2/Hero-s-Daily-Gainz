@@ -1,7 +1,13 @@
 // 메인 화면: 필드 + HUD + 보스 도전 + 하단 메뉴(미션/목표/캐릭터/설정)
 import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js';
-import { icon, heroCanvas, anim } from './atlas.js';
-import { AURA_PALETTES } from './aura.js';
+import { icon, heroCanvas, anim, draw } from './atlas.js';
+import { AURA_PALETTES, AURA_THEME, auraPalette, drawAuraBack, drawAuraFront, drawParticle, makeTrail, auraParticles } from './aura.js';
+const AURA_DESC = {
+  warrior: ['', '발밑에 마법진이 생기고 불씨가 튀어 올라요.', '몸 뒤로 투기의 불꽃이 타올라요.', '빛기둥과 광륜, 주위를 도는 불덩이가 생겼어요.'],
+  archer: ['', '발밑에 마법진이 생기고 나뭇잎이 바람에 날려요.', '몸을 감는 바람 고리가 생겼어요.', '빛기둥과 광륜, 주위를 도는 깃털이 생겼어요.'],
+  mage: ['', '발밑에 룬 마법진이 돌고 빛가루가 반짝여요.', '주위를 도는 마력 구슬이 생겼어요.', '빛기둥과 광륜, 떠다니는 룬 문자가 생겼어요.'],
+  rogue: ['', '발밑에서 그림자 연기가 피어올라요.', '그림자 촉수가 꿈틀거려요.', '검붉은 기둥과 어둠 속 붉은 눈, 도는 단검이 생겼어요.'],
+};
 import { createField } from './field.js';
 import {
   SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
@@ -25,6 +31,73 @@ import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
+
+
+// ── 상점 미리보기: 움직이는 작은 캔버스 ─────────────────────
+const live = new Set();
+let liveRaf = 0;
+function liveLoop(ts) {
+  for (const L of live) {
+    if (!L.c.isConnected) { if (L.seen) live.delete(L); continue; }
+    L.seen = true;
+    const dt = Math.min(0.05, (ts - (L.last || ts)) / 1000); L.last = ts; L.t += dt;
+    L.g.setTransform(L.scale, 0, 0, L.scale, 0, 0);
+    L.g.clearRect(0, 0, L.w, L.h);
+    L.fn(L.g, L.t, dt);
+  }
+  liveRaf = live.size ? requestAnimationFrame(liveLoop) : 0;
+}
+function liveCanvas(w, h, scale, fn) {
+  const c = document.createElement('canvas');
+  c.width = w * scale; c.height = h * scale; c.className = 'px-icon';
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  live.add({ c, g, w, h, scale, fn, t: 0, last: 0, seen: false });
+  if (!liveRaf) liveRaf = requestAnimationFrame(liveLoop);
+  return c;
+}
+// 달리는 캐릭터 + 발자국 효과
+function trailPreview(kind, body) {
+  const parts = [];
+  return liveCanvas(48, 34, 2, (g, t, dt) => {
+    g.fillStyle = '#2a1d24'; g.fillRect(0, 28, 48, 6);
+    g.fillStyle = '#3a2a33'; for (let x = -((t * 30) % 8); x < 48; x += 8) g.fillRect(Math.round(x), 30, 4, 1);
+    const hx = 30, hy = 29;
+    parts.push(...makeTrail(kind, hx - 4, hy - 1, t, 1));
+    for (const p of parts) { p.life -= dt; p.x += (p.vx - 30) * dt; p.y += p.vy * dt; }
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0 || parts[i].x < -4) parts.splice(i, 1);
+    for (const p of parts) { g.globalAlpha = Math.max(0, Math.min(1, p.life * 3)); drawParticle(g, p); }
+    g.globalAlpha = 1;
+    const fr = anim(body, 'run');
+    draw(g, fr[Math.floor(t * 10) % fr.length], hx, hy);
+  });
+}
+// 오라 미리보기 (직업 모양 + 고른 색)
+function auraPreview(tier, auraKey, cls, body, weapon) {
+  const parts = [];
+  return liveCanvas(44, 50, 1.5, (g, t, dt) => {
+    const x = 22, y = 45;
+    const pal = auraPalette(tier, auraKey, cls);
+    drawAuraBack(g, tier, x, y, t, pal, cls);
+    parts.push(...auraParticles(tier, x, y, pal, cls));
+    for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
+    for (const p of parts) { g.globalAlpha = Math.max(0, Math.min(1, p.life * 3)); drawParticle(g, p); }
+    g.globalAlpha = 1;
+    const fr = anim(body, 'idle');
+    draw(g, fr[Math.floor(t * 6) % fr.length], x - 1, y);
+    if (weapon) draw(g, weapon, x + 7, y - 2, { rot: 0.25, anchorY: 0.85 });
+    drawAuraFront(g, tier, x, y, t, pal, cls);
+  });
+}
+
+// 십자 화살표(이동) 도트 아이콘
+function moveIcon() {
+  const P = ['.....#.....', '....###....', '...#####...', '.....#.....', '..#..#..#..', '.##########', '..#..#..#..', '.....#.....', '...#####...', '....###....', '.....#.....'];
+  const c = document.createElement('canvas'); c.width = 11; c.height = 11; c.className = 'px-icon move-ic';
+  const g = c.getContext('2d'); g.fillStyle = '#f7c548';
+  P.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') g.fillRect(x, y, 1, 1); }));
+  return c;
+}
 
 const BOSS_NAMES = { big_zombie: '거대 좀비', ogre: '오우거', big_demon: '대악마' };
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -53,6 +126,7 @@ export function runGame(root, onReset) {
   const setRow = h('div', { class: 'set-row' });
   const exBox = h('div', { class: 'ex-box' },
     h('div', { class: 'ex-top' },
+      h('button', { class: 'ex-move px-box', title: '끌어서 옮기기 (두 번 누르면 원래 자리)' }, moveIcon()),
       h('button', { class: 'ex-pick px-box', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')),
       h('button', { class: 'ex-hist px-box', onclick: () => openLastRecord() }, '📜')),
     setRow, exSets);
@@ -60,7 +134,46 @@ export function runGame(root, onReset) {
   const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '휴식 타이머'));
   const sheet = h('div', { class: 'sheet px-box hidden' });
   const nav = h('nav', { class: 'bottom-nav' });
-  root.append(h('div', { class: 'game' }, canvas, hud, topRight, center, h('div', { class: 'rest-wrap' }, exBox, timerEl), bossPanel, bossBtn, timerBtn, sheet, nav));
+  const restWrap = h('div', { class: 'rest-wrap' }, exBox, timerEl);
+  const gameEl = h('div', { class: 'game' }, canvas, hud, topRight, center, restWrap, bossPanel, bossBtn, timerBtn, sheet, nav);
+  root.append(gameEl);
+
+  // ── 운동 선택 + 타이머 묶음을 ✥ 손잡이로 끌어서 옮기기 (위치 기억) ──
+  const POS_KEY = 'fitquest.restPos';
+  let restPos = { x: 0, y: 0 };
+  try { restPos = { x: 0, y: 0, ...JSON.parse(localStorage.getItem(POS_KEY) || '{}') }; } catch {}
+  function applyRestPos() {
+    // 화면 밖으로 나가지 않게 제한
+    const gr = gameEl.getBoundingClientRect();
+    const base = restWrap.offsetTop; // transform 전 위치
+    const hgt = restWrap.offsetHeight || 120;
+    const maxX = Math.max(0, gr.width / 2 - 60);
+    restPos.x = Math.max(-maxX, Math.min(maxX, restPos.x));
+    if (gr.height) restPos.y = Math.max(-base + 70, Math.min(gr.height - base - hgt - 60, restPos.y));
+    restWrap.style.transform = `translate(${Math.round(restPos.x)}px, ${Math.round(restPos.y)}px)`;
+  }
+  const moveHandle = exBox.querySelector('.ex-move');
+  let drag = null, lastTap = 0;
+  moveHandle.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const nowT = Date.now();
+    if (nowT - lastTap < 350) { restPos = { x: 0, y: 0 }; applyRestPos(); localStorage.setItem(POS_KEY, JSON.stringify(restPos)); toast('원래 자리로 돌려놨어요'); lastTap = 0; return; }
+    lastTap = nowT;
+    drag = { sx: e.clientX, sy: e.clientY, ox: restPos.x, oy: restPos.y };
+    moveHandle.setPointerCapture(e.pointerId);
+    restWrap.classList.add('dragging');
+  });
+  moveHandle.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    restPos.x = drag.ox + (e.clientX - drag.sx); restPos.y = drag.oy + (e.clientY - drag.sy);
+    applyRestPos();
+  });
+  const endDrag = () => { if (!drag) return; drag = null; restWrap.classList.remove('dragging'); try { localStorage.setItem(POS_KEY, JSON.stringify(restPos)); } catch {} };
+  moveHandle.addEventListener('pointerup', endDrag);
+  moveHandle.addEventListener('pointercancel', endDrag);
+  moveHandle.addEventListener('click', (e) => e.stopPropagation());
+  requestAnimationFrame(applyRestPos);
+  window.addEventListener('resize', applyRestPos);
 
   let obeseCache = false;
   // ── 필드 ────────────────────────────────────────────
@@ -143,7 +256,7 @@ export function runGame(root, onReset) {
     paintStatus();
     if (key !== lastPortraitKey) {
       lastPortraitKey = key;
-      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, scale: 2, spread: ob ? BODY.spread : 1 }));
+      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
     nameEl.textContent = `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${st.nickname} · ${cls.titles[st.tier]}`;
@@ -947,7 +1060,7 @@ export function runGame(root, onReset) {
     const next = st.tier < 3 ? JOB_LEVELS[st.tier + 1] : null;
     return h('div', { class: 'tab' },
       h('div', { class: 'char-top' },
-        h('div', { class: 'char-hero px-box' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, pet: cosCache.pet?.pet, scale: 3 })),
+        h('div', { class: 'char-hero px-box' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, pet: cosCache.pet?.pet, scale: 3 })),
         h('div', {},
           h('h3', {}, st.nickname),
           h('p', {}, h('b', { class: 'gold' }, c.titles[st.tier]), ` · ${c.name}`),
@@ -966,7 +1079,7 @@ export function runGame(root, onReset) {
             field.celebrate(`★ 전직: ${to} ★`, st.tier);
             await new Promise((r) => setTimeout(r, 2000));
             const cos = cosmetics();
-            await modal({ title: '★ 전직 완료 ★', body: h('div', { class: 'center' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cos.weapon, tier: st.tier, auraKey: cos.aura, scale: 4 }), h('p', {}, h('b', { class: 'gold' }, to), '(이)가 되었어요!'), h('p', { class: 'small muted' }, ['', '바닥에 마법진이 생기고 빛가루가 올라와요.', '몸 뒤로 불꽃 오라가 타올라요.', '빛기둥과 광륜, 주위를 도는 별이 생겼어요.'][st.tier], ' 공격력도 강해졌어요.')) });
+            await modal({ title: '★ 전직 완료 ★', body: h('div', { class: 'center' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cos.weapon, tier: st.tier, auraKey: cos.aura, cls: st.cls, scale: 4 }), h('p', {}, h('b', { class: 'gold' }, to), '(이)가 되었어요!'), h('p', { class: 'small muted' }, AURA_DESC[st.cls][st.tier], ' 공격력도 강해졌어요.')) });
           }
         },
       }, `★ ${c.titles[st.tier + 1]}(으)로 전직하기`),
@@ -976,7 +1089,7 @@ export function runGame(root, onReset) {
         h('div', { class: 'small' }, `펫: ${cosCache.pet?.name || '없음'} · 무기: ${shopItem(st.inv.equip.weapon)?.name || '기본'} · 오라 색: ${shopItem(st.inv.equip.aura)?.name || '기본'} · 발자국: ${shopItem(st.inv.equip.trail)?.name || '없음'}`)),
       h('label', {}, '전직 루트'),
       h('div', { class: 'tier-path' }, c.titles.map((t, k) => h('div', { class: `tier ${k <= st.tier ? 'got' : ''} ${k === st.tier ? 'cur' : ''}` },
-        heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[k], tier: k, scale: 2 }),
+        heroCanvas({ body: `${c.body}_${st.gender}`, weapon: c.weapons[k], tier: k, cls: st.cls, scale: 2 }),
         h('b', {}, t), h('span', { class: 'small muted' }, k <= st.tier ? '획득' : `Lv.${JOB_LEVELS[k]}`)))),
       h('label', {}, '기록'),
       h('div', { class: 'stats' },
@@ -1022,8 +1135,8 @@ export function runGame(root, onReset) {
       if (it.kind === 'pet') return icon(`pet_${it.pet}_0`, 3);
       if (it.kind === 'weapon') return icon(it.weapon, 2);
       if (it.kind === 'potion') return icon(it.icon, 3);
-      if (it.kind === 'aura') { const p = AURA_PALETTES[it.aura]; return h('div', { class: 'aura-swatch', style: { background: `radial-gradient(circle, ${p.light} 0 25%, ${p.main} 26% 60%, ${p.deep} 61%)` } }); }
-      return h('div', { class: 'trail-swatch' }, { star: '✦✧✦', heart: '♥♡♥', fire: '▲▴▲', rainbow: '▬▬▬' }[it.trail]);
+      if (it.kind === 'aura') return auraPreview(Math.max(1, st.tier), it.aura, st.cls, `${cls.body}_${st.gender}`, cosCache.weapon);
+      return trailPreview(it.trail, `${cls.body}_${st.gender}`);
     };
     const action = (it) => {
       if (it.kind === 'potion') {
@@ -1041,15 +1154,15 @@ export function runGame(root, onReset) {
       const on = st.inv.equip[it.kind] === it.id;
       return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
     };
-    const list = SHOP.filter((it) => it.kind === shopCat);
+    const list = SHOP.filter((it) => it.kind === shopCat).sort((a, b) => (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '상점'), h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold))),
       h('div', { class: 'chips' }, SHOP_TABS.map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
       h('div', { class: 'small muted' }, {
         pet: '펫은 옆에서 같이 싸워요. 펫이 잡아도 골드를 받고, 사냥 경험치 하루 한도는 그대로예요.',
-        weapon: '무기 겉모습만 바뀌어요 (공격력은 전직 단계로 정해져요).',
-        aura: '오라 색만 바뀌어요. 오라 모양은 전직 단계마다 화려해져요 (1차 전직부터 보여요).',
-        trail: '달릴 때 발밑에 효과가 생겨요.',
+        weapon: `무기 겉모습만 바뀌어요 (공격력은 전직 단계로 정해져요). ${cls.name}용 무기가 위에 있어요.`,
+        aura: `오라 색만 바뀌어요. 모양은 직업(${cls.name}: ${AURA_THEME[st.cls]})과 전직 단계로 정해져요${st.tier ? '' : ' — 미리보기는 1차 전직 모습, 실제로는 1차 전직부터 보여요'}.`,
+        trail: '달릴 때 발밑에 효과가 생겨요. 미리보기처럼 보여요.',
         potion: '체력이 줄었을 때 회복해요. 쓰러진 뒤엔 부활(100G)이 필요해요.',
       }[shopCat]),
       h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''}` },

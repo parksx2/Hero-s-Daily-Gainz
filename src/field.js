@@ -4,7 +4,7 @@
 // - 직업별 일반 공격 모션 2종 + 스킬
 // - 보스 도전 모드: 큰 보스를 운동 시간 동안 계속 공격
 import { anim, draw, frames, tintedSheet } from './atlas.js';
-import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle } from './aura.js';
+import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle, makeTrail } from './aura.js';
 import {
   CLASSES, TIER_AURA, MAPS, bandForLevel, monsterHp, heroDamage, SKILL_EVERY,
   MAP_CHANGE_METERS, MAP_CHANGE_KILLS, BODY,
@@ -558,10 +558,10 @@ export function createField(canvas, hooks) {
       draw(ctx, 'skull', x + 2, y - 16 + Math.sin(hero.t * 3) * 2);
       return;
     }
-    const pal = auraPalette(st.tier, st.cos?.aura);
+    const pal = auraPalette(st.tier, st.cos?.aura, st.cls);
     if (pal) {
-      drawAuraBack(ctx, st.tier, x, y, hero.t, pal);
-      parts.push(...auraParticles(st.tier, hero.x, hero.y, pal));
+      drawAuraBack(ctx, st.tier, x, y, hero.t, pal, st.cls);
+      parts.push(...auraParticles(st.tier, hero.x, hero.y, pal, st.cls));
     }
     if (st.cos?.trail && hero.state === 'run') trailParticles(st.cos.trail);
     const kind = hero.state === 'run' ? 'run' : 'idle';
@@ -600,16 +600,11 @@ export function createField(canvas, hooks) {
       if (hero.anim === 'cast') { ctx.fillStyle = st.tier >= 2 ? '#ff6b6b' : '#7cf0a0'; ctx.fillRect(6, -32 + raise, 3, 3); }
     }
     ctx.restore();
-    if (pal) drawAuraFront(ctx, st.tier, x, y, hero.t, pal);
+    if (pal) drawAuraFront(ctx, st.tier, x, y, hero.t, pal, st.cls);
   }
 
-  const RAINBOW = ['#ff5a5a', '#ff9f3d', '#ffe14d', '#6be36b', '#4dc3ff', '#5b6bff', '#b46bff'];
   function trailParticles(kind) {
-    const fx = hero.x - hero.face * 4, fy = hero.y - 1;
-    if (kind === 'star' && Math.random() < 0.35) parts.push({ x: fx + rng(-3, 3), y: fy - rng(0, 10), vx: 0, vy: -4, life: 0.7, color: pick(['#fff6a8', '#ffffff', '#9be7ff']), nograv: true, shape: 'star' });
-    if (kind === 'heart' && Math.random() < 0.22) parts.push({ x: fx, y: fy - rng(2, 12), vx: rng(-4, 4), vy: -12, life: 0.8, color: pick(['#ff7ad1', '#ff5a7a', '#ffb3d9']), nograv: true, shape: 'heart' });
-    if (kind === 'fire' && Math.random() < 0.6) parts.push({ x: fx + rng(-2, 2), y: fy - rng(0, 2), vx: 0, vy: -rng(6, 16), life: rng(0.3, 0.6), color: pick(['#ff6b3d', '#ffd23d', '#ff9f3d']), nograv: true, sz: 2 });
-    if (kind === 'rainbow') { const c = RAINBOW[Math.floor(hero.t * 14) % RAINBOW.length]; parts.push({ x: fx, y: fy - 2 - rng(0, 3), vx: 0, vy: 0, life: 0.55, color: c, nograv: true, sz: 2 }); }
+    parts.push(...makeTrail(kind, hero.x - hero.face * 4, hero.y - 1, hero.t, hero.face));
   }
 
   // ── 펫 ─────────────────────────────────────────────
@@ -662,7 +657,7 @@ export function createField(canvas, hooks) {
 
   // 전직·환생 연출: 빛기둥 + 충격파 + 빛가루
   function celebrate(text, tier) {
-    const pal = auraPalette(Math.max(1, tier), st.cos?.aura);
+    const pal = auraPalette(Math.max(1, tier), st.cos?.aura, st.cls);
     pillar = { life: 1.8, pal };
     shake = 0.6;
     for (let i = 0; i < 3; i++) setTimeout(() => ring(hero.x, hero.y, i === 1 ? pal.light : pal.main, 26 + i * 14), i * 180);
