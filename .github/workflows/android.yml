@@ -26,6 +26,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: 웹 빌드 + 안드로이드 동기화
+        env:
+          VITE_KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          VITE_KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
         run: |
           npm ci
           npm run build

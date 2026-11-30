@@ -6,9 +6,11 @@
 //  - JavaScript 키: 카카오 지도 표시에 사용
 //    → 앱 키 > JavaScript 키 > JavaScript SDK 도메인에 https://localhost 등록 (안드로이드 앱 내부 주소)
 //  - 카카오맵 API 사용 설정(활성화) 필요
+// 키는 코드에 적지 않고 빌드할 때 환경변수(GitHub Actions Secrets)로 주입합니다.
+//   KAKAO_REST_KEY → VITE_KAKAO_REST_KEY, KAKAO_JS_KEY → VITE_KAKAO_JS_KEY
 export const CONFIG = {
-  kakaoRestKey: '',
-  kakaoJsKey: '',
+  kakaoRestKey: import.meta.env.VITE_KAKAO_REST_KEY || '',
+  kakaoJsKey: import.meta.env.VITE_KAKAO_JS_KEY || '',
 };
 
 export function getKeys() {
