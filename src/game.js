@@ -261,7 +261,7 @@ export function runGame(root, onReset) {
   const advChip = h('button', { class: 'adv-chip hidden', onclick: () => openTab('char') }, '★ 전직 가능!');
   const statusBox = h('div', { class: 'status-box' });
   hud.append(portrait, h('div', { class: 'hud-info' }, nameEl,
-    h('div', { class: 'bar hp' }, hpFill, hpText), h('div', { class: 'bar xp' }, xpFill, xpText), statusBox, advChip));
+    h('div', { class: 'bar hp' }, hpFill, hpText), h('div', { class: 'bar xp' }, xpFill, xpText), h('div', { class: 'status-row' }, statusBox, advChip)));
   let statusKey = '';
   function paintStatus() {
     const list = statuses();
@@ -306,7 +306,7 @@ export function runGame(root, onReset) {
     goldEl.textContent = st.gold;
     heartEl.textContent = st.hearts ? ` 💗${st.hearts}` : '';
     const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
-    huntEl.textContent = hx >= HUNT_XP_DAILY_CAP ? `⚔ 사냥 XP 오늘 한도 ${hx}/${HUNT_XP_DAILY_CAP}` : `⚔ 사냥 XP ${hx}/${HUNT_XP_DAILY_CAP}`;
+    huntEl.textContent = `⚔ XP ${hx}/${HUNT_XP_DAILY_CAP}`; // 한도가 차면 빨갛게만 (자세한 건 누르면)
     huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
     stageEl.textContent = st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`;
     advChip.classList.toggle('hidden', !canAdvance() && !canRebirth());
@@ -623,9 +623,13 @@ export function runGame(root, onReset) {
   const bossTitle = h('b', { class: 'boss-name' });
   const bossHpFill = h('i'); const bossHpText = h('span');
   const bossTime = h('div', { class: 'boss-time' });
-  const bossLoc = h('div', { class: 'small' });
+  const bossLoc = h('div', { class: 'small boss-loc' });
+  // 보스 칸 접기: 접으면 이름·HP·남은 양 한 줄만
+  const bossFold = h('button', { class: 'boss-fold', title: '접기/펴기', onclick: (e) => { e.stopPropagation(); s().ui ||= {}; s().ui.bossFolded = !s().ui.bossFolded; store.save(); updateBossPanel(); } });
+  const bossMini = h('div', { class: 'boss-mini small' });
   bossPanel.append(h('div', { class: 'px-box boss-box' },
-    h('div', { class: 'row space' }, bossTitle, h('span', { class: 'small muted', id: 'boss-sport' })),
+    h('div', { class: 'row space' }, h('div', { class: 'row', style: { gap: '6px' } }, bossFold, bossTitle), h('span', { class: 'small muted', id: 'boss-sport' })),
+    bossMini,
     h('div', { class: 'bar boss' }, bossHpFill, bossHpText),
     bossTime, bossLoc,
     h('div', { class: 'row' },
@@ -637,7 +641,11 @@ export function runGame(root, onReset) {
     const b = s().boss;
     bossPanel.classList.toggle('hidden', !b);
     if (!b) return;
+    const folded = !!s().ui?.bossFolded;
+    bossPanel.classList.toggle('folded', folded);
+    bossFold.textContent = folded ? '▼' : '▲';
     const prog = bossProgress();
+    bossMini.textContent = `HP ${Math.ceil((1 - prog) * 100)}% · ${b.mode === 'move' && b.goal.type === 'dist' ? `${(b.distM / 1000).toFixed(2)}/${b.goal.km}km` : `남은 ${mmss(Math.max(0, (b.mode === 'move' ? b.goal.min : b.durationMin) * 60000 - bossCreditedMs()))}`}`;
     const cred = bossCreditedMs();
     const done = prog >= 1;
     const bossKey = b.bossId || bandForLevel(s().lv).boss;
@@ -656,13 +664,13 @@ export function runGame(root, onReset) {
     );
     const last = b.track[0];
     if (move) {
-      bossLoc.className = `small ${b.lastInside ? 'muted' : 'red'}`;
+      bossLoc.className = `small boss-loc ${b.lastInside ? 'muted' : 'red'}`;
       bossLoc.textContent = b.lastInside
         ? `🏃 기록 중${last?.kmh != null ? ` (${last.kmh}km/h)` : ''} · 화면을 꺼도 계속 기록돼요`
         : `⏸ ${BOSS.pauseGraceSec / 60}분 넘게 멈춰 있어요. 멈춘 시간은 빠져요. 다 달렸다면 종료를 눌러주세요.`;
       return;
     }
-    bossLoc.className = `small ${b.lastInside ? 'muted' : 'red'}`;
+    bossLoc.className = `small boss-loc ${b.lastInside ? 'muted' : 'red'}`;
     bossLoc.textContent = b.lastInside
       ? `📍 장소 안${last?.d != null ? ` (${last.d}m)` : ''} · 화면을 꺼도 계속 기록돼요`
       : '⚠ 장소를 벗어났어요! 벗어난 시간은 인정되지 않아요. 운동이 끝났다면 종료를 눌러주세요.';
@@ -1914,11 +1922,48 @@ export function runGame(root, onReset) {
     );
   }
 
+  // ── 자리를 비운 동안 사냥 (운동 중일 때만) ─────────────
+  // 앱을 내리거나 화면을 끄면 그림(필드)은 멈추지만, 운동 타이머가 돌고 있거나 보스 사냥 중이면
+  // 돌아왔을 때 그 시간만큼 사냥한 걸로 정산 (분당 약 5마리, 최대 4시간, 사냥 XP 하루 한도는 그대로)
+  const AWAY_KILLS_PER_MIN = 5;
+  const sessionActive = () => !!s().boss || (s().ws && s().ws.phase !== 'idle');
+  function awayHunt() {
+    const st = s();
+    const seen = st.seenAt || 0;
+    st.seenAt = Date.now();
+    if (!seen || !sessionActive() || st.dead) return;
+    const ms = Math.min(4 * 3600000, Date.now() - seen);
+    if (ms < 60000) return;
+    const n = Math.floor((ms / 60000) * AWAY_KILLS_PER_MIN);
+    const band = bandForLevel(st.lv);
+    let xp = 0, gold = 0, ups = 0, kills = 0, elites = 0;
+    for (let i = 0; i < n; i++) {
+      const elite = (st.stats.kills + 1) % 12 === 0;
+      const r = onKill(elite);
+      if (!r) break;
+      onMobKill(elite ? band.elite : band.mobs[Math.floor(Math.random() * band.mobs.length)], elite);
+      kills++; if (elite) elites++;
+      xp += r.gained || 0; gold += r.gold || 0; ups += r.levelUps || 0;
+    }
+    if (!kills) return;
+    st.field.mapKills += kills;
+    store.save();
+    afterXp({ gained: xp, levelUps: ups });
+    updateHud();
+    if (st.field.mapKills >= MAP_CHANGE_KILLS) field.forceMapChange();
+    setTimeout(() => modal({ title: '⚔ 자리를 비운 동안', body: h('div', {},
+      h('p', {}, `${Math.round(ms / 60000)}분 동안 혼자 사냥했어요.`),
+      h('p', {}, `몬스터 ${kills}마리${elites ? ` (엘리트 ${elites})` : ''} · `, h('b', { class: 'gold' }, `+${xp}XP · +${gold}G`)),
+      huntXpLeft() <= 0 && h('p', { class: 'small muted' }, `사냥 경험치는 오늘 한도(${HUNT_XP_DAILY_CAP})까지만 받아요.`)) }), 500);
+  }
+  const seenTimer = setInterval(() => { if (!document.hidden) { s().seenAt = Date.now(); } }, 20000);
+
   // ── 일일 체크 / 앱 복귀 ─────────────────────────────
   function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
-    if (document.hidden) { scheduleTimerNotices(); return; }
+    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); return; }
+    awayHunt();
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     tick();
     syncHealth().then((r) => { if (r?.hearts) { toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); } });
@@ -1931,7 +1976,7 @@ export function runGame(root, onReset) {
 
   function destroy() {
     playBgm(null);
-    field.destroy(); clearInterval(achTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
+    field.destroy(); clearInterval(achTimer); clearInterval(seenTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
   }
 
@@ -1942,6 +1987,7 @@ export function runGame(root, onReset) {
   if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
   const first = dailyTick();
   handleEvents(evalWeeks());
+  awayHunt(); // 앱이 꺼졌다 다시 켜진 경우
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);
   // 새 주가 시작되면 지난주 리포트를 한 번 보여줌
   const wkNow = weekOf(dayKey());

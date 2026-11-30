@@ -352,3 +352,11 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .ach-bar i { background: #b8862a; } .ach-bar span { line-height: 12px; font-size: 11px; }
 .boss-preview { display: flex; gap: 10px; align-items: center; padding: 8px; margin-top: 8px; } .boss-preview p { margin: 2px 0; }
 .cal-wd.sun { color: #ff6b6b; } .cal-wd.sat { color: #6bb8ff; }
+/* 상태이상 옆에 전직·환생 표시 */
+.status-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
+.status-row .adv-chip { margin-top: 0; }
+/* 보스 칸 접기 */
+.boss-fold { background: transparent; border: 0; color: var(--gold); font-family: Galmuri11; font-size: 13px; padding: 0 4px; cursor: pointer; }
+.boss-mini { display: none; }
+.boss-panel.folded .boss-mini { display: block; }
+.boss-panel.folded .bar.boss, .boss-panel.folded .boss-time, .boss-panel.folded .boss-loc, .boss-panel.folded .boss-box > .row:last-child { display: none; }
