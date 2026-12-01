@@ -14,6 +14,8 @@ export function runOnboarding(root, onDone) {
   let i = 0;
 
   function go(n) { i = n; render(); }
+  // 클라우드 기록 대신 '새로 시작'을 고르면 바로 캐릭터 만들기로
+  window.addEventListener('hdg-newstart', () => { if (i === 0) go(1); });
   function render() {
     clear(root);
     const total = steps.length - 1;

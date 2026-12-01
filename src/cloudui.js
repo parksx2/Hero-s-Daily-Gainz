@@ -55,9 +55,15 @@ export async function askConflict(remote) {
   const local = store.s;
   if (!local) {
     const ok = await modal({ title: '☁ 클라우드 기록 발견', dismissable: false,
-      body: h('div', {}, card('클라우드', remote.summary || summarize(remote.data), fmt(remote.updated_at)), h('p', {}, '이 기록으로 이어할까요?')),
+      body: h('div', {}, card('클라우드', remote.summary || summarize(remote.data), fmt(remote.updated_at)), h('p', {}, '이 기록으로 이어할까요?'),
+        h('p', { class: 'small muted' }, '새로 시작하면 캐릭터를 다 만든 뒤 클라우드 기록이 새 기록으로 바뀌어요.')),
       actions: [{ label: '새로 시작', value: false }, { label: '불러오기', value: true, kind: 'primary' }] });
     if (ok) applyRemote(remote);
+    else {
+      // 새로 시작: 캐릭터 만들기로 넘어가고, 다 만들면 클라우드를 새 기록으로 덮어씀
+      try { localStorage.setItem('hdg.forceNextPush', '1'); } catch {}
+      window.dispatchEvent(new Event('hdg-newstart'));
+    }
     return;
   }
   const v = await modal({ title: '☁ 어떤 기록을 쓸까요?', dismissable: false, wide: true,

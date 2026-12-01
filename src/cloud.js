@@ -106,9 +106,13 @@ export async function signOut() { await googleLogout(); await sb.auth.signOut();
 
 // 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
 let pendingErr = null;
+const handledUrls = new Set();
 if (native()) {
   App.addListener('appUrlOpen', async ({ url }) => {
     if (!url || !url.startsWith(REDIRECT)) return;
+    // 같은 주소가 두 번 들어오는 경우가 있어서(앱 재개 + 새 인텐트) 한 번만 처리
+    if (handledUrls.has(url)) return;
+    handledUrls.add(url);
     try { await Browser.close(); } catch {}
     let code = null, err = null;
     try {
@@ -119,7 +123,11 @@ if (native()) {
     } catch { err = '로그인 주소를 읽지 못했어요'; }
     if (code) {
       const { error } = await sb.auth.exchangeCodeForSession(code);
-      if (error) err = error.message;
+      if (error) {
+        // 이미 로그인된 상태면(먼저 들어온 쪽이 처리함) 오류로 보지 않음
+        const { data } = await sb.auth.getSession();
+        if (!data.session) err = /verifier/i.test(error.message) ? '로그인이 중간에 끊겼어요. 다시 시도해 주세요' : error.message;
+      }
     }
     if (err) { pendingErr = err; authCbs.forEach((fn) => { try { fn('ERROR', null, err); } catch {} }); }
   });
