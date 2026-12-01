@@ -93,7 +93,8 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .ob-title { min-height: 90vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .logo { font-family: Galmuri14; line-height: 1.1; margin-bottom: 8px; }
 .logo .l1 { display: block; font-size: 45px; color: var(--gold); text-shadow: 3px 3px 0 #7a3b12, 6px 6px 0 var(--line); }
-.logo .l2 { display: block; font-size: 30px; letter-spacing: 6px; text-shadow: 3px 3px 0 var(--line); }
+.logo .l0 { display: block; font-size: 20px; letter-spacing: 2px; text-shadow: 2px 2px 0 var(--line); }
+.logo .l2 { display: block; font-size: 15px; letter-spacing: 3px; margin-top: 6px; color: #e8dcc8; text-shadow: 2px 2px 0 var(--line); }
 .title-heroes { display: flex; gap: 4px; margin: 24px 0 8px; }
 .sport-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
 .sport-card { border: 0; color: var(--text); display: flex; flex-direction: column; align-items: center; padding: 12px 4px; cursor: pointer; position: relative; font-family: inherit; }

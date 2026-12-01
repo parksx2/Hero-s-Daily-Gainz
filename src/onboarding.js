@@ -31,7 +31,7 @@ export function runOnboarding(root, onDone) {
     const heroes = h('div', { class: 'title-heroes' },
       Object.values(CLASSES).map((c, k) => heroCanvas({ body: `${c.body}_m`, weapon: c.weapons[0], scale: 3, frame: k })));
     return h('div', { class: 'ob-title' },
-      h('div', { class: 'logo' }, h('span', { class: 'l1' }, '득근'), h('span', { class: 'l2' }, '퀘스트')),
+      h('div', { class: 'logo' }, h('span', { class: 'l0' }, '용사는 오늘도'), h('span', { class: 'l1' }, '득근 중'), h('span', { class: 'l2' }, "HERO'S DAILY GAINZ")),
       h('p', { class: 'muted' }, '운동하면 캐릭터가 자란다.'),
       heroes,
       h('button', { class: 'btn primary big', onclick: () => go(1) }, '모험 시작'),

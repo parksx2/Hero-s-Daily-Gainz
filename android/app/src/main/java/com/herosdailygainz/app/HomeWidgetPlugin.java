@@ -1,4 +1,4 @@
-package com.example.fitquest;
+package com.herosdailygainz.app;
 
 import android.content.Context;
 import android.util.Base64;

@@ -1,4 +1,4 @@
-package com.example.fitquest;
+package com.herosdailygainz.app;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -20,7 +20,7 @@ import org.json.JSONObject;
 // 홈 화면 위젯 3종(작게 2x2 / 가로 4x1 / 크게 4x2)을 그림.
 // 날짜가 바뀌어도 앱을 안 열면 값이 안 바뀌니까, '오늘' 관련 표시는 여기서 현재 날짜로 다시 계산함
 public class WidgetRender {
-    static final String PREFS = "dukgeun_widget";
+    static final String PREFS = "hdg_widget";
     static final String HERO = "widget_hero.png";
     static final int KIND_SMALL = 0, KIND_WIDE = 1, KIND_LARGE = 2, KIND_TINY = 3;
     static final int[] DAY_IDS = { R.id.w_d0, R.id.w_d1, R.id.w_d2, R.id.w_d3, R.id.w_d4, R.id.w_d5, R.id.w_d6 };

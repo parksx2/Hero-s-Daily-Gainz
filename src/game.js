@@ -1691,9 +1691,9 @@ export function runGame(root, onReset) {
         ? h('div', {}, h('p', { class: 'small gold' }, `연결됨 · 마지막 동기화 ${hs.lastSync ? new Date(hs.lastSync).toLocaleString() : '-'}`),
           !(st.stats.heartsEarned > 0) && h('div', { class: 'small px-box', style: { padding: '8px', margin: '6px 0' } },
             h('b', {}, '💡 계속 0개라면'),
-            h('p', {}, '득근 퀘스트는 헬스 커넥트에 모인 기록만 읽어요. 삼성 헬스·갤럭시 워치 기록이 헬스 커넥트로 넘어가야 해요.'),
+            h('p', {}, '용사는 오늘도 득근 중는 헬스 커넥트에 모인 기록만 읽어요. 삼성 헬스·갤럭시 워치 기록이 헬스 커넥트로 넘어가야 해요.'),
             h('p', {}, '① 삼성 헬스 앱 → 오른쪽 위 ⋮ → 설정 → 헬스 커넥트 → 걸음 수·운동·거리 "쓰기" 허용'),
-            h('p', {}, '② 아래 "권한 설정"에서 득근 퀘스트의 읽기 권한이 켜져 있는지 확인'),
+            h('p', {}, '② 아래 "권한 설정"에서 용사는 오늘도 득근 중의 읽기 권한이 켜져 있는지 확인'),
             h('p', { class: 'muted' }, '다른 앱의 권한은 보안상 이 앱이 대신 켤 수 없어서 직접 켜야 해요.')),
           h('div', { class: 'row' }, h('button', { class: 'btn sm primary', onclick: sync }, '지금 가져오기'), h('button', { class: 'btn sm', onclick: () => openHealthSettings() }, '권한 설정')))
         : h('button', { class: 'btn primary', onclick: async () => {

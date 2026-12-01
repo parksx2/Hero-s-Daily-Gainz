@@ -1,4 +1,4 @@
-package com.example.fitquest;
+package com.herosdailygainz.app;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

@@ -8,7 +8,7 @@ import { HEART } from './data.js';
 import { dbg } from './debuglog.js';
 
 const PERMS = ['READ_WORKOUTS', 'READ_STEPS', 'READ_DISTANCE', 'READ_ACTIVE_CALORIES'];
-// 헬스 커넥트 운동 종류 → 득근 퀘스트 종목 (달력·주간 목표에 반영)
+// 헬스 커넥트 운동 종류 → 용사는 오늘도 득근 중 종목 (달력·주간 목표에 반영)
 const TYPE_TO_SPORT = {
   RUNNING: 'run', RUNNING_TREADMILL: 'run', SWIMMING_POOL: 'swim', SWIMMING_OPEN_WATER: 'swim', TENNIS: 'tennis', BADMINTON: 'badminton',
 };
@@ -44,7 +44,7 @@ export async function connectHealth() {
     const vals = Array.isArray(pm) ? pm.flatMap((x) => Object.values(x)) : Object.values(pm);
     dbg('hc', `권한 결과 ${JSON.stringify(pm)}`);
     const granted = vals.some(Boolean);
-    if (!granted) return { ok: false, msg: '권한을 허용하지 않았어요. 헬스 커넥트 앱에서 득근 퀘스트 권한을 켜주세요.', settings: true };
+    if (!granted) return { ok: false, msg: '권한을 허용하지 않았어요. 헬스 커넥트 앱에서 용사는 오늘도 득근 중 권한을 켜주세요.', settings: true };
     const s = store.s;
     s.hc.on = true;
     // 연결한 날 이전 기록은 하트로 안 바꿈 (오늘 0시부터)

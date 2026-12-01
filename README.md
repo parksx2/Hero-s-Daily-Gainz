@@ -1,4 +1,4 @@
-# 득근 퀘스트 (1차 버전)
+# 용사는 오늘도 득근 중 (Hero's Daily Gainz)
 
 운동하면 도트 캐릭터가 자라는 안드로이드 앱. 웹 기술(Vite) + Capacitor로 만들어서 나중에 iOS(하이브리드)로도 그대로 확장 가능.
 
@@ -10,7 +10,7 @@ npm run dev            # 브라우저에서 미리보기 (휴대폰도 같은 �
 
 ## 폰에 설치 (Android Studio 없이)
 GitHub Actions에서 수동으로 실행하면 APK를 빌드해요 (Actions → "Android APK 빌드" → Run workflow).
-1. 저장소의 **Releases → "최신 테스트 빌드"** 에서 `dukgeun-quest-debug.apk` 다운로드 (폰 브라우저로 바로 가능)
+1. 저장소의 **Releases → "최신 테스트 빌드"** 에서 `heros-daily-gainz-debug.apk` 다운로드 (폰 브라우저로 바로 가능)
 2. 설치 시 "출처를 알 수 없는 앱 허용"
 - 빌드 진행 상황: 저장소의 **Actions** 탭
 
@@ -19,7 +19,7 @@ GitHub Actions에서 수동으로 실행하면 APK를 빌드해요 (Actions → 
 2. `npm run android:sync` (웹 빌드 → android 폴더로 복사)
 3. `npm run android:open` → Android Studio에서 ▶ Run (실기기 USB 연결) 또는 Build > Build APK
 - 위치 권한(ACCESS_FINE/COARSE_LOCATION)은 이미 AndroidManifest에 들어 있음
-- 패키지명: `capacitor.config.json`의 `appId` (현재 com.example.fitquest → 출시 전 변경)
+- 패키지명: `capacitor.config.json`의 `appId` (com.herosdailygainz.app)
 
 ## 폴더 구조
 - `src/data.js` — **밸런스 숫자 전부 여기** (경험치, 보상, 전직 레벨, 체력 감소, 운동 종목, 직업/무기, 몬스터)

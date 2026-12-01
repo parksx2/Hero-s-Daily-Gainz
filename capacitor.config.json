@@ -1,6 +1,6 @@
 {
-  "appId": "com.example.fitquest",
-  "appName": "득근 퀘스트",
+  "appId": "com.herosdailygainz.app",
+  "appName": "용사는 오늘도 득근 중",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#1a0f14",

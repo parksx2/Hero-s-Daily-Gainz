@@ -8,9 +8,9 @@ import { sound } from './audio.js';
 
 // 알림음 채널 (안드로이드는 채널별로 소리가 정해짐)
 const CHANNELS = {
-  pixel: { id: 'fq_dot', name: '득근 퀘스트 (도트 알림음)', sound: 'dot_alert.wav', importance: 4 },
-  default: { id: 'fq_default', name: '득근 퀘스트 (기본 알림음)', importance: 4 },
-  silent: { id: 'fq_silent', name: '득근 퀘스트 (무음)', importance: 2 },
+  pixel: { id: 'fq_dot', name: '용사는 오늘도 득근 중 (도트 알림음)', sound: 'dot_alert.wav', importance: 4 },
+  default: { id: 'fq_default', name: '용사는 오늘도 득근 중 (기본 알림음)', importance: 4 },
+  silent: { id: 'fq_silent', name: '용사는 오늘도 득근 중 (무음)', importance: 2 },
 };
 let channelsReady = false;
 async function ensureChannels() {

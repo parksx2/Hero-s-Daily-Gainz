@@ -26,8 +26,8 @@ async function ensurePermission() {
     await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }).catch(() => {});
     st = await locationPermission();
   }
-  if (st === 'denied') throw new Error('위치 권한이 거부됐어요. 폰 설정 > 앱 > 득근 퀘스트 > 권한에서 위치를 "허용"으로 바꿔주세요.');
-  if (st === 'approx') throw new Error('"대략적인 위치"만 허용돼 있어요. 폰 설정 > 앱 > 득근 퀘스트 > 권한 > 위치에서 "정확한 위치 사용"을 켜주세요.');
+  if (st === 'denied') throw new Error('위치 권한이 거부됐어요. 폰 설정 > 앱 > 용사는 오늘도 득근 중 > 권한에서 위치를 "허용"으로 바꿔주세요.');
+  if (st === 'approx') throw new Error('"대략적인 위치"만 허용돼 있어요. 폰 설정 > 앱 > 용사는 오늘도 득근 중 > 권한 > 위치에서 "정확한 위치 사용"을 켜주세요.');
 }
 
 // 가장 정확한 위치를 잡기 위해 몇 초간 여러 번 측정해서 제일 좋은 값을 씀

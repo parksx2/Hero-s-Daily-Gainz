@@ -78,7 +78,7 @@ export async function startTracking() {
   }
   if (native()) {
     watcherId = await BackgroundGeolocation.addWatcher({
-      backgroundTitle: '득근 퀘스트 · 보스 사냥 중',
+      backgroundTitle: '용사는 오늘도 득근 중 · 보스 사냥 중',
       backgroundMessage: b.mode === 'move' ? '달린 거리와 시간을 기록하고 있어요' : `${b.place.name}에서 운동 중인지 확인하고 있어요`,
       requestPermissions: true, stale: false, distanceFilter: b.mode === 'move' ? 5 : 0,
     }, (loc, err) => {
