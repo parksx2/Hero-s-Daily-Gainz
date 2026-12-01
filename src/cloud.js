@@ -119,7 +119,7 @@ export async function signInGuest() {
   const { error } = await sb.auth.signInAnonymously();
   if (error) { loginPending = false; throw error; }
 }
-export async function signOut() { googleLogout(); setMeta({}); await sb.auth.signOut({ scope: 'local' }); }
+export async function signOut() { try { await (await import('./push.js')).dropPushToken(); } catch {} googleLogout(); setMeta({}); await sb.auth.signOut({ scope: 'local' }); }
 
 // 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
 let pendingErr = null;

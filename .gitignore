@@ -9,3 +9,6 @@ dist/
 # 서명 키는 저장소에 올리지 않음
 *.keystore
 *.jks
+
+# Firebase 설정 (CI에서 Secret으로 넣음)
+android/app/google-services.json

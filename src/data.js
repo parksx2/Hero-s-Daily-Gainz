@@ -394,6 +394,11 @@ SHOP.push(
   { id: 'd_aura_emerald', kind: 'aura', aura: 'emerald', name: '에메랄드 오라', drop: true, desc: '보스 상자 전용' },
   { id: 'd_aura_sunset', kind: 'aura', aura: 'sunset', name: '노을 오라', drop: true, desc: '보스 상자 전용' },
   { id: 'd_aura_ocean', kind: 'aura', aura: 'ocean', name: '심해 오라', drop: true, desc: '보스 상자 전용' },
+  // 레이드 첫 토벌 전용 (상점·보스 상자에서는 안 나옴)
+  { id: 'r_aura_infernal', kind: 'aura', aura: 'infernal', name: '업화 오라', drop: true, raid: 'raid30', desc: '레이드 「쌍두 대악마」 첫 토벌 전용' },
+  { id: 'r_aura_kraken', kind: 'aura', aura: 'kraken', name: '심해왕 오라', drop: true, raid: 'raid60', desc: '레이드 「심해의 크라켄 왕」 첫 토벌 전용' },
+  { id: 'r_aura_shogun', kind: 'aura', aura: 'shogun', name: '무사왕 오라', drop: true, raid: 'raid90', desc: '레이드 「불멸의 무사왕」 첫 토벌 전용' },
+  { id: 'r_aura_golden', kind: 'aura', aura: 'golden', name: '황금 대요괴 오라', drop: true, raid: 'raid120', desc: '레이드 「황금 대요괴」 첫 토벌 전용' },
   { id: 'd_trail_bubble', kind: 'trail', trail: 'bubble', name: '물방울 발자국', drop: true, desc: '보스 상자 전용' },
   { id: 'd_trail_sakura', kind: 'trail', trail: 'sakura', name: '벚꽃잎 발자국', drop: true, desc: '보스 상자 전용' },
   { id: 'd_trail_sparkle', kind: 'trail', trail: 'sparkle', name: '반짝이 발자국', drop: true, desc: '보스 상자 전용' },
@@ -416,7 +421,7 @@ export const SHOP_UNLOCK = {
   w_golden: 40, w_lavish: 30, w_shadow_sword: 60, w_shadow_bow: 60, w_gold_staff: 60, w_frost_sword: 25, w_flame_sword: 25, w_venom_sword: 35,
   aura_white: 30, aura_black: 50, trail_rainbow: 25, trail_fire: 10,
 };
-export const DROP_POOL = SHOP.filter((x) => x.drop).map((x) => x.id);
+export const DROP_POOL = SHOP.filter((x) => x.drop && !x.raid).map((x) => x.id);
 
 export const shopItem = (id) => SHOP.find((x) => x.id === id);
 
@@ -486,6 +491,8 @@ export const RAIDS = [
 ];
 export const RAID_MAX = 4;
 export const raidById = (id) => RAIDS.find((r) => r.id === id);
+export const raidItemFor = (id) => SHOP.find((x) => x.raid === id);
+export const RAID_MVP_BONUS = 0.5; // MVP(가장 오래 버틴 사람)는 골드 +50%
 export const raidHp = (r) => Math.round(r.need * r.min * 0.85); // 사람·분
 export const raidDrainPerMin = (r, inCount) => (70 / r.min) * (r.need / Math.max(1, inCount)); // 내 체력 감소 / 분
 export function raidReward(r) { return { xp: Math.round(r.min * BOSS.xpPerMin * 2.5), gold: Math.round(r.min * 1.5) + 30, hearts: r.need }; }

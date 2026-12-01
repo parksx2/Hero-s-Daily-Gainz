@@ -1,0 +1,70 @@
+// 용사는 오늘도 득근 중 — 푸시 알림 보내기 (Supabase Edge Function, 이름: push)
+// Database Webhook이 부름: raid_members INSERT(초대) / raids UPDATE(시작) / friendships INSERT·UPDATE(친구 요청·수락)
+// 필요한 Secrets: FCM_SERVICE_ACCOUNT (Firebase 서비스 계정 JSON 전체), HOOK_SECRET (웹훅 헤더 x-hook-secret 과 같은 값)
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const SA = JSON.parse(Deno.env.get('FCM_SERVICE_ACCOUNT') ?? '{}');
+const HOOK = Deno.env.get('HOOK_SECRET') ?? '';
+const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+const RAID_NAMES: Record<string, string> = { raid30: '쌍두 대악마', raid60: '심해의 크라켄 왕', raid90: '불멸의 무사왕', raid120: '황금 대요괴' };
+
+// 구글 OAuth 토큰 (서비스 계정 JWT → access token), 50분 캐시
+let cached: { token: string; exp: number } | null = null;
+const b64url = (b: ArrayBuffer | string) => btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function accessToken() {
+  if (cached && cached.exp > Date.now()) return cached.token;
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64url(JSON.stringify({ iss: SA.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const pem = SA.private_key.replace(/-----[^-]+-----/g, '').replace(/\s/g, '');
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${head}.${claim}`));
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${head}.${claim}.${b64url(sig)}` });
+  const j = await r.json();
+  if (!j.access_token) throw new Error(`google token: ${JSON.stringify(j)}`);
+  cached = { token: j.access_token, exp: Date.now() + 50 * 60000 };
+  return j.access_token;
+}
+
+async function sendTo(userIds: string[], title: string, body: string, data: Record<string, string>) {
+  if (!userIds.length) return 0;
+  const { data: rows } = await sb.from('push_tokens').select('token').in('user_id', userIds);
+  if (!rows?.length) return 0;
+  const at = await accessToken();
+  let sent = 0;
+  for (const { token } of rows) {
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${SA.project_id}/messages:send`, {
+      method: 'POST', headers: { authorization: `Bearer ${at}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: { token, notification: { title, body }, data, android: { priority: 'high', notification: { channel_id: 'fq_push' } } } }),
+    });
+    if (r.ok) sent++;
+    else if (r.status === 404 || r.status === 400) await sb.from('push_tokens').delete().eq('token', token); // 지워진 앱·잘못된 토큰
+  }
+  return sent;
+}
+const nick = async (id: string) => (await sb.from('profiles').select('nickname').eq('user_id', id).maybeSingle()).data?.nickname || '친구';
+
+Deno.serve(async (req) => {
+  if (HOOK && req.headers.get('x-hook-secret') !== HOOK) return new Response('forbidden', { status: 401 });
+  const { table, type, record, old_record } = await req.json();
+  let sent = 0;
+  try {
+    if (table === 'raid_members' && type === 'INSERT' && record.status === 'invited') {
+      const { data: r } = await sb.from('raids').select('*').eq('id', record.raid_id).single();
+      if (r) sent = await sendTo([record.user_id], '✉ 레이드 초대장', `${await nick(r.host)}님이 「${RAID_NAMES[r.boss] || '레이드 보스'}」(${r.minutes}분 · ${r.need}명) 토벌에 초대했어요`, { kind: 'raid', raid: r.id });
+    }
+    if (table === 'raids' && type === 'UPDATE' && record.status === 'active' && old_record?.status !== 'active') {
+      const { data: ms } = await sb.from('raid_members').select('user_id, status').eq('raid_id', record.id);
+      const ids = (ms || []).filter((m) => m.status === 'accepted' && m.user_id !== record.host).map((m) => m.user_id);
+      sent = await sendTo(ids, '⚔ 레이드 시작!', `${await nick(record.host)}님이 「${RAID_NAMES[record.boss] || '레이드 보스'}」 토벌을 시작했어요. 지금 입장하세요!`, { kind: 'raid', raid: record.id });
+    }
+    if (table === 'friendships' && type === 'INSERT') {
+      sent = await sendTo([record.addressee], '👥 친구 요청', `${await nick(record.requester)}님이 친구 요청을 보냈어요`, { kind: 'friend' });
+    }
+    if (table === 'friendships' && type === 'UPDATE' && record.status === 'accepted' && old_record?.status !== 'accepted') {
+      sent = await sendTo([record.requester], '👥 친구가 됐어요', `${await nick(record.addressee)}님이 친구 요청을 수락했어요`, { kind: 'friend' });
+    }
+  } catch (e) { return new Response(JSON.stringify({ error: String(e) }), { status: 500 }); }
+  return new Response(JSON.stringify({ ok: true, sent }), { headers: { 'content-type': 'application/json' } });
+});

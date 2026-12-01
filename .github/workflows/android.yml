@@ -30,7 +30,10 @@ jobs:
           VITE_KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
           VITE_KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          # 푸시 알림(FCM): Secret GOOGLE_SERVICES_JSON(파일 내용 그대로)이 있으면 넣고 앱에서 푸시를 켬
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; export VITE_FCM_ENABLED=1; echo "푸시 알림 켬"; else echo "::notice::GOOGLE_SERVICES_JSON Secret이 없어 푸시 알림 없이 빌드"; fi
           npm ci
           npm run build
           npx cap sync android

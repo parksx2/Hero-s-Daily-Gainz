@@ -1,6 +1,6 @@
 // 업적 목록. 업적마다 진행도(현재 값)와 목표, 보상 골드, 칭호가 있음.
 // hidden: true 는 얻기 전까지 '???' 로 보이는 숨은 업적 (진행도는 플래그 0/1)
-import { SPORTS, EXERCISES, BOSS_DEX, MOB_NAMES, SHOP, MAX_LV } from './data.js';
+import { RAIDS, SPORTS, EXERCISES, BOSS_DEX, MOB_NAMES, SHOP, MAX_LV } from './data.js';
 
 const allEx = () => Object.entries(EXERCISES).flatMap(([sp, list]) => list.map((n) => `${sp}:${n}`));
 export const TOTAL_EX = allEx().length;
@@ -91,6 +91,11 @@ export const ACH = [
     ['첫 친구', '우정의 파티', '인싸 용사'], [10, 30, 100], '레이드', (g) => `친구 ${g}명 맺기`),
   ...ladder('raid', '레이드 토벌', '번', [1, 5, 20], (s) => st(s, 'raidClears'),
     ['레이드 입문', '레이드 베테랑', '레이드 영웅'], [50, 150, 500], '레이드', (g) => `레이드 보스 ${g}번 토벌`),
+  ...ladder('mvp', '레이드 MVP', '번', [1, 10], (s) => st(s, 'raidMvp'), ['레이드 MVP', '레이드의 에이스'], [30, 200], '레이드', (g) => `레이드에서 가장 오래 버틴 MVP ${g}번`),
+  { id: 'dex_raid_all', cat: '도감', name: '레이드 도감 완성', desc: `레이드 보스 ${RAIDS.length}종 모두 토벌`, goal: RAIDS.length, fn: (s) => Object.keys(s.dex?.raids || {}).length, title: '레이드 정복자', gold: 500, unit: '종' },
+  // ── 숙련: 보스마다 5번 / 레이드 보스마다 3번 ──
+  ...BOSS_DEX.map((b) => ({ id: `m_${b.id}`, cat: '숙련', name: `${b.name} 숙련`, desc: `「${b.name}」 5번 처치`, goal: 5, fn: (s) => s.dex?.bosses?.[b.id]?.kills || 0, title: `${b.name} 사냥꾼`, gold: 30, unit: '번' })),
+  ...RAIDS.map((r) => ({ id: `m_${r.id}`, cat: '숙련', name: `${r.name} 숙련`, desc: `레이드 「${r.name}」 3번 토벌`, goal: 3, fn: (s) => s.dex?.raids?.[r.id]?.kills || 0, title: `${r.name} 토벌대`, gold: 150, unit: '번' })),
   // ── 숨은 업적 ──
   ...[
     ['raid4', '완전체 파티', '4명이 함께 레이드 토벌', '완전체 파티'],
@@ -127,4 +132,4 @@ export const ACH = [
   ].map(([k, name, desc, title]) => ({ id: `h_${k}`, flag: k, cat: '숨은 업적', hidden: true, name, desc, goal: 1, fn: (s) => flag(s, k), title, gold: 50, unit: '' })),
 ];
 export const achById = (id) => ACH.find((a) => a.id === id);
-export const ACH_CATS = ['꾸준함', '운동량', '경기', '레이드', '보스·사냥', '도감', '성장', '생활', '수집', '섭렵', '숨은 업적'];
+export const ACH_CATS = ['꾸준함', '운동량', '경기', '레이드', '보스·사냥', '도감', '숙련', '성장', '생활', '수집', '섭렵', '숨은 업적'];

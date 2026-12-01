@@ -108,4 +108,8 @@ export async function setMyRaid(raidId, patch) {
   must(await sb.from('raid_members').update({ ...patch, updated_at: new Date().toISOString() }).eq('raid_id', raidId).eq('user_id', u.id));
 }
 export async function setRaid(raidId, patch) { must(await sb.from('raids').update(patch).eq('id', raidId)); }
-export async function startRaid(raidId) { must(await sb.from('raids').update({ status: 'active', start_at: new Date().toISOString() }).eq('id', raidId)); }
+export async function startRaid(raidId) {
+  must(await sb.from('raids').update({ status: 'active', start_at: new Date().toISOString() }).eq('id', raidId));
+  // 참가자 줄을 한 번 건드려서, 앱을 켜둔 친구에게 '시작' 신호가 바로 가게 (실시간)
+  await sb.from('raid_members').update({ updated_at: new Date().toISOString() }).eq('raid_id', raidId);
+}

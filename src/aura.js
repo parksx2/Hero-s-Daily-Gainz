@@ -21,6 +21,11 @@ export const AURA_PALETTES = {
   ocean: { main: '#2f8fd4', light: '#b8f0ff', deep: '#0d2f6b' },
   neon: { main: '#3dffd8', light: '#ff5af0', deep: '#2a1a6b' },
   sunrise: { main: '#ffb02e', light: '#fff2c4', deep: '#e04a3a' },
+  // 레이드 전용
+  infernal: { main: '#ff3d2e', light: '#ffd27a', deep: '#4a0606' },
+  kraken: { main: '#3a6bff', light: '#7dffe8', deep: '#1a0a4a' },
+  shogun: { main: '#e8e8f0', light: '#ff4a5a', deep: '#3a3a4a' },
+  golden: { main: '#ffe14a', light: '#ffffff', deep: '#c27a00' },
   // 직업 기본색
   ember: { main: '#ff9f3d', light: '#ffe0a0', deep: '#b5481a' },
   blaze: { main: '#ff5a3d', light: '#ffc9a8', deep: '#8a1c12' },

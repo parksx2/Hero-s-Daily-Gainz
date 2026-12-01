@@ -92,6 +92,7 @@ export function wireAuth(onChange) {
       const u = await getUser();
       toast(`로그인했어요${u?.email ? ` (${u.email})` : ''}`, 'good');
       onChange?.();
+      import('./push.js').then((m) => m.initPush()).catch(() => {});
       await syncCloud({ silent: false });
     }
     if (ev === 'SIGNED_OUT') onChange?.();

@@ -32,6 +32,7 @@ import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 import { syncWidget } from './widget.js';
 import { createRaidUI } from './raidui.js';
+import { initPush, onPushOpen } from './push.js';
 import { getUser, userLabel, signOut, push, pushIfNeeded, lastSyncAt, fetchRemote, deleteAccount } from './cloud.js';
 import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
@@ -40,7 +41,7 @@ import {
   onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
-import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, HEART, MATCH_SPORTS } from './data.js';
+import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
 
@@ -1286,6 +1287,8 @@ export function runGame(root, onReset) {
   }
   const achTimer = setInterval(achLoop, 1500);
   // 친구·레이드
+  initPush();
+  onPushOpen(() => { tab = 'party'; refreshTab(); });
   const raidUI = createRaidUI({ bossFace, afterXp, updateHud, refreshTab: () => refreshTab(), getTab: () => tab, sfx, field, openField: () => { tab = 'field'; refreshTab(); } });
   raidSlot.append(raidUI.panel);
 
@@ -1789,8 +1792,21 @@ export function runGame(root, onReset) {
     const mobs = Object.keys(MOB_NAMES);
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '📖 도감'), h('button', { class: 'btn sm', onclick: () => openTab('char') }, '← 캐릭터')),
-      h('div', { class: 'chips' }, [['boss', `보스 ${Object.keys(st.dex.bosses).length}/${BOSS_DEX.length}`], ['mob', `몬스터 ${mobs.filter((m) => st.dex.mobs[m]).length}/${mobs.length}`]].map(([k, l]) => h('button', { class: `chip ${dexView === k ? 'on' : ''}`, onclick: () => { dexView = k; refreshTab(); } }, l))),
-      dexView === 'boss'
+      h('div', { class: 'chips' }, [['boss', `보스 ${Object.keys(st.dex.bosses).length}/${BOSS_DEX.length}`], ['raid', `레이드 ${Object.keys(st.dex.raids || {}).length}/${RAIDS.length}`], ['mob', `몬스터 ${mobs.filter((m) => st.dex.mobs[m]).length}/${mobs.length}`]].map(([k, l]) => h('button', { class: `chip ${dexView === k ? 'on' : ''}`, onclick: () => { dexView = k; refreshTab(); } }, l))),
+      dexView === 'raid'
+        ? h('div', {},
+          h('p', { class: 'small muted' }, '친구와 함께 잡는 레이드 보스예요. 처음 토벌하면 그 보스 전용 오라를 받아요.'),
+          h('div', { class: 'dex-grid' }, RAIDS.map((r) => {
+            const rec = st.dex.raids?.[r.id];
+            const item = raidItemFor(r.id);
+            return h('div', { class: `dex-card px-box ${rec ? 'got' : ''}` },
+              h('div', { class: 'dex-face' }, rec ? bossFace(r.boss, 2) : h('span', { class: 'dex-q' }, '?')),
+              h('b', { class: 'small' }, rec ? r.name : '???'),
+              h('span', { class: 'small muted' }, `${r.min}분 · ${r.need}명`),
+              h('span', { class: 'small' }, rec ? `${rec.kills}번 토벌 · 첫 ${rec.first.slice(5).replace('-', '/')}` : `첫 토벌 보상: ${item?.name || '-'}`),
+              rec?.party?.length ? h('span', { class: 'small muted' }, `함께: ${rec.party.join(', ')}`) : null);
+          })))
+        : dexView === 'boss'
         ? h('div', {},
           h('p', { class: 'small muted' }, `보스는 종목과 도전 시간(러닝은 거리)마다 달라요. 처음 쓰러뜨리면 +${BOSS_FIRST_GOLD}G와 보스 상자를 확정으로 줘요.`),
           Object.keys(SPORTS).map((sp) => h('div', {}, h('label', {}, SPORTS[sp].name), h('div', { class: 'dex-grid' }, BOSS_DEX.filter((b) => b.sport === sp).map(bossCard)))))
@@ -1905,7 +1921,7 @@ export function runGame(root, onReset) {
       }
       if (it.kind === 'weapon' && it.for !== cls.attack) return h('span', { class: 'small muted' }, owns(it.id) ? '보유 · 이 직업은 못 들어요' : `${{ melee: '전사·도적', arrow: '궁수', magic: '마법사' }[it.for]} 전용`);
       if (!owns(it.id)) {
-        if (it.drop) return h('span', { class: 'small muted' }, '🎁 보스 상자');
+        if (it.drop) return h('span', { class: 'small muted' }, it.raid ? '⚔ 레이드' : '🎁 보스 상자');
         const l = lockLv(it);
         if (l) return h('span', { class: 'small muted' }, `🔒 Lv.${l}`);
         const can = it.hearts ? (st.hearts || 0) >= it.hearts : st.gold >= it.price;
