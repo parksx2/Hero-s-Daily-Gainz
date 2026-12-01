@@ -41,7 +41,7 @@ import {
   onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
-import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
+import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, exGroups, allExOf, groupOf, groupList, addCustomEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
 
@@ -686,8 +686,7 @@ export function runGame(root, onReset) {
     let cardio = isCardioEx('gym', chosen?.name) ? chosen.name : null;
     let cardioMin = 30;
     const body = h('div', {});
-    const customKey = (p) => `gym@${p}`;
-    const exOf = (p) => [...GYM_PARTS[p], ...(st.customEx[customKey(p)] || [])];
+    const exOf = (p) => exGroups('gym')[p] || [];
     const defV = (name) => {
       const saved = st.setInput[exKey('gym', name)]; const fs = fieldsFor('gym', name);
       const last = lastSession('gym', name);
@@ -725,33 +724,19 @@ export function runGame(root, onReset) {
       clear(body);
       if (ids.length > 1) body.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
       if (sport !== 'gym') {
-        const list = [...(EXERCISES[sport] || []), ...(st.customEx[sport] || [])];
-        const input = h('input', { class: 'input', placeholder: '직접 추가', maxlength: 16 });
-        body.append(h('div', { class: 'chips' }, list.map((name) => {
-          const sets = setsToday(sport, name).length;
-          return h('button', { class: `chip ${chosen?.sport === sport && chosen?.name === name ? 'on' : ''}`, onclick: () => { chosen = { sport, name }; paint(); } }, name, sets ? ` (${sets})` : '');
-        })), h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: () => {
-          const v = input.value.trim(); if (!v) return;
-          st.customEx[sport] = [...new Set([...(st.customEx[sport] || []), v])];
-          chosen = { sport, name: v }; store.save(); paint();
-        } }, '추가')));
+        body.append(
+          groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } }),
+          customAdder(sport, { group: chosen?.sport === sport ? groupOf(sport, chosen.name) : '기타', onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
       // 헬스: 부위 탭
       body.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, (st.routines[p] || []).length && p !== '유산소' ? ` (${st.routines[p].length})` : ''))));
-      const input = h('input', { class: 'input', placeholder: `${part} 운동 직접 추가`, maxlength: 16 });
-      const addCustom = () => {
-        const v = input.value.trim(); if (!v) return;
-        st.customEx[customKey(part)] = [...new Set([...(st.customEx[customKey(part)] || []), v])];
-        store.save();
-        if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 });
-        paint();
-      };
+      const adder = () => customAdder('gym', { group: part, fixedGroup: true, onAdded: (v) => { if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 }); paint(); } });
       if (part === '유산소') {
         body.append(
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
           h('div', { class: 'chips' }, exOf(part).map((name) => h('button', { class: `chip ${cardio === name ? 'on' : ''}`, onclick: () => { cardio = name; paint(); } }, name))),
-          h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: addCustom }, '추가')),
+          adder(),
           !!cardio && h('div', {},
             h('label', {}, `${cardio} 시간 = 보스를 잡을 시간`),
             h('div', { class: 'chips' }, [10, 15, 20, 30, 45, 60].map((m) => h('button', { class: `chip ${cardioMin === m ? 'on' : ''}`, onclick: () => { cardioMin = m; paint(); } }, `${m}분`))),
@@ -773,7 +758,7 @@ export function runGame(root, onReset) {
             paint();
           } }, name, n ? ` (${n})` : '');
         })),
-        h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: addCustom }, '추가')),
+        adder(),
       );
     }
     paint();
@@ -1057,6 +1042,29 @@ export function runGame(root, onReset) {
     toast(`${SPORTS[id].name} 보스 사냥 시작! 끝나고 떠나면 자동 정산`, 'good');
   }
 
+  // ── 분류별 운동 칩 + 직접 추가 (모든 종목 공통) ──
+  function groupedChips(sport, { isOn, onPick, badge } = {}) {
+    const groups = exGroups(sport);
+    return h('div', { class: 'ex-groups' }, Object.entries(groups).filter(([, list]) => list.length).map(([g, list]) => h('div', { class: 'ex-group' },
+      h('div', { class: 'small muted ex-g' }, g),
+      h('div', { class: 'chips' }, list.map((name) => h('button', { class: `chip ${isOn?.(name) ? 'on' : ''}`, onclick: () => onPick?.(name) }, name, badge?.(name) || ''))))));
+  }
+  function customAdder(sport, { group, onAdded, fixedGroup = false } = {}) {
+    const gs = groupList(sport).filter((g) => !(sport === 'gym' && g === '유산소' && !fixedGroup));
+    let g = group && groupList(sport).includes(group) ? group : '기타';
+    const input = h('input', { class: 'input', placeholder: '직접 추가 (운동 이름)', maxlength: 16 });
+    const chipsBox = h('div', { class: 'chips add-g' });
+    const paintG = () => { clear(chipsBox); if (fixedGroup) return; chipsBox.append(h('span', { class: 'small muted' }, '분류'), ...gs.map((x) => h('button', { class: `chip sm ${g === x ? 'on' : ''}`, onclick: () => { g = x; paintG(); } }, x))); };
+    paintG();
+    const add = () => {
+      const v = input.value.trim(); if (!v) return;
+      addCustomEx(s().customEx, sport, g, v); store.save();
+      toast(`${v} → ${SPORTS[sport].name} · ${g}에 추가했어요`, 'good');
+      onAdded?.(v, g);
+    };
+    return h('div', { class: 'custom-add px-box' }, chipsBox, h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: add }, '추가')));
+  }
+
   // 러닝 보스: 그 시간 동안 헬스 커넥트에 기록된 러닝이 있으면, GPS보다 길 때 그 거리·시간으로 인정
   async function hcAdjustRun(b) {
     if (b.mode !== 'move') return null;
@@ -1147,7 +1155,6 @@ export function runGame(root, onReset) {
     const isMatch = MATCH_SPORTS.includes(sport);
     const watch = h('p', { class: 'small muted' }, '⌚ 워치·폰 기록 확인 중…');
     const body = h('div', {});
-    const input = h('input', { class: 'input', placeholder: '직접 추가', maxlength: 16 });
     let hc = null;
     // 수영: 오늘 헤엄친 거리 (워치 기록이 없으면 직접). 세트로 남긴 m가 있으면 그 합으로 먼저 채움
     const isSwim = sport === 'swim';
@@ -1162,7 +1169,6 @@ export function runGame(root, onReset) {
     });
     function paint() {
       clear(body);
-      const list = [...(EXERCISES[sport] || []), ...(st.customEx[sport] || [])];
       body.append(
         h('p', { class: 'small' }, `${SPORTS[sport].name}${info.placeName ? ` · ${info.placeName}` : ''} · ${info.min}분${info.km ? ` · ${info.km}km` : ''}`),
         watch,
@@ -1170,11 +1176,8 @@ export function runGame(root, onReset) {
         isSwim && stepper({ value: swimM, step: 25, unit: 'm', onchange: (v) => { swimM = v; swimTouched = true; } }),
         isSwim && h('p', { class: 'small muted' }, hc?.found && hc.km ? '워치 기록으로 채웠어요. 다르면 고쳐도 돼요.' : '워치 기록이 없으면 대략 몇 m 했는지 적어주세요. (25m 레인 4번 = 100m)'),
         h('label', {}, '오늘 한 것 (여러 개 골라도 돼요)'),
-        h('div', { class: 'chips' }, list.map((n) => h('button', { class: `chip ${picked.has(n) ? 'on' : ''}`, onclick: () => { picked.has(n) ? picked.delete(n) : picked.add(n); paint(); } }, n))),
-        h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: () => {
-          const v = input.value.trim(); if (!v) return;
-          st.customEx[sport] = [...new Set([...(st.customEx[sport] || []), v])]; picked.add(v); input.value = ''; store.save(); paint();
-        } }, '추가')),
+        groupedChips(sport, { isOn: (n) => picked.has(n), onPick: (n) => { picked.has(n) ? picked.delete(n) : picked.add(n); paint(); } }),
+        customAdder(sport, { onAdded: (v) => { picked.add(v); paint(); } }),
       );
       if (isMatch) {
         body.append(h('label', {}, '경기 결과'),
@@ -1668,7 +1671,7 @@ export function runGame(root, onReset) {
     // 헬스 (유산소 제외)
     const gs = sets.filter((e) => e.sport === 'gym' && !isCardioEx('gym', e.ex) && !e.v.tag);
     const parts = {}; const exs = {};
-    for (const e of gs) { const pt = gymPartOf(e.ex) || '기타'; parts[pt] = (parts[pt] || 0) + 1; exs[e.ex] = (exs[e.ex] || 0) + 1; }
+    for (const e of gs) { const pt = groupOf('gym', e.ex); parts[pt] = (parts[pt] || 0) + 1; exs[e.ex] = (exs[e.ex] || 0) + 1; }
     out.gym = { sets: gs.length, vol: gs.reduce((a, e) => a + (e.v.w || 0) * (e.v.r || 0), 0), parts, exs, min: by.gym?.min || 0, boss: by.gym?.boss || 0, on: !!(rec.sp?.gym || gs.length) };
     // 러닝: 앱(GPS·세트) 거리와 워치 거리 중 큰 쪽
     const rs = sets.filter((e) => e.sport === 'run');
@@ -1741,7 +1744,7 @@ export function runGame(root, onReset) {
         const pc = pace(x.km, x.min); if (pc) rows.push(h('div', { class: 'rep-row' }, h('span', {}, '평균 페이스'), h('b', {}, pc)));
       } else if (k === 'swim') {
         rows.push(row('거리', x.m, y.m, 'm'));
-        if (Object.keys(x.exs).length) rows.push(h('div', { class: 'small muted' }, '많이 한 영법: ', top(x.exs, 3, (n) => n)));
+        if (Object.keys(x.exs).length) rows.push(h('div', { class: 'small muted' }, '많이 한 것: ', top(x.exs, 3, (n) => n)));
       } else if (MATCH_SPORTS.includes(k)) {
         rows.push(row('경기', x.games, y.games, '경기'));
         if (x.games) rows.push(h('div', { class: 'rep-row' }, h('span', {}, '승 · 패'), h('b', {}, `${x.wins}승 ${x.games - x.wins}패 · 승률 ${Math.round((x.wins / x.games) * 100)}%`)));
@@ -1820,13 +1823,13 @@ export function runGame(root, onReset) {
     const st = s();
     const ids = Object.keys(st.sports);
     let sport = st.current?.sport || ids[0];
-    let ex = st.current?.name || (EXERCISES[sport] || [])[0];
+    let ex = st.current?.name || allExOf(sport)[0];
     let back = 0; let count = 1;
     let vals = {};
     const body = h('div', {});
     const paint = () => {
       clear(body);
-      const exList = [...(EXERCISES[sport] || []), ...(st.customEx[sport] || [])];
+      const exList = allExOf(sport);
       if (!exList.includes(ex)) ex = exList[0];
       const fs = fieldsFor(sport, ex);
       const last = lastSession(sport, ex);
@@ -1836,7 +1839,8 @@ export function runGame(root, onReset) {
         h('label', {}, '종목'),
         h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; vals = {}; paint(); } }, SPORTS[id].name))),
         h('label', {}, '운동'),
-        h('div', { class: 'chips' }, exList.map((n) => h('button', { class: `chip ${ex === n ? 'on' : ''}`, onclick: () => { ex = n; vals = {}; paint(); } }, n))),
+        groupedChips(sport, { isOn: (n) => ex === n, onPick: (n) => { ex = n; vals = {}; paint(); } }),
+        customAdder(sport, { group: groupOf(sport, ex), onAdded: (v) => { ex = v; vals = {}; paint(); } }),
         h('label', {}, '날짜'),
         h('div', { class: 'chips' }, [0, 1, 2, 3, 4, 5, 6].map((b) => h('button', { class: `chip ${back === b ? 'on' : ''}`, onclick: () => { back = b; paint(); } }, b === 0 ? '오늘' : `${b}일 전`))),
         h('p', { class: 'small muted' }, d),

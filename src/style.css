@@ -417,3 +417,8 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .r-set > .small { min-width: 34px; }
 .party-box { min-height: 340px; }
 .rep-card .small { margin-top: 3px; }
+.ex-group { margin-top: 4px; }
+.ex-g { margin: 4px 0 2px; }
+.custom-add { margin-top: 8px; padding: 6px; }
+.custom-add .add-g { align-items: center; gap: 4px; margin-bottom: 4px; }
+.chip.sm { font-size: 11px; padding: 2px 6px; }

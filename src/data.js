@@ -217,26 +217,72 @@ export const GYM_PARTS = {
   유산소: ['러닝머신', '인클라인 워킹', '천국의 계단', '스텝퍼', '실내 사이클', '에어바이크', '일립티컬', '로잉머신', '줄넘기', '버피',
     '인터벌(HIIT)', '계단 오르기', '유산소'],
 };
+GYM_PARTS.기타 = ['케틀벨 스윙', '파머스 워크', '클린', '스내치', '클린 앤 저크', '터키시 겟업', '배틀로프', '슬레드 푸시', '월볼', '스트레칭', '폼롤러'];
 for (const k of Object.keys(GYM_PARTS)) GYM_PARTS[k] = [...new Set(GYM_PARTS[k])].sort(ko);
-export const GYM_PART_LIST = ['가슴', '등', '어깨', '하체', '팔', '복근', '유산소'];
-export function gymPartOf(name) { return GYM_PART_LIST.find((p) => GYM_PARTS[p].includes(name)) || null; }
+export const GYM_PART_LIST = ['가슴', '등', '어깨', '하체', '팔', '복근', '유산소', '기타'];
+
+// ── 종목별 분류 (운동 고르기·기록·주간 리포트) ── 마지막은 늘 '기타'
+export const EX_GROUPS = {
+  gym: GYM_PARTS,
+  swim: {
+    영법: ['자유형', '배영', '평영', '접영', '개인혼영'],
+    드릴: ['킥판', '캐치업 드릴', '한팔 접영', '돌핀킥', '사이드킥', '스컬링', '풀부이', '잠영', '입영'],
+    '턴·스타트': ['플립턴(퀵턴)', '사이드턴(오픈턴)', '스타트 다이브'],
+    장비: ['오리발(롱핀)', '숏핀', '패들'],
+    훈련: ['인터벌', '장거리 수영', '웜업', '쿨다운'],
+    기타: [],
+  },
+  run: {
+    지속주: ['조깅', '템포런', '빌드업런', '리커버리런', 'LSD(장거리)'],
+    '인터벌·스피드': ['인터벌', '파틀렉', '스프린트', '트랙 400m 반복', '언덕 달리기', '계단 오르기'],
+    대회: ['5K', '10K', '하프마라톤', '마라톤'],
+    '걷기·산': ['걷기', '파워워킹', '등산', '트레일 러닝'],
+    기타: ['러닝 드릴'],
+  },
+  tennis: {
+    경기: ['게임', '단식 경기', '복식 경기'],
+    기술: ['포핸드', '백핸드', '발리', '스매시', '로브', '드롭샷', '슬라이스', '탑스핀', '서브 연습', '리턴 연습'],
+    연습: ['랠리', '레슨', '벽치기', '볼머신 연습', '풋워크'],
+    기타: [],
+  },
+  badminton: {
+    경기: ['게임', '단식 경기', '복식 경기'],
+    기술: ['스매시 연습', '점프 스매시', '하이클리어', '언더클리어', '푸시', '드롭', '헤어핀', '드라이브', '네트 킬', '서브 연습'],
+    연습: ['랠리', '수비 연습', '풋워크', '레슨', '멀티 셔틀 연습'],
+    기타: [],
+  },
+};
+for (const sp of Object.keys(EX_GROUPS)) for (const g of Object.keys(EX_GROUPS[sp])) EX_GROUPS[sp][g] = [...new Set(EX_GROUPS[sp][g])].sort(ko);
+export const groupList = (sport) => Object.keys(EX_GROUPS[sport] || { 기타: [] });
+
+// 직접 추가한 운동: customEx['종목@분류'] = [이름…]. 저장 데이터는 store.js가 연결해줌
+let customOf = () => ({});
+export function bindCustomEx(fn) { customOf = fn; }
+const customList = (sport, g) => customOf()[`${sport}@${g}`] || [];
+// 분류별 목록 (기본 + 직접 추가)
+export function exGroups(sport) {
+  const out = {};
+  for (const g of groupList(sport)) out[g] = [...(EX_GROUPS[sport]?.[g] || []), ...customList(sport, g).filter((n) => !(EX_GROUPS[sport]?.[g] || []).includes(n))];
+  return out;
+}
+export const allExOf = (sport) => [...new Set(Object.values(exGroups(sport)).flat())];
+export function groupOf(sport, name) {
+  for (const g of groupList(sport)) if ((EX_GROUPS[sport]?.[g] || []).includes(name) || customList(sport, g).includes(name)) return g;
+  return '기타';
+}
+export function gymPartOf(name) { const g = groupOf('gym', name); return allExOf('gym').includes(name) ? g : null; }
+export function addCustomEx(store, sport, group, name) {
+  const key = `${sport}@${group}`;
+  // 다른 분류에 있던 같은 이름은 옮김
+  for (const k of Object.keys(store)) if (k.startsWith(`${sport}@`) && k !== key) store[k] = store[k].filter((n) => n !== name);
+  store[key] = [...new Set([...(store[key] || []), name])];
+}
 // 승패가 있는 종목 (운동 후 경기 결과를 남김)
 export const MATCH_SPORTS = ['tennis', 'badminton'];
-export const isCardioEx = (sport, name) => sport === 'gym' && GYM_PARTS.유산소.includes(name);
+export const isCardioEx = (sport, name) => sport === 'gym' && (GYM_PARTS.유산소.includes(name) || customList('gym', '유산소').includes(name));
 
-// ── 운동 종목별 세부 운동 (기록 추가·업적용 전체 목록) ──────────────
-export const EXERCISES = {
-  gym: [...new Set(GYM_PART_LIST.flatMap((p) => GYM_PARTS[p]))],
-  swim: ['자유형', '배영', '평영', '접영', '킥판', '인터벌', '개인혼영', '플립턴(퀵턴)', '사이드턴(오픈턴)', '스타트 다이브', '잠영', '풀부이',
-    '캐치업 드릴', '한팔 접영', '돌핀킥', '사이드킥', '스컬링', '입영', '오리발(롱핀)', '숏핀', '패들', '장거리 수영', '웜업', '쿨다운'],
-  run: ['조깅', '인터벌', '템포런', '언덕 달리기', 'LSD(장거리)', '등산', '트레일 러닝', '걷기', '파워워킹', '빌드업런', '파틀렉', '리커버리런',
-    '스프린트', '트랙 400m 반복', '5K', '10K', '하프마라톤', '마라톤', '계단 오르기', '러닝 드릴'],
-  tennis: ['랠리', '서브 연습', '발리', '게임', '포핸드', '백핸드', '스매시', '로브', '드롭샷', '리턴 연습', '슬라이스', '탑스핀', '풋워크',
-    '단식 경기', '복식 경기', '레슨', '벽치기', '볼머신 연습'],
-  badminton: ['랠리', '스매시 연습', '하이클리어', '게임', '푸시', '드롭', '헤어핀', '드라이브', '언더클리어', '서브 연습', '점프 스매시',
-    '네트 킬', '수비 연습', '풋워크', '단식 경기', '복식 경기', '레슨', '멀티 셔틀 연습'],
-};
-for (const k of ['swim', 'run', 'tennis', 'badminton']) EXERCISES[k] = [...new Set(EXERCISES[k])].sort(ko);
+// ── 운동 종목별 세부 운동 (업적용 기본 목록. 직접 추가한 운동은 allExOf) ──
+export const EXERCISES = Object.fromEntries(Object.keys(EX_GROUPS).map((sp) => [sp, [...new Set(Object.values(EX_GROUPS[sp]).flat())].sort(ko)]));
 
 // ── 세트 기록 입력 항목 (종목별 / 운동별) ────────────────────────
 // k: 저장 키, unit: 단위, step: 증감 단위, def: 처음 값
@@ -269,8 +315,9 @@ for (const n of ['풀업', '친업', '딥스']) EX_FIELDS[n] = [F_ADD, F_REPS];
 for (const n of ['푸시업', '인클라인 푸시업', '디클라인 푸시업', '와이드 푸시업', '다이아몬드 푸시업', '인버티드 로우', '파이크 푸시업', '핸드스탠드 푸시업',
   '맨몸 스쿼트', '점프 스쿼트', '박스 점프', '노르딕 컬', '글루트 브릿지', '어시스트 풀업', '벤치 딥스', '크런치', '싯업', '리버스 크런치', '바이시클 크런치',
   '레그 레이즈', '행잉 레그 레이즈', '러시안 트위스트', '앱 롤아웃', '마운틴 클라이머', '데드버그', 'V업', '토즈 투 바', '버드독', '힐 터치', '백 익스텐션']) EX_FIELDS[n] = [F_REPS];
-for (const n of GYM_PARTS.유산소) EX_FIELDS[n] = [F_MIN];
-export function fieldsFor(sport, ex) { return EX_FIELDS[ex] || SET_FIELDS[sport] || [F_REPS]; }
+for (const n of [...GYM_PARTS.유산소, '스트레칭', '폼롤러']) EX_FIELDS[n] = [F_MIN];
+for (const n of ['배틀로프', '파머스 워크']) EX_FIELDS[n] = n === '배틀로프' ? [F_SEC] : [F_WEIGHT, F_SEC];
+export function fieldsFor(sport, ex) { return EX_FIELDS[ex] || (isCardioEx(sport, ex) ? [F_MIN] : null) || SET_FIELDS[sport] || [F_REPS]; }
 const LEGACY_UNITS = { m: '분', s: '초', d: '', w: 'kg', r: '회', n: '회' };
 export function fmtSet(sport, ex, v) {
   if (v?.tag) return '했어요'; // 운동 후 '오늘 한 것'으로 고른 항목 (수치 없음)

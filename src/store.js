@@ -2,10 +2,11 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
-  HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, shopItem, CLASSES,
+  bindCustomEx, HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, shopItem, CLASSES,
 } from './data.js';
 
 export const SAVE_KEY = 'fitquest.save.v1';
+bindCustomEx(() => store.s?.customEx || {});
 const KEY = SAVE_KEY;
 const DAY = 86400000;
 const listeners = new Set();
@@ -37,6 +38,8 @@ function migrate(s) {
   s.timer = { sec: 120, on: true, ...(s.timer || {}) };
   s.current = s.current || null;
   s.customEx = s.customEx || {};
+  // 예전 직접 추가 운동(종목 이름 키) → '종목@기타'
+  for (const k of Object.keys(s.customEx)) if (!k.includes('@')) { const to = `${k}@기타`; s.customEx[to] = [...new Set([...(s.customEx[to] || []), ...s.customEx[k]])]; delete s.customEx[k]; }
   s.daily.sets = s.daily.sets || {};
   s.workLog = s.workLog || [];
   s.body = s.body || null;
