@@ -153,7 +153,18 @@ export function pushLog(text) {
 export function totalFreq() {
   return Object.values(store.s.sports).reduce((a, x) => a + (x.freq || 0), 0);
 }
-export function grace() { return graceDays(totalFreq()); }
+// 휴식일: 요일 번호(0=일~6=토) 목록. 최대 (7 - 주간 횟수)일, 최대 6일
+export function maxRestDays() { return Math.max(0, Math.min(6, 7 - totalFreq())); }
+export function restDays() { return (store.s.restDays || []).slice(0, maxRestDays()); }
+export function isRestDay(idx) { return restDays().includes(new Date(idx * DAY).getUTCDay()); }
+// 유예일은 '휴식일을 뺀 날' 기준. 휴식일 없으면 예전과 같음 (7일 / 주간 횟수 + 1)
+export function grace() {
+  const work = 7 - restDays().length;
+  const f = Math.max(1, Math.min(work, totalFreq()));
+  return Math.ceil(work / f) + 1;
+}
+// last 다음 날부터 d까지, 휴식일을 뺀 날 수
+export function workGap(last, d) { let n = 0; for (let i = last + 1; i <= d; i++) if (!isRestDay(i)) n++; return n; }
 
 function healHp(n) {
   const s = store.s;
@@ -182,7 +193,7 @@ export function dailyTick() {
         if (s.lv > 1) { s.lv -= 1; demoted += 1; }
         s.xp = 0;
       }
-    } else if (d - lastW > g) {
+    } else if (!isRestDay(d) && workGap(lastW, d) > g) {
       s.hp = Math.max(0, s.hp - HP_DECAY_PER_DAY);
       lost += HP_DECAY_PER_DAY;
       if (s.hp <= 0) { s.dead = true; s.deadDay = d; died = true; }
@@ -202,7 +213,7 @@ export function dailyTick() {
   if (demoted) { s.tier = Math.min(s.tier, tierForLevel(s.lv)); flagAch('fallen'); }
   s.lastDecayCheckDay = today;
   if (lost > 0) {
-    msgs.push(`${t - lastW}일째 운동 기록이 없어 체력이 ${lost} 줄었어요.`);
+    msgs.push(`${t - lastW}일째 운동 기록이 없어 체력이 ${lost} 줄었어요.${restDays().length ? ' (휴식일은 빼고 셌어요)' : ''}`);
     pushLog(`운동 공백으로 체력 -${lost}`);
   }
   if (died) {
@@ -229,7 +240,7 @@ export { dayIndex as _dayIndex };
 
 export function daysUntilDecay() {
   const s = store.s;
-  return grace() - (dayIndex(dayKey()) - dayIndex(s.lastWorkoutDay));
+  return grace() - workGap(dayIndex(s.lastWorkoutDay), dayIndex(dayKey()));
 }
 
 export function revive() {

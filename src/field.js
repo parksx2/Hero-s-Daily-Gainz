@@ -187,7 +187,7 @@ export function createField(canvas, hooks) {
           for (const m of targetsNear(hero, 54)) damage(m, dmg * 2.2, '#ffcf6b');
         }, 300);
       } else if (k === 2) { // 돌진 베기: 앞으로 돌진하며 지나가는 적 모두 베기
-        const to = target.x + 26 * hero.face;
+        const to = target.isBoss ? target.x - reach(target) * hero.face : target.x + 26 * hero.face;
         const lo = Math.min(hero.x, to), hi = Math.max(hero.x, to);
         hero.dash = { from: hero.x, to, t: 0, dur: 0.2 };
         setAnim('thrust', 0.25);
@@ -238,7 +238,7 @@ export function createField(canvas, hooks) {
     } else {
       if (k === 0) { // 그림자 연격
         burst(hero.x, hero.y - 8, '#6b5b95', 12);
-        hero.x = target.x + 10 * hero.face; hero.face *= -1;
+        if (target.isBoss) hero.x = target.x - reach(target) * hero.face; else { hero.x = target.x + 10 * hero.face; hero.face *= -1; }
         burst(hero.x, hero.y - 8, '#6b5b95', 12);
         setAnim('slash', 0.5);
         for (let i = 0; i < 4; i++) setTimeout(() => { damage(target, dmg * 0.8, '#d4b5ff'); burst(target.x, target.y - 8, '#b18cff', 4); }, i * 110);
@@ -252,7 +252,7 @@ export function createField(canvas, hooks) {
         const ts = targetsNear(hero, 130).slice(0, 6); if (!ts.length) ts.push(target);
         ts.forEach((m, i) => setTimeout(() => {
           ghosts.push({ x: hero.x, y: hero.y, face: hero.face, life: 0.35 });
-          hero.x = m.x - 8 * hero.face; hero.y = Math.max(playTop + 6, Math.min(playBottom, m.y));
+          hero.x = m.x - (m.isBoss ? reach(m) : 8) * hero.face; hero.y = Math.max(playTop + 6, Math.min(playBottom, m.y));
           setAnim('slash', 0.12); damage(m, dmg * 1.6, '#ff8af0');
           slashes.push({ x: m.x, y: m.y - 8, life: 0.35, color: '#ff4a6a' });
         }, i * 95));
@@ -284,6 +284,12 @@ export function createField(canvas, hooks) {
     fadeDir = -1;
   }
 
+  // 캐릭터가 붙어 설 거리: 보스는 그림 너비에 맞춰서 (큰 보스 위에 겹쳐 서지 않게)
+  function reach(m) {
+    if (!m?.isBoss) return 10;
+    const f = frames[anim(m.name, 'idle')[0]];
+    return Math.max(22, Math.round(((f?.w || 16) * (m.scale || 2)) * 0.55) + 12);
+  }
   // ── 보스 모드 ───────────────────────────────────────
   function syncBoss(st) {
     const bm = st.bossMode;
@@ -345,10 +351,10 @@ export function createField(canvas, hooks) {
       if (boss.flash > 0) boss.flash -= dt;
       if (!boss.defeated) {
         const d = boss.x - hero.x;
-        const want = cls.attack === 'melee' ? 22 : 60;
+        const want = cls.attack === 'melee' ? reach(boss) : Math.max(60, reach(boss) + 30);
         if (Math.abs(d) > want + 2) { moveHero(Math.sign(d), 0, dt, 30); hero.state = 'run'; }
         else {
-          hero.state = 'fight'; hero.face = 1;
+          hero.state = 'fight'; hero.face = d < 0 ? -1 : 1;
           hero.atkT -= dt;
           if (hero.atkT <= 0) { hero.atkT = cls.atkInterval; attack(boss, st); }
         }

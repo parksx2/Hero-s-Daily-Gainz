@@ -17,7 +17,7 @@ import {
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
-  goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace,
+  goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, isRestDay, totalFreq,
   dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
   statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
@@ -30,10 +30,11 @@ import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily,
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
+import { syncWidget } from './widget.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import {
   initProgress, markDay, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
-  onShopClick, onSpend, onMapEnter, setFlag, checkAchievements, achValue, setScore,
+  onShopClick, onVolumeChange, onSpend, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
@@ -283,6 +284,26 @@ export function runGame(root, onReset) {
   topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
 
   let lastPortraitKey = '';
+  // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
+  function pushWidget(lookKey, delay) {
+    syncWidget(() => {
+      const st = s();
+      const t = _dayIndex(dayKey());
+      const done = [];
+      for (let i = 0; i < 14; i++) { const k = keyOf(t - i); if (Object.keys(st.days?.[k]?.sp || {}).length) done.push(k); }
+      const p = weekProgress();
+      return {
+        nick: st.nickname, lv: st.lv, reb: st.rebirths || 0, title: CLASSES[st.cls].titles[st.tier],
+        hp: st.hp, hpMax: HP_MAX, xp: st.xp, xpNext: st.lv >= MAX_LV ? 0 : xpToNext(st.lv), gold: st.gold, dead: !!st.dead,
+        streak: st.streak?.weeks || 0, shields: st.streak?.shields || 0,
+        weekMon: p.days[0], weekDone: p.list.reduce((a, x) => a + Math.min(x.done, x.need), 0), weekNeed: p.list.reduce((a, x) => a + x.need, 0),
+        done, rest: restDays(), last: st.lastWorkoutDay, grace: grace(),
+      };
+    }, () => {
+      const st = s();
+      return heroCanvas({ body: `${CLASSES[st.cls].body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 4, spread: obeseCache ? BODY.spread : 1 });
+    }, lookKey, delay);
+  }
   function updateHud() {
     const st = s();
     const cls = CLASSES[st.cls];
@@ -296,6 +317,7 @@ export function runGame(root, onReset) {
       clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
+    pushWidget(key);
     const ttl = st.ach?.title ? achById(st.ach.title)?.title : null;
     nameEl.textContent = `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${ttl ? `「${ttl}」` : ''}${st.nickname} · ${cls.titles[st.tier]}`;
     hpFill.style.width = `${(st.hp / HP_MAX) * 100}%`;
@@ -754,7 +776,7 @@ export function runGame(root, onReset) {
       kids.push(h('div', { class: 'boss-preview px-box' }, h('div', { class: 'boss-face' }, rec ? bossFace(bi.id, 2) : h('span', { class: 'dex-q' }, '?')),
         h('div', {}, h('b', {}, `이번 상대: ${rec ? bi.name : '??? (처음 만나는 보스)'}`),
           h('p', { class: 'small muted' }, rec ? `${rec.kills}번 쓰러뜨렸어요 · 처치하면 ${Math.round(BOSS_DROP_CHANCE_TXT * 100)}% 확률로 상자` : `처음 쓰러뜨리면 +${BOSS_FIRST_GOLD}G + 보스 상자 확정!`),
-          h('p', { class: 'small muted' }, '종목과 시간(러닝은 거리)마다 다른 보스가 나와요.'))));
+          h('p', { class: 'small muted' }, '종목·시간(러닝은 거리)마다 보스가 달라요.'))));
       body.append(...kids);
     };
     paint();
@@ -977,8 +999,9 @@ export function runGame(root, onReset) {
     const d = daysUntilDecay();
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '오늘의 미션'), h('span', { class: 'muted small' }, dayKey().slice(5).replace('-', '/'))),
+      isRestDay(_dayIndex(dayKey())) && h('p', { class: 'small gold' }, '💤 오늘은 휴식일이에요. 쉬어도 체력이 줄지 않아요 (운동하면 그대로 기록돼요).'),
       h('p', { class: `small ${d <= 1 ? 'red' : 'muted'}` },
-        d > 0 ? `💡 ${d}일 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
+        d > 0 ? `💡 ${d}일${restDays().length ? '(휴식일 제외)' : ''} 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
       h('p', { class: 'small muted' }, `⚔ 사냥 경험치 오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()}/${HUNT_XP_DAILY_CAP} (운동이 주인공이라 사냥은 하루 한도가 있어요)`),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
       streakCard(),
@@ -1224,6 +1247,7 @@ export function runGame(root, onReset) {
     const [y, m] = calMonth.split('-').map(Number);
     const first = new Date(y, m - 1, 1), nDays = new Date(y, m, 0).getDate();
     const lead = first.getDay(); // 일요일 시작 (한국 달력)
+    const rests = restDays();
     const cells = [];
     for (let i = 0; i < lead; i++) cells.push(h('div', { class: 'cal-cell empty' }));
     let monthDays = 0;
@@ -1235,13 +1259,14 @@ export function runGame(root, onReset) {
       cells.push(h('button', { class: `cal-cell ${sp.length ? 'on' : ''} ${k === today ? 'today' : ''} ${k === calSel ? 'sel' : ''}`, onclick: () => { calSel = k; refreshTab(); } },
         h('span', { class: 'cal-d' }, d),
         h('span', { class: 'cal-ic' }, sp.map((id) => h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] || '#f7c548' } }))),
-        (rec?.boss || rec?.pr) ? h('i', { class: 'cal-star' }, rec.boss ? '☠' : '★') : null));
+        (rec?.boss || rec?.pr) ? h('i', { class: 'cal-star' }, rec.boss ? '☠' : '★') : null,
+        !sp.length && rests.includes(new Date(y, m - 1, d).getDay()) ? h('i', { class: 'cal-rest' }, 'z') : null));
     }
     const move = (dm) => { const d = new Date(y, m - 1 + dm, 1); calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; refreshTab(); };
     return h('div', {},
       h('div', { class: 'row space cal-head' }, h('button', { class: 'btn sm', onclick: () => move(-1) }, '◀'), h('b', {}, `${y}년 ${m}월 · 운동 ${monthDays}일`), h('button', { class: 'btn sm', onclick: () => move(1) }, '▶')),
       h('div', { class: 'cal-grid' }, ['일', '월', '화', '수', '목', '금', '토'].map((w, i) => h('div', { class: `cal-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}` }, w)), cells),
-      h('p', { class: 'small muted' }, Object.keys(st.sports).map((id) => h('span', {}, h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] } }), ` ${SPORTS[id].name}  `)), '☠ 보스 처치 · ★ 최고 기록. 날짜를 누르면 그날 기록이 아래에 나와요.'),
+      h('p', { class: 'small muted' }, Object.keys(st.sports).map((id) => h('span', {}, h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] } }), ` ${SPORTS[id].name}  `)), '☠ 보스 처치 · ★ 최고 기록 · z 휴식일. 날짜를 누르면 그날 기록이 아래에 나와요.'),
       dayTimeline(calSel));
   }
   // 하루 타임라인: 세트·출석·보스·헬스 커넥트
@@ -1613,11 +1638,12 @@ export function runGame(root, onReset) {
           h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; store.save(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
       )),
       addSportButton(),
+      restDayCard(),
       healthCard(),
       soundCard(),
       h('div', { class: 'card px-box small' },
         h('b', {}, '체력 규칙'),
-        h('p', {}, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}. 체력이 0이 되면 쓰러지고, ${REVIVE_COST}G로 부활할 수 있어요.`),
+        h('p', {}, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일${restDays().length ? '(휴식일 제외)' : ''} 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}. 체력이 0이 되면 쓰러지고, ${REVIVE_COST}G로 부활할 수 있어요.`),
         h('p', {}, `회복: 출석 +${REWARD.attend.hp}, 운동 완료 +${REWARD.workout.hp}, 목표 달성 +${REWARD.goalHp}, 보스 사냥 +${BOSS.hp}`),
       ),
       h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
@@ -1673,7 +1699,7 @@ export function runGame(root, onReset) {
     const onoff = (key) => h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) =>
       h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); refreshTab(); } }, l)));
     const vol = (key) => h('div', { class: 'chips' }, VOLS.map(([v, l]) =>
-      h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); if (key === 'sfxVol') sfx(`${s().cls}_skill`); refreshTab(); } }, l)));
+      h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { const ch = sound[key] !== v; sound[key] = v; saveSound(); if (ch) onVolumeChange(sound, VOLS[VOLS.length - 1][0]); if (key === 'sfxVol') sfx(`${s().cls}_skill`); refreshTab(); } }, l)));
     return h('div', { class: 'card px-box' },
       h('div', { class: 'card-head' }, icon('wall_fountain_top_1', 2), h('b', {}, '소리')),
       h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), onoff('bgm'), sound.bgm && vol('bgmVol'),
@@ -1690,9 +1716,26 @@ export function runGame(root, onReset) {
     );
   }
 
+  function restDayCard() {
+    const st = s();
+    const max = maxRestDays();
+    const cur = restDays();
+    const WD = ['일', '월', '화', '수', '목', '금', '토'];
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, '💤 휴식일')),
+      h('div', { class: 'small' }, `주 ${Math.min(7, totalFreq())}회 운동이라 최대 ${max}일까지 정할 수 있어요 (${cur.length}/${max})`),
+      h('div', { class: 'chips' }, WD.map((w, i) => h('button', { class: `chip ${cur.includes(i) ? 'on' : ''}`, onclick: () => {
+        let r = restDays();
+        if (r.includes(i)) r = r.filter((x) => x !== i);
+        else if (r.length >= max) return toast(max ? `휴식일은 최대 ${max}일이에요. 다른 요일을 먼저 빼주세요` : '주 7회 운동이라 휴식일을 정할 수 없어요', 'bad');
+        else r = [...r, i].sort();
+        st.restDays = r; store.save(); refreshTab();
+      } }, w))),
+      h('p', { class: 'small muted' }, '휴식일엔 운동을 안 해도 체력이 줄지 않고, 공백 일수에서도 빠져요. 주간 목표(주 N회)는 그대로예요.'));
+  }
   function freqEdit(sp) {
     const box = h('div', { class: 'chips' });
-    const paint = () => { clear(box); for (let n = 1; n <= 7; n++) box.append(h('button', { class: `chip ${sp.freq === n ? 'on' : ''}`, onclick: () => { sp.freq = n; store.save(); paint(); } }, `${n}`)); };
+    const paint = () => { clear(box); for (let n = 1; n <= 7; n++) box.append(h('button', { class: `chip ${sp.freq === n ? 'on' : ''}`, onclick: () => { sp.freq = n; store.save(); refreshTab(); } }, `${n}`)); };
     paint();
     return box;
   }
@@ -1733,7 +1776,6 @@ export function runGame(root, onReset) {
   let hcDiag = [];
   function debugTab() {
     const st = s();
-    setFlag('dev');
     const out = h('div', { class: 'dbg-out' });
     const act = (label, fn, cls = '') => h('button', { class: `btn sm ${cls}`, onclick: async () => { await fn(); store.save(); updateHud(); refreshTab(); } }, label);
     const section = (title, ...kids) => h('div', { class: 'card px-box' }, h('b', {}, title), ...kids);
@@ -1749,7 +1791,7 @@ export function runGame(root, onReset) {
       if (!b.dead && st.dead) parts.push('💀 쓰러짐');
       (st.dev.sim ||= []).unshift(`${dayKey().slice(5)} (+${n}일) ${parts.join(' · ')}`);
       if (msgs.length) pushLog(`[디버그] ${msgs.join(' / ')}`);
-      setFlag('timetravel'); handleEvents(evalWeeks());
+      handleEvents(evalWeeks());
     }
     function setLastWorkout(daysAgo) {
       const t = _dayIndex(dayKey());
@@ -1978,7 +2020,7 @@ export function runGame(root, onReset) {
   function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
-    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); return; }
+    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); pushWidget(lastPortraitKey, 0); return; }
     awayHunt();
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     tick();

@@ -4,4 +4,10 @@
     <string name="title_activity_main">득근 퀘스트</string>
     <string name="package_name">com.example.fitquest</string>
     <string name="custom_url_scheme">com.example.fitquest</string>
+    <string name="w_small_desc">오늘 운동 여부 · 주간 연속 기록</string>
+    <string name="w_wide_desc">이번 주 7일 운동 현황</string>
+    <string name="w_large_desc">캐릭터 · 체력 · 경험치 · 이번 주 현황</string>
+    <string name="w_small_label">득근 퀘스트 · 오늘</string>
+    <string name="w_wide_label">득근 퀘스트 · 이번 주</string>
+    <string name="w_large_label">득근 퀘스트 · 캐릭터</string>
 </resources>

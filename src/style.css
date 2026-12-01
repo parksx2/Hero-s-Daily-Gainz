@@ -350,7 +350,7 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .dex-face { height: 56px; display: flex; align-items: center; justify-content: center; }
 .dex-q { font-size: 26px; color: var(--muted); }
 .ach-bar i { background: #b8862a; } .ach-bar span { line-height: 12px; font-size: 11px; }
-.boss-preview { display: flex; gap: 10px; align-items: center; padding: 8px; margin-top: 8px; } .boss-preview p { margin: 2px 0; }
+.boss-preview { display: flex; gap: 10px; align-items: center; padding: 8px; margin-top: 8px; } .boss-preview .boss-face { flex: 0 0 76px; min-height: 76px; align-items: center; margin: 0; } .boss-preview p { margin: 2px 0; }
 .cal-wd.sun { color: #ff6b6b; } .cal-wd.sat { color: #6bb8ff; }
 /* 상태이상 옆에 전직·환생 표시 */
 .status-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
@@ -368,3 +368,5 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .char-hero { flex: none; max-width: 42%; }
 .char-hero canvas { max-width: 100%; height: auto; display: block; }
 .char-top > div:last-child { min-width: 0; }
+
+.cal-rest { position: absolute; left: 3px; bottom: 1px; font-size: 9px; font-style: normal; color: #8fa3c9; }

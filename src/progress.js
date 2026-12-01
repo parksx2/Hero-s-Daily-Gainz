@@ -187,6 +187,14 @@ export function onShopClick() {
   shopClicks = shopClicks.filter((x) => t - x < 10000); shopClicks.push(t);
   if (shopClicks.length >= 10) setFlag('shopaholic');
 }
+let volClicks = [];
+// 볼륨 버튼: 10초 안에 10번 바꾸기 / 배경음·효과음 둘 다 최대
+export function onVolumeChange(sound, maxV) {
+  const t = Date.now();
+  volClicks = volClicks.filter((x) => t - x < 10000); volClicks.push(t);
+  if (volClicks.length >= 10) setFlag('fickle');
+  if (sound.bgm && sound.sfx && sound.bgmVol >= maxV && sound.sfxVol >= maxV) setFlag('volmax');
+}
 export function onSpend(gold) {
   const s = S(); const d = (s.days[dayKey()] ||= { sp: {} });
   d.spent = (d.spent || 0) + gold;
