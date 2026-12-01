@@ -26,6 +26,27 @@ create policy "saves_insert_own" on public.saves for insert to authenticated wit
 create policy "saves_update_own" on public.saves for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "saves_delete_own" on public.saves for delete to authenticated using ((select auth.uid()) = user_id);
 
+-- 2-1) 운동 기록: 한 세트 = 한 줄 (새로 생긴 기록만 올리고, 지운 기록만 지움)
+create table if not exists public.workouts (
+  user_id uuid   not null references auth.users (id) on delete cascade,
+  t       bigint not null,               -- 기록 시각(ms) = 세트 고유 번호
+  day     text   not null,               -- YYYY-MM-DD
+  sport   text   not null,
+  ex      text   not null,
+  v       jsonb  not null default '{}',  -- 무게·횟수·시간 등
+  primary key (user_id, t)
+);
+grant select, insert, update, delete on public.workouts to authenticated;
+alter table public.workouts enable row level security;
+drop policy if exists "workouts_select_own" on public.workouts;
+drop policy if exists "workouts_insert_own" on public.workouts;
+drop policy if exists "workouts_update_own" on public.workouts;
+drop policy if exists "workouts_delete_own" on public.workouts;
+create policy "workouts_select_own" on public.workouts for select to authenticated using ((select auth.uid()) = user_id);
+create policy "workouts_insert_own" on public.workouts for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "workouts_update_own" on public.workouts for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "workouts_delete_own" on public.workouts for delete to authenticated using ((select auth.uid()) = user_id);
+
 -- 3) 앱 안에서 '계정 삭제' (본인 계정만 지움, 저장 데이터도 같이 삭제됨)
 create or replace function public.delete_my_account()
 returns void

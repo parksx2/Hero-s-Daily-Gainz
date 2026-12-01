@@ -45,7 +45,7 @@ export function progressSig(s) {
 }
 export function summarize(s) {
   if (!s) return null;
-  return { nick: s.nickname, lv: s.lv, tier: s.tier, cls: s.cls, reb: s.rebirths || 0, sets: (s.workLog || []).length, days: Object.keys(s.days || {}).length, gold: s.gold };
+  return { nick: s.nickname, lv: s.lv, tier: s.tier, cls: s.cls, reb: s.rebirths || 0, sets: (s.workLog || []).length, days: Object.keys(s.days || {}).length, gold: s.gold, sig: progressSig(s) };
 }
 const isFresh = (s) => !s || ((s.workLog || []).length === 0 && (s.lv || 1) <= 2 && !(s.rebirths > 0));
 
@@ -148,11 +148,51 @@ if (native()) {
 export function takeAuthError() { const e = pendingErr; pendingErr = null; return e; }
 
 // ── 클라우드 저장 ──
+// saves: 계정당 한 줄 (게임 상태, 운동 기록은 뺀 가벼운 데이터)
+// workouts: 운동 기록 한 세트 = 한 줄. 새로 생긴 것만 올리고, 지운 것만 지움 (이 기기가 마지막으로 맞춘 목록과 비교)
+const LOG_KEY = 'hdg.logsync';
+function logSync() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '{}'); } catch { return {}; } }
+function setLogSync(uid, ts) { try { localStorage.setItem(LOG_KEY, JSON.stringify({ uid, ts })); } catch {} }
+const stateOnly = (s) => { const { workLog, ...rest } = s; return { ...rest, logV: 2 }; }; // 운동 기록 뺀 상태
+const row = (uid, e) => ({ user_id: uid, t: e.t, day: e.day, sport: e.sport, ex: e.ex, v: e.v || {} });
+async function chunked(list, size, fn) { for (let i = 0; i < list.length; i += size) { const { error } = await fn(list.slice(i, i + size)); if (error) throw error; } }
+
+// 운동 기록 맞추기. full=true면 클라우드 기록을 전부 지우고 이 폰 기록으로 다시 올림 (새로 시작·이 폰 유지)
+async function syncLog(uid, { full = false } = {}) {
+  const log = store.s.workLog || [];
+  const prev = logSync();
+  const known = !full && prev.uid === uid ? new Set(prev.ts || []) : null;
+  if (!known) {
+    if (full) { const { error } = await sb.from('workouts').delete().eq('user_id', uid); if (error) throw error; }
+    await chunked(log, 500, (part) => sb.from('workouts').upsert(part.map((e) => row(uid, e)), { onConflict: 'user_id,t' }));
+  } else {
+    const now = new Set(log.map((e) => e.t));
+    const added = log.filter((e) => !known.has(e.t));
+    // 오래돼서 폰에서 잘려 나간 기록(3000세트 초과)은 지운 걸로 보지 않음 → 클라우드에 남겨둠
+    const oldest = log.length ? log[log.length - 1].t : Infinity;
+    const removed = [...known].filter((t) => !now.has(t) && t >= oldest);
+    if (added.length) await chunked(added, 500, (part) => sb.from('workouts').upsert(part.map((e) => row(uid, e)), { onConflict: 'user_id,t' }));
+    if (removed.length) await chunked(removed, 200, (part) => sb.from('workouts').delete().eq('user_id', uid).in('t', part));
+  }
+  setLogSync(uid, log.map((e) => e.t));
+}
+// 클라우드의 운동 기록 전부 (최근 3000세트)
+async function fetchLog(uid) {
+  const out = [];
+  for (let i = 0; i < 3000; i += 1000) {
+    const { data, error } = await sb.from('workouts').select('t, day, sport, ex, v').eq('user_id', uid).order('t', { ascending: false }).range(i, i + 999);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
 export async function fetchRemote() {
   const u = await getUser(); if (!u) return null;
   const { data, error } = await sb.from('saves').select('data, rev, summary, device, updated_at').eq('user_id', u.id).maybeSingle();
   if (error) throw error;
-  return data; // 없으면 null
+  return data; // 없으면 null (운동 기록은 불러올 때 따로 받음)
 }
 export async function fetchRemoteSummary() {
   const u = await getUser(); if (!u) return null;
@@ -160,8 +200,9 @@ export async function fetchRemoteSummary() {
   if (error) throw error;
   return data;
 }
+const remoteSig = (remote) => remote?.summary?.sig ?? progressSig(remote?.data);
 
-// 올리기. force=true면 클라우드 rev와 상관없이 덮어씀 (사용자가 '이 폰 기록 유지'를 고른 경우)
+// 올리기. force=true면 클라우드 rev와 상관없이 덮어씀 (사용자가 '이 폰 기록 유지'·'새로 시작'을 고른 경우)
 // 반환: { ok } | { conflict, remote } | { skip }
 let pushing = null;
 export async function push({ force = false } = {}) {
@@ -169,16 +210,23 @@ export async function push({ force = false } = {}) {
   pushing = (async () => {
     const u = await getUser(); if (!u || !store.s) return { skip: true };
     const m = meta();
-    const body = { data: store.s, summary: summarize(store.s), device: deviceName(), updated_at: new Date().toISOString() };
+    const body = { data: stateOnly(store.s), summary: summarize(store.s), device: deviceName(), updated_at: new Date().toISOString() };
     const known = m.uid === u.id ? (m.rev || 0) : 0;
+    const done = async (rev, full) => {
+      // 상태 줄은 이미 올라갔으니 rev부터 기록 (운동 기록 올리기가 실패해도 다음 백업 때 다시 시도, 충돌로 오해하지 않게)
+      setMeta({ uid: u.id, rev, sig: progressSig(store.s), at: Date.now(), hash: null });
+      if (full) setLogSync(null, []); // 전부 다시 올려야 함을 표시 (중간에 실패하면 다음에 처음부터)
+      await syncLog(u.id, { full });
+      setMeta({ uid: u.id, rev, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
+      return { ok: true };
+    };
     if (force) {
       const r = await fetchRemoteSummary();
-      if (!r) { const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body }); if (error) throw error; setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) }); return { ok: true }; }
+      if (!r) { const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body }); if (error) throw error; return done(1, true); }
       const rev = r.rev + 1;
       const { error } = await sb.from('saves').update({ rev, ...body }).eq('user_id', u.id);
       if (error) throw error;
-      setMeta({ uid: u.id, rev, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
-      return { ok: true };
+      return done(rev, true);
     }
     if (!known) {
       const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body });
@@ -186,8 +234,7 @@ export async function push({ force = false } = {}) {
         if (error.code === '23505') return { conflict: true, remote: await fetchRemote() }; // 이미 클라우드에 기록이 있음
         throw error;
       }
-      setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
-      return { ok: true };
+      return done(1, true);
     }
     // 내가 마지막으로 본 rev일 때만 덮어씀 → 그 사이 다른 폰이 올렸으면 충돌
     const { data, error } = await sb.from('saves').update({ rev: known + 1, ...body }).eq('user_id', u.id).eq('rev', known).select('rev');
@@ -197,8 +244,7 @@ export async function push({ force = false } = {}) {
       if (!remote) { setMeta({}); return push(); } // 클라우드 기록이 지워졌으면 새로 올림
       return { conflict: true, remote };
     }
-    setMeta({ uid: u.id, rev: known + 1, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
-    return { ok: true };
+    return done(known + 1, false);
   })();
   try { return await pushing; } finally { pushing = null; }
 }
@@ -206,10 +252,18 @@ export async function push({ force = false } = {}) {
 // 클라우드 기록으로 바꾸기 → 앱을 다시 시작
 export async function applyRemote(remote) {
   store.frozen = true; // 지금 게임 상태가 다시 저장돼서 불러온 기록을 덮어쓰지 않게
-  store.s = remote.data;
   const u = await getUser();
-  localStorage.setItem(SAVE_KEY, JSON.stringify(remote.data));
-  setMeta({ uid: u?.id, rev: remote.rev, sig: progressSig(remote.data), at: Date.now() });
+  const data = { ...remote.data };
+  // 예전 방식(상태 안에 운동 기록)이면 그대로, 새 방식이면 workouts 표에서 받아옴
+  if (data.logV === 2 && u) {
+    try { data.workLog = await fetchLog(u.id); } catch (e) { store.frozen = false; throw e; }
+  }
+  data.workLog ||= [];
+  delete data.logV;
+  store.s = data;
+  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  if (u) setLogSync(u.id, remote.data.logV === 2 ? data.workLog.map((e) => e.t) : []); // 예전 방식이면 다음 백업 때 전부 올림
+  setMeta({ uid: u?.id, rev: remote.rev, sig: remoteSig(remote), at: Date.now() });
   location.reload();
 }
 
@@ -224,7 +278,7 @@ export async function reconcile() {
   const known = m.uid === u.id ? (m.rev || 0) : 0;
   if (!local) return { action: 'ask', remote }; // 이 폰엔 기록 없음 → 불러오기 제안
   // 내용(진행)이 같으면 묻지 않고 맞춘 걸로 처리
-  if (progressSig(local) === progressSig(remote.data) && local.gold === remote.data?.gold) {
+  if (progressSig(local) === remoteSig(remote) && local.gold === remote.data?.gold) {
     setMeta({ uid: u.id, rev: remote.rev, sig: progressSig(local), at: Date.now() });
     return { action: 'none' };
   }
@@ -238,5 +292,5 @@ export async function reconcile() {
 export async function deleteAccount() {
   const { error } = await sb.rpc('delete_my_account');
   if (error) throw error;
-  await googleLogout(); await sb.auth.signOut(); setMeta({});
+  await googleLogout(); await sb.auth.signOut(); setMeta({}); try { localStorage.removeItem(LOG_KEY); } catch {}
 }
