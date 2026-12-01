@@ -301,7 +301,15 @@ export function runGame(root, onReset) {
       };
     }, () => {
       const st = s();
-      return heroCanvas({ body: `${CLASSES[st.cls].body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 4, spread: obeseCache ? BODY.spread : 1 });
+      const c = heroCanvas({ body: `${CLASSES[st.cls].body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 6, spread: obeseCache ? BODY.spread : 1 });
+      // 투명 여백을 잘라내서 위젯 칸을 캐릭터가 꽉 채우게
+      const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data;
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < 0) return c;
+      const o = document.createElement('canvas'); o.width = x1 - x0 + 13; o.height = y1 - y0 + 13;
+      o.getContext('2d').drawImage(c, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 6, 6, x1 - x0 + 1, y1 - y0 + 1);
+      return o;
     }, lookKey, delay);
   }
   function updateHud() {

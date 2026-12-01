@@ -22,12 +22,12 @@ import org.json.JSONObject;
 public class WidgetRender {
     static final String PREFS = "dukgeun_widget";
     static final String HERO = "widget_hero.png";
-    static final int KIND_SMALL = 0, KIND_WIDE = 1, KIND_LARGE = 2;
+    static final int KIND_SMALL = 0, KIND_WIDE = 1, KIND_LARGE = 2, KIND_TINY = 3;
     static final int[] DAY_IDS = { R.id.w_d0, R.id.w_d1, R.id.w_d2, R.id.w_d3, R.id.w_d4, R.id.w_d5, R.id.w_d6 };
 
     public static void updateAll(Context ctx) {
         AppWidgetManager m = AppWidgetManager.getInstance(ctx);
-        Class<?>[] cls = { WidgetSmall.class, WidgetWide.class, WidgetLarge.class };
+        Class<?>[] cls = { WidgetSmall.class, WidgetWide.class, WidgetLarge.class, WidgetTiny.class };
         for (int k = 0; k < cls.length; k++) {
             int[] ids = m.getAppWidgetIds(new ComponentName(ctx, cls[k]));
             for (int id : ids) render(ctx, m, id, k);
@@ -39,7 +39,7 @@ public class WidgetRender {
     }
 
     public static void render(Context ctx, AppWidgetManager m, int id, int kind) {
-        int layout = kind == KIND_SMALL ? R.layout.widget_small : kind == KIND_WIDE ? R.layout.widget_wide : R.layout.widget_large;
+        int layout = kind == KIND_TINY ? R.layout.widget_tiny : kind == KIND_SMALL ? R.layout.widget_small : kind == KIND_WIDE ? R.layout.widget_wide : R.layout.widget_large;
         RemoteViews v = new RemoteViews(ctx.getPackageName(), layout);
 
         Intent open = new Intent(ctx, MainActivity.class);
@@ -55,7 +55,7 @@ public class WidgetRender {
             d = new JSONObject();
         }
         if (!d.has("lv")) {
-            v.setTextViewText(R.id.w_status, "앱을 한 번 열어주세요");
+            v.setTextViewText(R.id.w_status, kind == KIND_TINY ? "앱을 열어주세요" : "앱을 한 번 열어주세요");
             m.updateAppWidget(id, v);
             return;
         }
@@ -89,19 +89,26 @@ public class WidgetRender {
         else if (todayRest) { status = "💤 오늘은 휴식일"; statusColor = 0xFF9FB6E0; }
         else if (decayLeft <= 0) { status = "⚠ 체력이 줄고 있어요!"; statusColor = 0xFFFF6B6B; }
         else { status = "⚔ 오늘 운동하러 가요"; statusColor = 0xFFF7C548; }
-        v.setTextViewText(R.id.w_status, status);
         v.setTextColor(R.id.w_status, statusColor);
+        int streak = d.optInt("streak", 0);
+        if (kind == KIND_TINY) {
+            // 1x1: 상태 아이콘 + 연속 주
+            v.setTextViewText(R.id.w_status, status.substring(0, status.indexOf(' ')) + " 🔥" + streak + "주");
+        } else {
+            v.setTextViewText(R.id.w_status, status);
+        }
 
+        // 주간 목표는 월요일 시작 주 기준 (앱의 주간 연속 기록과 같음)
         LocalDate mon = today.with(DayOfWeek.MONDAY);
         int weekDone = mon.toString().equals(d.optString("weekMon")) ? d.optInt("weekDone", 0) : 0;
         int weekNeed = d.optInt("weekNeed", 0);
-        int streak = d.optInt("streak", 0);
-        v.setTextViewText(R.id.w_streak, "🔥 " + streak + "주 연속");
-        v.setTextViewText(R.id.w_week, "주간 목표 " + Math.min(weekDone, weekNeed) + "/" + weekNeed);
-        v.setTextColor(R.id.w_week, weekNeed > 0 && weekDone >= weekNeed ? 0xFFF7C548 : 0xFFE8DCC8);
-
-        String lv = "Lv." + d.optInt("lv", 1) + (d.optInt("reb", 0) > 0 ? " ★" + d.optInt("reb", 0) : "");
-        v.setTextViewText(R.id.w_lv, kind == KIND_LARGE ? lv + " " + d.optString("nick") + " · " + d.optString("title") : lv);
+        if (kind != KIND_TINY) {
+            v.setTextViewText(R.id.w_streak, "🔥 " + streak + "주 연속");
+            v.setTextViewText(R.id.w_week, (kind == KIND_LARGE ? "주간 목표 " : "목표 ") + Math.min(weekDone, weekNeed) + "/" + weekNeed);
+            v.setTextColor(R.id.w_week, weekNeed > 0 && weekDone >= weekNeed ? 0xFFF7C548 : 0xFFE8DCC8);
+            String lv = "Lv." + d.optInt("lv", 1) + (d.optInt("reb", 0) > 0 ? " ★" + d.optInt("reb", 0) : "");
+            v.setTextViewText(R.id.w_lv, kind == KIND_LARGE ? lv + " " + d.optString("nick") + " · " + d.optString("title") : lv);
+        }
 
         File f = new File(ctx.getFilesDir(), HERO);
         if (f.exists()) {
@@ -109,11 +116,14 @@ public class WidgetRender {
             if (b != null) v.setImageViewBitmap(R.id.w_hero, b);
         }
 
-        if (kind != KIND_SMALL) {
+        // 요일 칸: 일요일 시작 (앱 달력과 같음). ✔ 운동한 날 / 파란 칸 휴식일 / 빨간 칸 빠진 날 / 금색 테두리 오늘
+        if (kind != KIND_TINY) {
+            LocalDate sun = today.minusDays(restIdx(today));
+            String[] wd = { "일", "월", "화", "수", "목", "금", "토" };
             for (int i = 0; i < 7; i++) {
-                LocalDate x = mon.plusDays(i);
+                LocalDate x = sun.plusDays(i);
                 boolean isDone = done.contains(x.toString());
-                boolean isRest = rest.contains(restIdx(x));
+                boolean isRest = rest.contains(i);
                 int bg;
                 if (isDone) bg = R.drawable.w_day_done;
                 else if (x.equals(today)) bg = R.drawable.w_day_today;
@@ -121,7 +131,8 @@ public class WidgetRender {
                 else if (x.isBefore(today)) bg = R.drawable.w_day_miss;
                 else bg = R.drawable.w_day_future;
                 v.setInt(DAY_IDS[i], "setBackgroundResource", bg);
-                v.setTextViewText(DAY_IDS[i], isDone ? "✔" : (isRest && !x.equals(today)) ? "z" : new String[] { "월", "화", "수", "목", "금", "토", "일" }[i]);
+                v.setTextViewText(DAY_IDS[i], isDone ? "✔" : wd[i]);
+                v.setTextColor(DAY_IDS[i], isDone ? 0xFFFFFFFF : isRest ? 0xFFB9CCF0 : x.isBefore(today) ? 0xFFE8A0A0 : 0xFFE8DCC8);
             }
         }
 

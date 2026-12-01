@@ -3,7 +3,7 @@
 // - 일정 거리 이동/처치 수 → 다음 맵(테마)으로 전환
 // - 직업별 일반 공격 모션 2종 + 스킬
 // - 보스 도전 모드: 큰 보스를 운동 시간 동안 계속 공격
-import { anim, draw, frames, tintedSheet, sheet as atlasSheet } from './atlas.js';
+import { anim, draw, frames, footPad, tintedSheet, sheet as atlasSheet } from './atlas.js';
 import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle, makeTrail } from './aura.js';
 import {
   CLASSES, TIER_AURA, MAPS, bandForLevel, monsterHp, heroDamage, SKILL_EVERY,
@@ -725,13 +725,14 @@ export function createField(canvas, hooks) {
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(Math.round(m.x - 6 * s), Math.round(m.y - 2), 12 * s, 3);
     if (m.isBoss && m.defeated) {
-      draw(ctx, name, m.x, m.y, { flip: true, scale: s, alpha: 0.35, rot: 0 });
+      draw(ctx, name, m.x, m.y + footPad(name) * s, { flip: true, scale: s, alpha: 0.35, rot: 0 });
       draw(ctx, 'chest_full_open_anim_f2', m.x, m.y + 2);
       return;
     }
     const alpha = m.dying ? Math.max(0, 1 - m.dying / 0.35) : 1;
     const lx = m.lunge > 0 ? m.face * 3 : 0;
-    const bob = m.isBoss ? Math.round(Math.sin(m.t * 2) * 1) : 0;
+    // 보스는 그림 아래 투명 여백만큼 내려서 발이 그림자에 닿게
+    const bob = m.isBoss ? Math.round(Math.sin(m.t * 2) * 1) + Math.min(...anim(m.name, 'idle').map(footPad)) * s : 0;
     draw(ctx, name, m.x + lx, m.y + bob, { flip: m.face < 0, alpha, scale: s });
     if (m.flash > 0) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';

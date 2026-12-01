@@ -105,6 +105,26 @@ export function draw(ctx, name, x, y, opt = {}) {
   ctx.restore();
 }
 
+// 그림 아래쪽 투명 여백(픽셀) — 큰 보스가 붕 떠 보이지 않게 발을 바닥에 붙일 때 씀
+const padCache = {};
+export function footPad(name) {
+  if (padCache[name] != null) return padCache[name];
+  const f = frames[name]; const img = f && (f.img || sheet);
+  if (!f || !img || !img.complete) return 0;
+  try {
+    const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+    const g = c.getContext('2d'); g.drawImage(img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+    const d = g.getImageData(0, 0, f.w, f.h).data;
+    let pad = 0;
+    for (let y = f.h - 1; y >= 0; y--) {
+      let any = false;
+      for (let x = 0; x < f.w; x++) if (d[(y * f.w + x) * 4 + 3] > 20) { any = true; break; }
+      if (any) break; pad++;
+    }
+    return (padCache[name] = pad >= f.h ? 0 : pad);
+  } catch { return 0; }
+}
+
 // DOM용 아이콘 캔버스
 export function icon(name, scale = 2, cls = '') {
   const f = frames[name] || frames[anim(name)[0]];
