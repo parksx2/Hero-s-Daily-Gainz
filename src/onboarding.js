@@ -35,7 +35,6 @@ export function runOnboarding(root, onDone) {
       h('p', { class: 'muted' }, '운동하면 캐릭터가 자란다.'),
       heroes,
       h('button', { class: 'btn primary big', onclick: () => go(1) }, '모험 시작'),
-      h('p', { class: 'muted small' }, '헬스 · 수영 · 러닝 · 테니스 · 배드민턴'),
     );
   }
 
