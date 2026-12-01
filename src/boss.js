@@ -1,9 +1,9 @@
 // 보스 도전: 운동 장소 위치를 계속 확인 (화면이 꺼져도 동작하도록 백그라운드 위치 사용)
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { store, bossUpdate, bossMove, bossProgress, now } from './store.js';
+import { store, bossUpdate, bossMove, bossProgress, now, dayKey } from './store.js';
 import { withinPlace, distanceM } from './geo.js';
 import { BOSS, SPORTS } from './data.js';
-import { notifyNow, notifyAt, cancelNotify, NOTI } from './notify.js';
+import { notifyNow, notifyAt, cancelNotify, notifyAction, NOTI } from './notify.js';
 import { dbg } from './debuglog.js';
 
 const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
@@ -21,11 +21,8 @@ function handleMove(pos) {
   const b = store.s.boss;
   const r = bossMove(pos);
   dbg('boss', `이동 ${r.seg.toFixed(0)}m ${r.kmh.toFixed(1)}km/h ±${Math.round(pos.acc)}m · 누적 ${(b.distM / 1000).toFixed(2)}km`);
-  if (!b.doneNotified && bossProgress() >= 1) {
-    b.doneNotified = true; store.save();
-    notifyNow(NOTI.BOSS_END, '보스를 쓰러뜨렸어요!', `목표 ${b.goal.type === 'time' ? `${b.goal.min}분` : `${b.goal.km}km`} 달성! 앱에서 "보스 사냥 종료"를 눌러 정산하세요.`);
-  }
   listener?.({ type: 'fix', r });
+  autoCheck();
 }
 
 function handle(pos) {
@@ -36,20 +33,42 @@ function handle(pos) {
   const r = withinPlace(pos, b.place);
   const res = bossUpdate(r.ok, r);
   dbg('boss', `${r.ok ? '안' : '밖'} ${r.dist}m ±${r.acc}m`);
-  const sport = SPORTS[b.sport];
-  if (!r.ok && res.outsideMs >= BOSS.outsideAlertSec * 1000) {
-    const since = now() - (b.lastAlertAt || 0);
-    if (b.alerts < 3 && (b.alerts === 0 || since >= BOSS.remindEveryMin * 60000)) {
-      b.alerts += 1; b.lastAlertAt = now(); store.save();
-      notifyNow(NOTI.BOSS_LEFT, '보스 사냥을 종료해야 경험치가 정산돼요!', `${b.place.name}을(를) 벗어났어요. 운동이 끝났다면 앱에서 "보스 사냥 종료"를 눌러주세요.`);
-      listener?.({ type: 'left', r });
-    }
+  if (!r.ok && res.outsideMs >= BOSS.outsideAlertSec * 1000 && !b.leftNotified) {
+    b.leftNotified = true; store.save();
+    notifyNow(NOTI.BOSS_LEFT, '장소를 벗어났어요', `${BOSS.autoLeaveMin}분 안에 돌아오지 않으면 자동으로 정산해요.`);
+    listener?.({ type: 'left', r });
   }
+  if (r.ok) b.leftNotified = false;
+  autoCheck();
   listener?.({ type: 'fix', r });
 }
 
+// ── 자동 정산 ──
+// 장소: 5분 넘게 벗어나 있거나 시간이 다 되면 / 러닝: 목표(시간·거리)를 채우거나 10분 넘게 안 움직이면 / 헬스 유산소: 시간이 다 되면
+export function autoCheck() {
+  const b = store.s?.boss;
+  if (!b || b.autoEnding) return;
+  const t = now();
+  let reason = null;
+  if (b.mode === 'move') {
+    if (bossProgress() >= 1) reason = 'goal';
+    else if (t - b.startAt > 5 * 60000 && t - (b.lastMoveAt || b.startAt) > BOSS.autoIdleMin * 60000) reason = 'idle';
+  } else if (b.mode === 'cardio') { if (bossProgress() >= 1) reason = 'time'; }
+  else if (b.outsideSince && t - b.outsideSince >= BOSS.autoLeaveMin * 60000) reason = 'left';
+  else if (bossProgress() >= 1) reason = 'time';
+  if (!reason) return;
+  b.autoEnding = true; store.save();
+  dbg('boss', `자동 정산: ${reason}`);
+  listener?.({ type: 'autoend', reason });
+}
+let autoTimer = null;
+function startAutoTimer() { if (!autoTimer) autoTimer = setInterval(autoCheck, 30000); }
+function stopAutoTimer() { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; } }
+
 export async function startTracking() {
   await stopTracking();
+  await stopArrivalWatch();
+  startAutoTimer();
   const b = store.s?.boss;
   if (!b || b.mode === 'cardio') return; // 헬스 유산소는 위치를 안 씀 (시간만)
   const fake = store.s.dev.fakeLocation;
@@ -94,6 +113,7 @@ export async function startTracking() {
 }
 
 export async function stopTracking() {
+  stopAutoTimer();
   if (fakeTimer) { clearInterval(fakeTimer); fakeTimer = null; }
   if (watcherId != null) { try { await BackgroundGeolocation.removeWatcher({ id: watcherId }); } catch {} watcherId = null; }
   if (webWatch != null) { navigator.geolocation.clearWatch(webWatch); webWatch = null; }
@@ -104,8 +124,50 @@ export function scheduleEndNotice() {
   if (!b || b.mode === 'move') return; // 러닝은 목표 달성 순간에 알림
   // 실제 시계 기준으로 예약 (디버그 시간 이동과 무관)
   const at = Date.now() + Math.max(5000, b.startAt + b.durationMin * 60000 - now());
-  notifyAt(NOTI.BOSS_END, at, '보스를 쓰러뜨릴 시간이 끝났어요!', '보스 사냥을 종료해야 경험치가 정산돼요! 앱에서 "보스 사냥 종료"를 눌러주세요.');
+  notifyAt(NOTI.BOSS_END, at, '보스를 쓰러뜨릴 시간이 끝났어요!', '자동으로 정산할게요. 앱을 열면 결과와 오늘 한 운동을 남길 수 있어요.');
 }
 export function cancelBossNotices() { cancelNotify([NOTI.BOSS_END, NOTI.BOSS_LEFT]); }
 
 export { distanceM };
+
+// ── 운동 장소 도착 감지 ── (보스 사냥 중이 아닐 때만)
+// 등록한 장소 근처에 오면 "보스 사냥 시작할까요?" 알림. 하루에 종목당 한 번만
+let arriveId = null;
+let arriveCb = null;
+export function onArrive(fn) { arriveCb = fn; }
+function arrivalFix(pos) {
+  const s = store.s;
+  if (!s || s.boss || s.autoArrive === false) return;
+  const day = dayKey();
+  s.arrived ||= {};
+  for (const [id, sp] of Object.entries(s.sports)) {
+    if (!sp.place || s.daily?.done?.[`${id}.boss`]) continue;
+    if (s.arrived[`${day}|${id}`]) continue;
+    const r = withinPlace(pos, sp.place);
+    if (!r.ok) continue;
+    s.arrived[`${day}|${id}`] = 1; store.save();
+    dbg('arrive', `${sp.place.name} 도착 (${r.dist}m)`);
+    notifyAction(NOTI.ARRIVE, `${({ gym: '🏋', swim: '🏊', tennis: '🎾', badminton: '🏸' })[id] || '⚔'} ${sp.place.name} 도착!`, `${SPORTS[id].name} 보스 사냥을 시작할까요? 끝나고 장소를 떠나면 알아서 정산해요.`, 'ARRIVE', { sport: id });
+    arriveCb?.(id);
+    break;
+  }
+}
+export async function startArrivalWatch() {
+  const s = store.s;
+  if (!s || s.boss || s.autoArrive === false || arriveId != null) return;
+  if (!Object.values(s.sports).some((sp) => sp.place)) return;
+  if (!native()) return;
+  try {
+    arriveId = await BackgroundGeolocation.addWatcher({
+      backgroundTitle: '용사는 오늘도 득근 중',
+      backgroundMessage: '운동 장소에 도착하면 보스 사냥을 알려드려요',
+      requestPermissions: false, stale: false, distanceFilter: 60,
+    }, (loc, err) => { if (!err && loc) arrivalFix({ lat: loc.latitude, lng: loc.longitude, acc: loc.accuracy ?? 50 }); });
+    dbg('arrive', '도착 감지 시작');
+  } catch (e) { dbg('arrive', `도착 감지 실패 ${e.message}`); arriveId = null; }
+}
+export async function stopArrivalWatch() {
+  if (arriveId != null) { try { await BackgroundGeolocation.removeWatcher({ id: arriveId }); } catch {} arriveId = null; dbg('arrive', '도착 감지 멈춤'); }
+}
+// 앱을 켤 때 한 번 위치 확인용 (화면이 켜져 있을 때)
+export function checkArrivalAt(pos) { arrivalFix(pos); }

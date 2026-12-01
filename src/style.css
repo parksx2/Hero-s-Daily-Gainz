@@ -391,3 +391,6 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .r-num { display: inline-flex; align-items: center; background: #140a0f; }
 .r-num button { background: transparent; color: var(--gold); border: 0; font-family: inherit; font-size: 14px; padding: 2px 8px; cursor: pointer; }
 .r-num b { font-size: 12px; min-width: 44px; text-align: center; }
+
+.match-row { padding: 6px 8px; margin: 4px 0; }
+.chip.on.bad { background: #b8484f; color: #fff; }

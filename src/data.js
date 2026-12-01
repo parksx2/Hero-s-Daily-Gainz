@@ -39,6 +39,8 @@ export const BOSS = {
   goldFullMin: 120,
   hp: 30,
   outsideAlertSec: 60,                  // 이 시간 이상 장소를 벗어나 있으면 알림
+  autoLeaveMin: 5,                      // 장소를 이만큼 계속 벗어나 있으면 자동 정산
+  autoIdleMin: 10,                      // 러닝: 이만큼 안 움직이면 자동 정산
   remindEveryMin: 10,                   // 이탈 상태가 계속되면 반복 알림 간격
   // 러닝처럼 장소가 없는 종목: 시간 또는 거리 목표로 보스와 싸움
   moveDurations: [20, 30, 45, 60, 90],  // 시간 목표(분)
@@ -218,6 +220,8 @@ export const GYM_PARTS = {
 for (const k of Object.keys(GYM_PARTS)) GYM_PARTS[k] = [...new Set(GYM_PARTS[k])].sort(ko);
 export const GYM_PART_LIST = ['가슴', '등', '어깨', '하체', '팔', '복근', '유산소'];
 export function gymPartOf(name) { return GYM_PART_LIST.find((p) => GYM_PARTS[p].includes(name)) || null; }
+// 승패가 있는 종목 (운동 후 경기 결과를 남김)
+export const MATCH_SPORTS = ['tennis', 'badminton'];
 export const isCardioEx = (sport, name) => sport === 'gym' && GYM_PARTS.유산소.includes(name);
 
 // ── 운동 종목별 세부 운동 (기록 추가·업적용 전체 목록) ──────────────
@@ -269,6 +273,7 @@ for (const n of GYM_PARTS.유산소) EX_FIELDS[n] = [F_MIN];
 export function fieldsFor(sport, ex) { return EX_FIELDS[ex] || SET_FIELDS[sport] || [F_REPS]; }
 const LEGACY_UNITS = { m: '분', s: '초', d: '', w: 'kg', r: '회', n: '회' };
 export function fmtSet(sport, ex, v) {
+  if (v?.tag) return '했어요'; // 운동 후 '오늘 한 것'으로 고른 항목 (수치 없음)
   const fs = fieldsFor(sport, ex);
   // 예전에 다른 단위로 기록한 세트(예: 테니스 '분')는 그 값 그대로 보여줌
   if (!fs.some((f) => v[f.k] != null)) return Object.entries(v).map(([k, x]) => `${x}${LEGACY_UNITS[k] ?? ''}`).join(' × ') || '-';

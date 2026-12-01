@@ -25,8 +25,8 @@ import {
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
 import { roundTo } from './onboarding.js';
-import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix } from './boss.js';
-import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, notifyTest, NOTI } from './notify.js';
+import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix, autoCheck, startArrivalWatch, stopArrivalWatch, onArrive, checkArrivalAt } from './boss.js';
+import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, notifyTest, NOTI, onNotiAction, notifyOngoing, initNotiActions } from './notify.js';
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
@@ -36,12 +36,12 @@ import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import {
   initProgress, markDay, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
-  onShopClick, onVolumeChange, onSpend, addHearts, onMapEnter, setFlag, checkAchievements, achValue, setScore,
+  onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
-import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, HEART } from './data.js';
+import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, HEART, MATCH_SPORTS } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
-import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween } from './health.js';
+import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
 
 
 // ── 상점 미리보기: 움직이는 작은 캔버스 ─────────────────────
@@ -526,6 +526,16 @@ export function runGame(root, onReset) {
     if (sound.noti === 'pixel') previewDotAlert();
     else if (sound.noti === 'default') notifyNow(NOTI.REST, '⏱ 타이머 끝!', '다음 단계로 넘어가요');
   }
+  // 앱을 내렸을 때 잠금화면에 떠 있는 타이머 알림 + 버튼 ([세트 완료] / [휴식 건너뛰기])
+  function timerOngoing() {
+    const w = ws(); const cur = s().current;
+    if (!cur || (w.phase !== 'work' && w.phase !== 'rest')) return cancelNotify([NOTI.TIMER]);
+    const ri = routineItem(); const r = s().routine;
+    const prog = ri ? ` · ${Math.min(r.done + 1, ri.sets)}/${ri.sets}세트` : ` · 오늘 ${setsToday(cur.sport, cur.name).length}세트`;
+    const hm = (ms) => new Date(ms).toTimeString().slice(0, 5);
+    if (w.phase === 'work') notifyOngoing(NOTI.TIMER, `💪 ${cur.name}${prog}`, `${hm(w.workStart)}부터 세트 진행 중 · 끝나면 [세트 완료]`, 'TIMER_WORK');
+    else notifyOngoing(NOTI.TIMER, `😮‍💨 휴식 중 · ${hm(w.restEnd)}에 끝나요`, `다음: ${ri && w.advance ? routineItems()[r.idx + 1]?.name : cur.name}${prog}`, 'TIMER_REST');
+  }
   function scheduleTimerNotices() {
     const w = ws(); const nowT = Date.now();
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
@@ -903,7 +913,7 @@ export function runGame(root, onReset) {
           class: `chip ${sel === id ? 'on' : ''}`, disabled: isDone(`${id}.boss`),
           onclick: async () => {
             sel = id;
-            if (needPlace) { const p = await pickPlace(id, null); if (p) { x.place = p; store.save(); toast(`${SPORTS[id].name} 장소를 등록했어요`, 'good'); } }
+            if (needPlace) { const p = await pickPlace(id, null); if (p) { x.place = p; store.save(); startArrivalWatch(); toast(`${SPORTS[id].name} 장소를 등록했어요`, 'good'); } }
             if (needHc) await hcConnectFlow();
             paint();
           },
@@ -969,6 +979,7 @@ export function runGame(root, onReset) {
     if (!r) return;
     if (!r.ok) return modal({ title: '보스에게 닿지 않아요', body: h('p', {}, `${sp.place.name}에서 약 `, h('b', {}, `${r.dist}m`), ` 떨어져 있어요. (${r.allow}m 안에서 시작할 수 있어요)`) });
     await ensureNotifyPermission();
+    (st.bossPref ||= {})[sel] = dur;
     bossStart(sel, dur, r);
     syncBgm();
     scheduleEndNotice();
@@ -979,20 +990,54 @@ export function runGame(root, onReset) {
   }
 
   const cardioHearts = (min) => Math.max(1, Math.min(HEART.perWorkoutMax, Math.floor(min / 10) * HEART.perTenMin));
+  // ── 장소 도착 → 보스 사냥 바로 시작 ──
+  async function askArriveBoss(id) {
+    const st = s(); const sp = st.sports[id];
+    if (!sp?.place || st.boss || isDone(`${id}.boss`)) return;
+    let dur = st.bossPref?.[id] || 60;
+    const body = h('div', {});
+    const paint = () => { clear(body); body.append(
+      h('p', {}, `${sp.place.name}에 도착했어요! ${SPORTS[id].name} 보스 사냥을 시작할까요?`),
+      h('label', {}, '운동할 시간 = 보스를 잡을 시간'),
+      h('div', { class: 'chips' }, BOSS.durations.map((d) => h('button', { class: `chip ${dur === d ? 'on' : ''}`, onclick: () => { dur = d; paint(); } }, `${d}분`))),
+      h('p', { class: 'small muted' }, '운동이 끝나고 장소를 떠나면 알아서 정산해요. 폰을 안 봐도 돼요.')); };
+    paint();
+    const ok = await modal({ title: '⚔ 보스 사냥', body, actions: [{ label: '오늘은 안 해요', value: false }, { label: '시작', value: true, kind: 'primary' }] });
+    if (ok) quickStartBoss(id, dur);
+  }
+  async function quickStartBoss(id, dur) {
+    const st = s(); const sp = st.sports[id];
+    if (!sp?.place || st.boss) return;
+    if (isDone(`${id}.boss`)) return toast('오늘은 이미 이 종목 보스를 잡았어요');
+    dur = dur || st.bossPref?.[id] || 60;
+    fakePlace = sp.place;
+    const r = await checkAt(sp.place);
+    if (!r) return;
+    if (!r.ok) return toast(`${sp.place.name}에서 ${r.dist}m 떨어져 있어요. 장소 안에서 시작할 수 있어요`, 'bad');
+    (st.bossPref ||= {})[id] = dur;
+    bossStart(id, dur, r);
+    syncBgm(); scheduleEndNotice(); await startTracking();
+    tab = 'field'; refreshTab(); updateHud();
+    toast(`${SPORTS[id].name} 보스 사냥 시작! 끝나고 떠나면 자동 정산`, 'good');
+  }
+
+  // 러닝 보스: 그 시간 동안 헬스 커넥트에 기록된 러닝이 있으면, GPS보다 길 때 그 거리·시간으로 인정
+  async function hcAdjustRun(b) {
+    if (b.mode !== 'move') return null;
+    const r = await hcRunBetween(b.startAt, now());
+    let note = null;
+    if (r?.found) {
+      if (r.km * 1000 > b.distM) b.distM = r.km * 1000;
+      if (r.min * 60000 > b.insideMs) { b.insideMs = r.min * 60000; b.lastT = now(); b.lastMoveAt = now(); }
+      note = `💗 헬스 커넥트 러닝 기록 확인: ${r.km.toFixed(2)}km · ${r.min}분`;
+    } else if (r) note = '헬스 커넥트에 이 시간의 러닝 기록은 아직 없어요 (GPS 기록으로 정산). 삼성 헬스에서 운동 기록을 저장한 뒤 정산하면 반영돼요.';
+    store.save();
+    return note;
+  }
   async function finishBoss(isExit) {
     const b = s().boss;
     if (!b) return;
-    // 러닝 보스: 그 시간 동안 헬스 커넥트에 기록된 러닝이 있으면, GPS보다 길 때 그 거리·시간으로 인정
-    let hcNote = null;
-    if (b.mode === 'move') {
-      const r = await hcRunBetween(b.startAt, now());
-      if (r?.found) {
-        if (r.km * 1000 > b.distM) b.distM = r.km * 1000;
-        if (r.min * 60000 > b.insideMs) { b.insideMs = r.min * 60000; b.lastT = now(); b.lastMoveAt = now(); }
-        hcNote = `💗 헬스 커넥트 러닝 기록 확인: ${r.km.toFixed(2)}km · ${r.min}분`;
-      } else if (r) hcNote = '헬스 커넥트에 이 시간의 러닝 기록은 아직 없어요 (GPS 기록으로 정산). 삼성 헬스에서 운동 기록을 저장한 뒤 정산하면 반영돼요.';
-      store.save();
-    }
+    const hcNote = await hcAdjustRun(b);
     const p = bossPreview();
     const ok = await modal({
       title: isExit ? '보스 사냥에서 나갈까요?' : '보스 사냥 종료',
@@ -1005,14 +1050,25 @@ export function runGame(root, onReset) {
         p.counted ? h('p', { class: 'gold' }, `정산: +${p.xp}XP · +${p.gold}G${p.cleared ? ' · 보스 처치 보너스!' : ''}`)
           : h('p', { class: 'red' }, `${BOSS.minMinutes}분 미만이라 보상이 없어요.`),
         isExit && h('p', { class: 'small muted' }, '나가면 지금까지 기록으로 정산하고 보스 사냥이 끝나요.'),
+        !isExit && b.mode !== 'cardio' && h('p', { class: 'small muted' }, b.mode === 'move' ? '목표를 채우거나 10분 넘게 멈춰 있으면 알아서 정산돼요.' : '장소를 떠나거나 시간이 다 되면 알아서 정산돼요.'),
       ),
       actions: [{ label: '계속 싸우기', value: false }, { label: '정산하기', value: true, kind: 'primary' }],
     });
     if (!ok) return;
+    await settleBoss({});
+  }
+  // 정산 (직접 누르거나, 장소를 떠나거나 목표를 채워 자동으로)
+  const AUTO_REASON = { left: '장소를 떠나서', time: '시간이 다 돼서', goal: '목표를 채워서', idle: '10분 넘게 멈춰 있어서' };
+  async function settleBoss({ auto = false, reason = '' }) {
+    const b = s().boss;
+    if (!b) return;
     await stopTracking();
     cancelBossNotices();
+    if (auto) await hcAdjustRun(b);
+    const startAt = b.startAt, endAt = now();
     const bossId = b.bossId || bandForLevel(s().lv).boss, sport = b.sport, isRun = b.mode === 'move';
     const cardioEx = b.mode === 'cardio' ? b.ex : null;
+    const placeName = b.place?.name;
     const res = bossFinish();
     // 헬스 유산소: 한 시간을 기록으로 남기고, 보스를 잡았으면 💗
     if (cardioEx && res.counted) {
@@ -1021,24 +1077,90 @@ export function runGame(root, onReset) {
       if (res.cleared) { const n = cardioHearts(res.counted); addHearts(n, `헬스 유산소 ${cardioEx} ${res.counted}분`); toast(`💗 +${n} (${cardioEx} ${res.counted}분)`, 'good'); }
     }
     syncBgm();
+    if (auto) {
+      notifyNow(NOTI.AUTO_END, `⚔ 보스 사냥 자동 정산 (${AUTO_REASON[reason] || '끝나서'})`,
+        res.counted ? `+${res.gained}XP · +${res.gold}G${res.cleared ? ' · 보스 처치!' : ''} · 앱을 열어 오늘 한 운동을 남겨보세요` : `${BOSS.minMinutes}분 미만이라 보상은 없어요`);
+      toast(`보스 사냥 자동 정산 (${AUTO_REASON[reason] || ''})`, 'good');
+    }
     if (res.counted) {
-      toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res);
+      if (!auto) toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good');
+      afterXp(res);
       const evs = [markDay(sport, { boss: res.cleared ? 1 : 0, min: res.counted, km: isRun ? res.km || 0 : 0 })];
       if (isRun && res.km) s().stats.runKm = (s().stats.runKm || 0) + res.km;
       handleEvents(evs);
-      if (res.cleared) {
-        const d = onBossCleared(bossId, res, { run: isRun });
-        await bossRewardModal(bossId, d);
-      }
       store.save();
     }
     updateHud(); refreshTab();
+    startArrivalWatch();
+    // 운동 후 기록: 수영·테니스·배드민턴·러닝 (헬스는 세트로 이미 기록됨)
+    if (res.counted && sport !== 'gym') await workoutRecap(sport, { startAt, endAt, min: res.counted, km: res.km, placeName });
+    if (res.counted && res.cleared) {
+      const d = onBossCleared(bossId, res, { run: isRun });
+      await bossRewardModal(bossId, d);
+      store.save();
+    }
+  }
+
+  // ── 운동 후 기록: 오늘 한 것 + (라켓 종목) 경기 결과 + 워치 기록 ──
+  async function workoutRecap(sport, info) {
+    const st = s();
+    const day = dayKey(info.startAt);
+    const picked = new Set();
+    const matches = [];
+    const isMatch = MATCH_SPORTS.includes(sport);
+    const watch = h('p', { class: 'small muted' }, '⌚ 워치·폰 기록 확인 중…');
+    const body = h('div', {});
+    const input = h('input', { class: 'input', placeholder: '직접 추가', maxlength: 16 });
+    let hc = null;
+    hcSessionBetween(sport, info.startAt, info.endAt).then((r) => {
+      hc = r;
+      if (r === null) watch.textContent = '⌚ 헬스 커넥트를 연결하면 워치 기록(시간·거리·칼로리)도 함께 남아요.';
+      else if (!r.found) watch.textContent = '⌚ 이 시간에 워치·폰에 기록된 운동은 없어요.';
+      else { watch.className = 'small gold'; watch.textContent = `⌚ 워치 기록: ${r.type} ${r.min}분${r.km ? ` · ${r.km >= 1 ? `${r.km.toFixed(2)}km` : `${Math.round(r.km * 1000)}m`}` : ''}${r.kcal ? ` · ${r.kcal}kcal` : ''}`; }
+    });
+    function paint() {
+      clear(body);
+      const list = [...(EXERCISES[sport] || []), ...(st.customEx[sport] || [])];
+      body.append(
+        h('p', { class: 'small' }, `${SPORTS[sport].name}${info.placeName ? ` · ${info.placeName}` : ''} · ${info.min}분${info.km ? ` · ${info.km}km` : ''}`),
+        watch,
+        h('label', {}, '오늘 한 것 (여러 개 골라도 돼요)'),
+        h('div', { class: 'chips' }, list.map((n) => h('button', { class: `chip ${picked.has(n) ? 'on' : ''}`, onclick: () => { picked.has(n) ? picked.delete(n) : picked.add(n); paint(); } }, n))),
+        h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: () => {
+          const v = input.value.trim(); if (!v) return;
+          st.customEx[sport] = [...new Set([...(st.customEx[sport] || []), v])]; picked.add(v); input.value = ''; store.save(); paint();
+        } }, '추가')),
+      );
+      if (isMatch) {
+        body.append(h('label', {}, '경기 결과'),
+          ...matches.map((m, i) => h('div', { class: 'match-row px-box' },
+            h('div', { class: 'row space' },
+              h('div', { class: 'chips' },
+                h('button', { class: `chip ${m.win ? 'on' : ''}`, onclick: () => { m.win = true; paint(); } }, '승'),
+                h('button', { class: `chip ${!m.win ? 'on bad' : ''}`, onclick: () => { m.win = false; paint(); } }, '패'),
+                ...['단식', '복식'].map((k) => h('button', { class: `chip ${m.kind === k ? 'on' : ''}`, onclick: () => { m.kind = k; paint(); } }, k))),
+              h('button', { class: 'btn sm ghost', onclick: () => { matches.splice(i, 1); paint(); } }, '✕')),
+            h('input', { class: 'input', value: m.score, placeholder: sport === 'tennis' ? '세트 스코어 (예: 6-4 3-6 7-5)' : '점수 (예: 21-18 15-21 21-19)', oninput: (e) => { m.score = e.target.value; } }))),
+          h('button', { class: 'btn sm', onclick: () => { matches.push({ win: true, kind: matches[matches.length - 1]?.kind || '복식', score: '' }); paint(); } }, '+ 경기 추가'),
+          h('p', { class: 'small muted' }, '앞이 내 점수예요. 연승·무패의 날·역전승 같은 업적이 있어요.'));
+      }
+    }
+    paint();
+    const ok = await modal({ title: `🏁 오늘 뭐 했어요?`, body, wide: true, dismissable: false, actions: [{ label: '건너뛰기', value: false }, { label: '저장', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    const t0 = now();
+    [...picked].forEach((ex, i) => { st.workLog.unshift({ t: t0 + i, day, sport, ex, v: { tag: 1 } }); });
+    if (hc?.found) { const d = (st.days[day] ||= { sp: {} }); d.watch ||= {}; d.watch[sport] = { min: hc.min, km: Math.round(hc.km * 100) / 100, kcal: hc.kcal }; }
+    if (matches.length) recordMatches(sport, day, matches);
+    store.save();
+    const w = matches.filter((m) => m.win).length;
+    toast(`기록했어요${picked.size ? ` · ${picked.size}개` : ''}${matches.length ? ` · ${w}승 ${matches.length - w}패` : ''}`, 'good');
+    achLoop();
   }
 
   onBossEvent((e) => {
-    if (e.type === 'left' && !document.hidden) {
-      modal({ title: '⚠ 장소를 벗어났어요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, '벗어난 시간은 인정되지 않아요. 운동이 끝났다면 "보스 사냥 종료"를 눌러주세요.')) });
-    }
+    if (e.type === 'left' && !document.hidden) toast(`장소를 벗어났어요. ${BOSS.autoLeaveMin}분 안에 안 돌아오면 자동으로 정산해요`);
+    if (e.type === 'autoend') settleBoss({ auto: true, reason: e.reason });
     if (e.type === 'noperm') toast('위치 권한이 필요해요. 설정에서 위치를 "항상 허용" 또는 "앱 사용 중 허용"으로 바꿔주세요.');
   });
 
@@ -1193,7 +1315,7 @@ export function runGame(root, onReset) {
             title: `${S.placeLabel} 출석`, sub: sp.place ? `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m)` : '장소를 먼저 등록해주세요',
             reward: `+${REWARD.attend.xp}XP · +${REWARD.attend.gold}G`, done,
             btn: sp.place ? (done ? '완료' : '출석하기') : '장소 등록',
-            onclick: sp.place ? () => doAttend(id) : async () => { const p = await pickPlace(id, null); if (p) { sp.place = p; store.save(); refreshTab(); } },
+            onclick: sp.place ? () => doAttend(id) : async () => { const p = await pickPlace(id, null); if (p) { sp.place = p; store.save(); startArrivalWatch(); refreshTab(); } },
           }));
           const bd = isDone(`${id}.boss`);
           rows.push(missionRow({
@@ -1814,10 +1936,11 @@ export function runGame(root, onReset) {
         freqEdit(sp),
         SPORTS[id].place && h('div', { class: 'row space' },
           h('span', { class: 'small' }, sp.place ? `📍 ${sp.place.name}` : '장소 미등록'),
-          h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; store.save(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
+          h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; store.save(); startArrivalWatch(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
       )),
       addSportButton(),
       restDayCard(),
+      arriveCard(),
       healthCard(),
       soundCard(),
       h('div', { class: 'card px-box small' },
@@ -1933,6 +2056,21 @@ export function runGame(root, onReset) {
           } }, '계정 삭제')));
     }).catch(() => { box.lastChild.textContent = '계정 정보를 불러오지 못했어요'; });
     return box;
+  }
+  function arriveCard() {
+    const st = s(); const on = st.autoArrive !== false;
+    const places = Object.entries(st.sports).filter(([, sp]) => sp.place);
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, '📍 장소 도착 알림 · 자동 정산')),
+      h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${on === v ? 'on' : ''}`, onclick: () => {
+        st.autoArrive = v; store.save();
+        if (v) startArrivalWatch(); else stopArrivalWatch();
+        refreshTab();
+      } }, l))),
+      h('p', { class: 'small muted' }, on
+        ? `등록한 장소(${places.map(([, sp]) => sp.place.name).join(', ') || '없음'})에 도착하면 "보스 사냥 시작할까요?" 알림이 와요. 위치를 계속 확인해서 알림창에 "운동 장소에 도착하면…" 표시가 떠 있어요.`
+        : '꺼져 있어요. 보스 사냥은 직접 시작해야 해요.'),
+      h('p', { class: 'small muted' }, `보스 사냥은 켜기/끄기와 상관없이 장소를 ${BOSS.autoLeaveMin}분 넘게 떠나거나 시간이 다 되면 알아서 정산돼요. 러닝은 목표를 채우거나 ${BOSS.autoIdleMin}분 넘게 멈추면 정산돼요.`));
   }
   function restDayCard() {
     const st = s();
@@ -2238,13 +2376,15 @@ export function runGame(root, onReset) {
   function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
-    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); pushWidget(lastPortraitKey, 0); pushIfNeeded().catch(() => {}); return; }
+    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); timerOngoing(); pushWidget(lastPortraitKey, 0); pushIfNeeded().catch(() => {}); return; }
+    cancelNotify([NOTI.TIMER]);
+    autoCheck();
     awayHunt();
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     tick();
     syncHealth().then((r) => { if (r?.hearts) { toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); } });
     const b = s().boss;
-    if (b && !b.lastInside) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, b.mode === 'move' ? '한동안 움직임이 없어요. 다 달렸다면 종료를 눌러주세요.' : '장소를 벗어난 상태예요. 운동이 끝났다면 종료를 눌러주세요.')) }), 300);
+    if (b && !b.lastInside && !b.autoEnding) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥 중이에요')), h('p', { class: 'small muted' }, b.mode === 'move' ? `한동안 움직임이 없어요. ${BOSS.autoIdleMin}분 넘게 멈춰 있으면 자동으로 정산돼요.` : `장소를 벗어난 상태예요. ${BOSS.autoLeaveMin}분 넘게 밖에 있으면 자동으로 정산돼요.`)) }), 300);
   };
   document.addEventListener('visibilitychange', onVis);
   const onAuthCh = () => { if (tab === 'settings') refreshTab(); };
@@ -2263,7 +2403,18 @@ export function runGame(root, onReset) {
   updateHud();
   syncDietNotice();
   syncBgm();
-  if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); }
+  if (s().boss) { fakePlace = s().boss.place; startTracking(); dbg('boss', '앱 재시작 — 보스 추적 재개'); setTimeout(autoCheck, 1500); }
+  else startArrivalWatch();
+  initNotiActions();
+  // 도착 감지 → 앱이 켜져 있으면 바로 물어봄
+  onArrive((id) => { if (!document.hidden) askArriveBoss(id); });
+  // 알림 버튼: 도착 알림의 [보스 사냥 시작], 타이머 알림의 [세트 완료]·[휴식 건너뛰기]
+  onNotiAction((action, extra) => {
+    if (extra.sport && (action === 'boss_start' || action === 'tap')) { setTimeout(() => (action === 'boss_start' ? quickStartBoss(extra.sport) : askArriveBoss(extra.sport)), 400); return; }
+    const w = ws();
+    if (action === 'set_done' && w.phase === 'work') { completeSet(Date.now()); updateRest(); }
+    if (action === 'skip_rest' && w.phase === 'rest') skipRest();
+  });
   const first = dailyTick();
   handleEvents(evalWeeks());
   awayHunt(); // 앱이 꺼졌다 다시 켜진 경우

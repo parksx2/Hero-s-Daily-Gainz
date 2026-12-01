@@ -231,3 +231,34 @@ export function checkAchievements() {
   return got;
 }
 export function achValue(a) { try { return a.fn(S()); } catch { return 0; } }
+
+// ── 경기 기록 (테니스·배드민턴) ──
+// 점수 문자열 "21-18 15-21 21-19" → [[21,18],[15,21],[21,19]] (앞이 내 점수)
+export function parseScore(str) {
+  return String(str || '').split(/[\s,/]+/).map((x) => x.split(/[-:]/).map(Number)).filter((p) => p.length === 2 && p.every((n) => Number.isFinite(n)));
+}
+export function recordMatches(sport, day, list) {
+  const s = store.s;
+  s.matches ||= [];
+  s.stats.curWinStreak ||= 0;
+  for (const m of list) {
+    const e = { t: now(), day, sport, win: !!m.win, score: m.score || '', kind: m.kind || '' };
+    s.matches.unshift(e);
+    s.stats.matches = (s.stats.matches || 0) + 1;
+    if (e.win) {
+      s.stats.wins = (s.stats.wins || 0) + 1;
+      s.stats.curWinStreak += 1;
+      s.stats.bestWinStreak = Math.max(s.stats.bestWinStreak || 0, s.stats.curWinStreak);
+    } else { s.stats.losses = (s.stats.losses || 0) + 1; s.stats.curWinStreak = 0; }
+    const sets = parseScore(e.score);
+    if (e.win && sets.length >= 2 && sets[0][0] < sets[0][1]) setFlag('comeback');
+    if (sets.some(([a, b]) => (Math.min(a, b) >= 20 && Math.abs(a - b) === 2) || (Math.max(a, b) === 7 && Math.min(a, b) === 6) || (a >= 29 && b >= 29))) setFlag('deuce');
+  }
+  if (s.matches.length > 2000) s.matches.length = 2000;
+  // 그날 경기 전체로 '무패의 날' / '승리 없는 날'
+  const today = s.matches.filter((m) => m.day === day);
+  s.stats.matchDays ||= {};
+  if (today.length >= 3 && today.every((m) => m.win) && !s.stats.matchDays[day]) { s.stats.matchDays[day] = 'flawless'; s.stats.flawlessDays = (s.stats.flawlessDays || 0) + 1; }
+  if (today.length >= 3 && today.every((m) => !m.win)) setFlag('winless');
+  store.save();
+}

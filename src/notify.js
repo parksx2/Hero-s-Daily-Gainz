@@ -34,7 +34,44 @@ export async function notifyTest(key) {
   return true;
 }
 
-export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, WORK_END: 105, TEST: 900 };
+export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, WORK_END: 105, TIMER: 106, ARRIVE: 107, AUTO_END: 108, TEST: 900 };
+
+// ── 알림 버튼 ── (누르면 앱이 열리면서 처리)
+let actionsReady = false;
+const actionCbs = new Set();
+export function onNotiAction(fn) { actionCbs.add(fn); }
+async function ensureActions() {
+  if (actionsReady || !native()) return;
+  actionsReady = true;
+  try {
+    await LocalNotifications.registerActionTypes({ types: [
+      { id: 'TIMER_WORK', actions: [{ id: 'set_done', title: '✔ 세트 완료' }] },
+      { id: 'TIMER_REST', actions: [{ id: 'skip_rest', title: '⏭ 휴식 건너뛰기' }] },
+      { id: 'ARRIVE', actions: [{ id: 'boss_start', title: '⚔ 보스 사냥 시작' }, { id: 'later', title: '오늘은 안 해요' }] },
+    ] });
+    await LocalNotifications.addListener('localNotificationActionPerformed', (a) => {
+      dbg('noti', `알림 버튼 ${a.actionId} ${JSON.stringify(a.notification?.extra || {})}`);
+      actionCbs.forEach((fn) => { try { fn(a.actionId, a.notification?.extra || {}); } catch {} });
+    });
+  } catch (e) { dbg('noti', `버튼 등록 실패: ${e.message}`); }
+}
+export async function initNotiActions() { await ensureActions(); }
+// 계속 떠 있는 알림 (타이머 진행 중 표시용, 소리 없음)
+export async function notifyOngoing(id, title, body, actionTypeId, extra = {}) {
+  if (!native()) return;
+  try {
+    await ensureChannels(); await ensureActions();
+    await LocalNotifications.schedule({ notifications: [{ id, title, body, channelId: CHANNELS.silent.id, ongoing: true, autoCancel: false, actionTypeId, extra, schedule: { at: new Date(Date.now() + 300), allowWhileIdle: true } }] });
+  } catch (e) { dbg('noti', `진행 알림 실패: ${e.message}`); }
+}
+// 버튼이 있는 일반 알림 (소리 있음)
+export async function notifyAction(id, title, body, actionTypeId, extra = {}) {
+  if (!native()) return notifyNow(id, title, body);
+  try {
+    await ensureChannels(); await ensureActions();
+    await LocalNotifications.schedule({ notifications: [{ id, title, body, channelId: channelId(), actionTypeId, extra, schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true } }] });
+  } catch (e) { dbg('noti', `버튼 알림 실패: ${e.message}`); }
+}
 
 export async function ensureNotifyPermission() {
   try {

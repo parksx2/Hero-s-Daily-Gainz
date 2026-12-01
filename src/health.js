@@ -148,3 +148,25 @@ export async function hcRunBetween(startMs, endMs) {
     return { found: true, km: runs.reduce((a, w) => a + (w.distance || 0), 0) / 1000, min: Math.round(runs.reduce((a, w) => a + (w.duration || 0), 0) / 60) };
   } catch (e) { dbg('hc', `러닝 확인 실패 ${e.message}`); return null; }
 }
+
+// 보스 사냥 시간 동안 워치·폰에 기록된 운동 (수영·테니스·배드민턴·러닝 등)
+// 워치가 없거나 기록이 없으면 { found: false }, 헬스 커넥트를 안 쓰면 null
+const SPORT_TYPES = { swim: ['SWIMMING_POOL', 'SWIMMING_OPEN_WATER'], tennis: ['TENNIS'], badminton: ['BADMINTON'], run: ['RUNNING', 'RUNNING_TREADMILL', 'HIKING', 'WALKING'], gym: ['STRENGTH_TRAINING', 'WEIGHTLIFTING', 'HIGH_INTENSITY_INTERVAL_TRAINING'] };
+export async function hcSessionBetween(sport, startMs, endMs) {
+  const H = plugin();
+  if (!H || !store.s?.hc?.on) return null;
+  try {
+    const { workouts } = await H.queryWorkouts({ startDate: new Date(startMs - 10 * 60000).toISOString(), endDate: new Date(endMs + 10 * 60000).toISOString(), includeHeartRate: false, includeRoute: false, includeSteps: false });
+    const types = SPORT_TYPES[sport] || [];
+    const list = (workouts || []).filter((w) => types.includes(w.workoutType));
+    if (!list.length) return { found: false };
+    return {
+      found: true,
+      type: TYPE_KO[list[0].workoutType] || list[0].workoutType,
+      min: Math.round(list.reduce((a, w) => a + (w.duration || 0), 0) / 60),
+      km: list.reduce((a, w) => a + (w.distance || 0), 0) / 1000,
+      kcal: Math.round(list.reduce((a, w) => a + (w.calories || 0), 0)),
+      source: list[0].sourceName || list[0].sourceBundleId || '',
+    };
+  } catch (e) { dbg('hc', `운동 확인 실패 ${e.message}`); return null; }
+}
