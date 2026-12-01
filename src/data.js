@@ -270,7 +270,7 @@ export const SHOP = [
   { id: 'pet_lion', kind: 'pet', pet: 'lion', name: '아기 사자', price: 600, atk: 'dash', power: 1.3, desc: '더 세게 덤벼요' },
   { id: 'pet_bat', kind: 'pet', pet: 'bat', name: '푸른 박쥐', price: 700, atk: 'shot', shot: '#8fd3ff', fly: true, desc: '날아다니며 음파를 쏴요' },
   { id: 'pet_flam', kind: 'pet', pet: 'flam', name: '불꽃 정령', price: 900, atk: 'shot', shot: '#ff8a3d', fly: true, desc: '작은 불덩이를 던져요' },
-  { id: 'pet_panda', kind: 'pet', pet: 'panda', name: '판다', price: 1000, atk: 'dash', power: 1.6, desc: '느리지만 묵직한 한 방' },
+  { id: 'pet_panda', kind: 'pet', pet: 'ghost', name: '꼬마 유령', price: 1000, atk: 'shot', shot: '#bfefff', fly: true, power: 1.6, desc: '둥둥 떠다니며 묵직한 영혼탄을 쏴요' },
   { id: 'pet_dragon', kind: 'pet', pet: 'dragon', name: '아기 용', price: 2000, atk: 'shot', shot: '#ffd23d', power: 1.8, desc: '불을 뿜는 전설의 펫' },
 
   { id: 'aura_red', kind: 'aura', aura: 'red', name: '진홍 오라', price: 500, desc: '오라 색을 붉게 (1차 전직 후 보여요)' },
