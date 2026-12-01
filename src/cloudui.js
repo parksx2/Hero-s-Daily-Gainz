@@ -48,7 +48,7 @@ export async function syncCloud({ silent = true } = {}) {
     if (r.action === 'ask') await askConflict(r.remote);
   } catch (e) {
     if (!silent) toast(`클라우드 동기화 실패: ${e.message || e}`, 'bad');
-  } finally { busy = false; }
+  } finally { busy = false; window.dispatchEvent(new Event('hdg-auth')); } // 설정 화면의 '마지막 백업' 갱신
 }
 
 export async function askConflict(remote) {

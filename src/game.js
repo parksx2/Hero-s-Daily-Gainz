@@ -1751,7 +1751,9 @@ export function runGame(root, onReset) {
           h('button', { class: 'btn sm', onclick: async () => {
             const ok = await modal({ title: '로그아웃', body: '이 폰의 기록은 그대로 남아요. 로그아웃할까요?', actions: [{ label: '취소', value: false }, { label: '로그아웃', value: true, kind: 'primary' }] });
             if (!ok) return;
-            try { await pushIfNeeded(); } catch {}
+            toast('☁ 백업하고 로그아웃하는 중…');
+            // 마지막 백업은 최대 3초까지만 기다림 (느린 네트워크에서 멈춘 것처럼 보이지 않게)
+            try { await Promise.race([pushIfNeeded(), new Promise((r) => setTimeout(r, 3000))]); } catch {}
             await signOut(); toast('로그아웃했어요'); refreshTab();
           } }, '로그아웃'),
           h('button', { class: 'btn sm danger', onclick: async () => {

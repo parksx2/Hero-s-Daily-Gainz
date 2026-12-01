@@ -102,8 +102,10 @@ export async function pushIfNeeded() {
   if (m.uid === u.id && progressSig(store.s) === m.sig && Date.now() - (m.at || 0) < 120000) return null;
   return push();
 }
-async function googleLogout() { if (nativeGoogleReady() && slInit) { try { await SocialLogin.logout({ provider: 'google' }); } catch {} } }
-export async function signOut() { await googleLogout(); await sb.auth.signOut(); setMeta({}); }
+// 구글 계정 선택 기억 지우기 (기다리지 않음)
+function googleLogout() { if (nativeGoogleReady() && slInit) SocialLogin.logout({ provider: 'google' }).catch(() => {}); }
+// 이 기기에서만 로그아웃 (서버 응답을 기다리지 않아 빠름)
+export async function signOut() { googleLogout(); setMeta({}); await sb.auth.signOut({ scope: 'local' }); }
 
 // 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
 let pendingErr = null;
