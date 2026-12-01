@@ -7,7 +7,7 @@ import { store, pushLog, usePotion, addXp, dayKey } from './store.js';
 import { RAIDS, RAID_MAX, raidById, raidHp, raidDrainPerMin, raidReward, raidItemFor, RAID_MVP_BONUS, SHOP, CLASSES, HP_MAX } from './data.js';
 import { getUser, sb } from './cloud.js';
 import { chooseLogin } from './cloudui.js';
-import { ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid } from './social.js';
+import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid } from './social.js';
 import { setFlag, addHearts } from './progress.js';
 
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -23,12 +23,17 @@ export function createRaidUI(ctx) {
   // ── 파티 탭 ──
   function partyTab() {
     const root = h('div', {}, h('h3', {}, '👥 파티 · 레이드'));
-    const box = h('div', {}, h('p', { class: 'small muted' }, '불러오는 중…'));
+    const box = h('div', { class: 'party-box' });
     root.append(box);
+    const paint = (me, fr, raids) => { clear(box); box.append(myCodeCard(me), friendCard(fr), raidCard(raids, fr)); };
+    // 지난번에 받아둔 내용이 있으면 바로 그려서 창이 기다리지 않게 하고, 새 내용은 뒤에서 받아 바꿔요
+    const me0 = cachedProfile();
+    if (me0 && cache.friends) paint(me0, cache.friends, cache.raids);
+    else box.append(h('div', { class: 'card px-box' }, h('p', { class: 'small muted' }, '불러오는 중…')));
     (async () => {
       const u = await getUser();
-      clear(box);
       if (!u) {
+        clear(box);
         box.append(h('div', { class: 'card px-box' },
           h('p', {}, '친구와 레이드는 계정이 있어야 해요. 친구 코드로 서로를 찾을 수 있어요.'),
           h('p', { class: 'small muted' }, '카카오·구글 로그인을 추천해요. 게스트 계정은 바로 시작할 수 있지만, 앱을 지우면 친구 목록이 사라져요.'),
@@ -36,15 +41,25 @@ export function createRaidUI(ctx) {
         return;
       }
       try {
-        const [me, fr, raids] = await Promise.all([ensureProfile(), listFriends(), myRaids()]);
-        cache = { raids, friends: fr, at: Date.now() };
-        box.append(myCodeCard(me), friendCard(fr), raidCard(raids, fr));
+        const [me, fr, raids] = await prefetch();
+        if (!root.isConnected && box.childElementCount) return; // 이미 닫힌 탭
+        paint(me, fr, raids);
       } catch (e) {
+        if (cache.friends && me0) return; // 예전 내용이라도 보여주고 있으면 조용히
+        clear(box);
         box.append(h('div', { class: 'card px-box' }, h('p', { class: 'red small' }, `불러오지 못했어요: ${e.message}`),
           /relation|does not exist|schema cache/i.test(e.message) ? h('p', { class: 'small muted' }, 'Supabase에 친구·레이드 표(social.sql)가 아직 없어요.') : null));
       }
     })();
     return root;
+  }
+  let inflight = null;
+  function prefetch() {
+    if (inflight) return inflight;
+    inflight = Promise.all([ensureProfile(), listFriends(), myRaids()])
+      .then(([me, fr, raids]) => { cache = { raids, friends: fr, at: Date.now() }; return [me, fr, raids]; })
+      .finally(() => { inflight = null; });
+    return inflight;
   }
   function myCodeCard(me) {
     return h('div', { class: 'card px-box' },
@@ -369,8 +384,7 @@ export function createRaidUI(ctx) {
     if (document.hidden) return;
     const u = await getUser().catch(() => null); if (!u) return;
     let raids;
-    try { raids = await myRaids(); } catch { return; }
-    cache.raids = raids;
+    try { [, , raids] = await prefetch(); } catch { try { raids = await myRaids(); cache.raids = raids; } catch { return; } }
     const seen = (s().raidSeen ||= {});
     for (const r of raids) {
       const def = raidById(r.boss) || RAIDS[0];

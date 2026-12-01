@@ -456,7 +456,10 @@ export function runGame(root, onReset) {
             cancelNotify([NOTI.REST, NOTI.WORK_END]); updateRest();
             return;
           }
-        } else toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} · ${r.done}/${ri.sets}세트`, 'good');
+        } else {
+          if (ri.per) { s().setInput[exKey(cur.sport, cur.name)] = setValsFor(ri, r.done); setRowKey = ''; } // 다음 세트 무게로 바꿔둠
+          toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} · ${r.done}/${ri.sets}세트${ri.per ? ` → 다음 ${fmtSet(e.sport, e.ex, setValsFor(ri, r.done))}` : ''}`, 'good');
+        }
       } else toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`, 'good');
       store.save();
     }
@@ -568,6 +571,7 @@ export function runGame(root, onReset) {
 
   // ── 헬스 루틴 ──  s().routines[부위] = [{ name, v: {w, r}, sets }], s().routine = { part, idx, done }
   const routineItems = () => { const r = s().routine; return r ? (s().routines[r.part] || []) : []; };
+  const setValsFor = (it, idx) => ({ ...(it.per?.[idx] || it.per?.[it.per.length - 1] || it.v) }); // 세트별 값이 있으면 그 세트 값
   function routineItem() {
     const r = s().routine; const cur = s().current;
     if (!r || !cur) return null;
@@ -581,9 +585,9 @@ export function runGame(root, onReset) {
     r.idx += 1; r.done = 0;
     const it = items[r.idx];
     s().current = { sport: 'gym', name: it.name };
-    s().setInput[exKey('gym', it.name)] = { ...it.v };
+    s().setInput[exKey('gym', it.name)] = setValsFor(it, 0);
     setRowKey = '';
-    toast(`다음 운동: ${it.name} ${fmtSet('gym', it.name, it.v)} · ${it.sets}세트`, 'good');
+    toast(`다음 운동: ${it.name} ${fmtSet('gym', it.name, setValsFor(it, 0))} · ${it.sets}세트`, 'good');
     store.save();
   }
 
@@ -614,7 +618,7 @@ export function runGame(root, onReset) {
       const set = (nv) => {
         vals[f.k] = Math.max(0, Math.round(nv * 100) / 100);
         s().setInput[exKey(cur.sport, cur.name)] = { ...vals };
-        const ri = routineItem(); if (ri) ri.v = { ...vals }; // 루틴 값도 같이 (다음에 불러올 때 이 값)
+        const ri = routineItem(); if (ri) { if (ri.per) ri.per[Math.min(s().routine.done, ri.per.length - 1)] = { ...vals }; else ri.v = { ...vals }; } // 루틴 값도 같이 (다음에 불러올 때 이 값)
         store.save();
         setRowKey = ''; paintSetRow();
       };
@@ -625,30 +629,39 @@ export function runGame(root, onReset) {
         h('button', { onclick: () => set(vals[f.k] + f.step) }, '+')));
     }
   }
+  // 📜 기록 보기: 지금 운동의 최고·지난번 + 오늘 한 운동 전부를 종목·운동별로 (기록 탭처럼)
+  function groupedSets(list) {
+    const m = new Map(); // 처음 한 순서대로
+    for (const e of [...list].sort((a, b) => a.t - b.t)) { const k = exKey(e.sport, e.ex); if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
+    return [...m.values()].map((sets) => h('div', { class: 'grp' },
+      h('b', { class: 'small' }, `${SPORTS[sets[0].sport]?.name || ''} · ${sets[0].ex}`, h('span', { class: 'muted' }, ` ${sets.length}세트`)),
+      h('div', { class: 'set-chips' }, sets.map((e, i) => h('span', { class: 'set-chip' }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`)))));
+  }
   async function openLastRecord() {
     const cur = s().current;
-    if (!cur) return openExercisePicker();
-    const last = lastSession(cur.sport, cur.name);
-    const all = s().workLog.filter((e) => e.sport === cur.sport && e.ex === cur.name);
-    const f0 = fieldsFor(cur.sport, cur.name)[0];
+    const log = s().workLog;
+    const today = dayKey();
+    const todayAll = log.filter((e) => e.day === today);
+    const sport = cur?.sport || todayAll[0]?.sport;
+    const prevDay = sport ? log.find((e) => e.sport === sport && e.day < today)?.day : null; // 그 종목을 한 지난 날
+    const prevAll = prevDay ? log.filter((e) => e.day === prevDay && e.sport === sport) : [];
+    const last = cur ? lastSession(cur.sport, cur.name) : null;
+    const all = cur ? log.filter((e) => e.sport === cur.sport && e.ex === cur.name) : [];
+    const f0 = cur ? fieldsFor(cur.sport, cur.name)[0] : null;
     const best = all.reduce((b, e) => (!b || (e.v[f0.k] || 0) > (b.v[f0.k] || 0) ? e : b), null);
-    const today = setsToday(cur.sport, cur.name).reverse();
     const v = await modal({
-      title: `📜 ${cur.name} 기록`, wide: true,
-      body: h('div', {},
-        h('p', { class: 'small muted' }, `총 ${new Set(all.map((e) => e.day)).size}일 · ${all.length}세트`),
+      title: cur ? `📜 ${cur.name} 기록` : '📜 오늘 기록', wide: true,
+      body: h('div', { class: 'rec-modal' },
+        cur && h('p', { class: 'small muted' }, `${cur.name}: 총 ${new Set(all.map((e) => e.day)).size}일 · ${all.length}세트`),
         best && h('p', {}, '최고 기록: ', h('b', { class: 'gold' }, fmtSet(best.sport, best.ex, best.v)), h('span', { class: 'muted small' }, ` (${best.day.slice(5).replace('-', '/')})`)),
-        h('label', {}, '지난번'),
-        last ? h('div', {}, h('p', { class: 'small' }, `${last.day.slice(5).replace('-', '/')} · ${last.sets.length}세트`),
-          h('div', { class: 'set-chips' }, last.sets.map((e, i) => h('span', { class: 'set-chip' }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`))))
-          : h('p', { class: 'small muted' }, '이전 기록이 없어요.'),
-        h('label', {}, '오늘'),
-        today.length ? h('div', { class: 'set-chips' }, today.map((e, i) => h('span', { class: 'set-chip' }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`)))
-          : h('p', { class: 'small muted' }, '아직 없어요.'),
+        h('label', {}, `오늘 한 운동 (${todayAll.filter((e) => !e.v?.tag).length}세트)`),
+        todayAll.length ? groupedSets(todayAll) : h('p', { class: 'small muted' }, '아직 없어요.'),
+        h('label', {}, prevDay ? `지난 ${SPORTS[sport]?.name || ''} (${prevDay.slice(5).replace('-', '/')})` : '지난번'),
+        prevAll.length ? groupedSets(prevAll) : h('p', { class: 'small muted' }, '이전 기록이 없어요.'),
       ),
       actions: [
         { label: '닫기', value: false },
-        ...(last ? [{ label: '지난번 값 불러오기', value: 'last', kind: 'primary' }] : []),
+        ...(last ? [{ label: `${cur.name} 지난번 값 불러오기`, value: 'last', kind: 'primary' }] : []),
       ],
     });
     if (v === 'last' && last) {
@@ -669,7 +682,7 @@ export function runGame(root, onReset) {
     let sport = chosen?.sport && ids.includes(chosen.sport) ? chosen.sport : (ids.includes('gym') ? 'gym' : ids[0]);
     let part = st.routine?.part || (chosen?.sport === 'gym' ? gymPartOf(chosen.name) : null) || st.ui?.gymPart || '가슴';
     const drafts = {}; // 부위별로 고치는 중인 루틴 (저장된 루틴 복사본)
-    const draft = (p) => (drafts[p] ||= (st.routines[p] || []).map((x) => ({ ...x, v: { ...x.v } })));
+    const draft = (p) => (drafts[p] ||= (st.routines[p] || []).map((x) => ({ ...x, v: { ...x.v }, per: x.per ? x.per.map((y) => ({ ...y })) : null })));
     let cardio = isCardioEx('gym', chosen?.name) ? chosen.name : null;
     let cardioMin = 30;
     const body = h('div', {});
@@ -689,16 +702,23 @@ export function runGame(root, onReset) {
           h('button', { onclick: () => { on(Math.max(0, Math.round((val - step) * 100) / 100)); paint(); } }, '−'),
           h('b', {}, `${val}${unit}`),
           h('button', { onclick: () => { on(Math.round((val + step) * 100) / 100); paint(); } }, '+'));
+        const resize = () => { if (it.per) { while (it.per.length < it.sets) it.per.push({ ...(it.per[it.per.length - 1] || it.v) }); it.per.length = it.sets; } };
         return h('div', { class: 'r-item px-box' },
           h('div', { class: 'row space' },
             h('b', { class: 'small' }, `${i + 1}. ${it.name}`),
             h('span', { class: 'r-ops' },
+              fs.some((f) => f.k === 'w') && h('button', { class: it.per ? 'on' : '', onclick: () => { it.per = it.per ? null : Array.from({ length: it.sets }, () => ({ ...it.v })); paint(); } }, it.per ? '세트별 ✓' : '세트별'),
               i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); paint(); } }, '▲'),
               i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); paint(); } }, '▼'),
               h('button', { onclick: () => { items.splice(i, 1); paint(); } }, '✕'))),
-          h('div', { class: 'r-vals' },
-            ...fs.map((f) => num(it.v[f.k] ?? f.def, f.step, f.unit, (v) => { it.v[f.k] = v; })),
-            num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, v); })));
+          it.per
+            // 세트마다 무게·횟수를 다르게 (예: 40kg×12 → 50kg×10 → 60kg×8)
+            ? h('div', {}, h('div', { class: 'r-vals' }, num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, Math.min(10, v)); resize(); })),
+              ...it.per.map((pv, si) => h('div', { class: 'r-vals r-set' }, h('span', { class: 'small muted' }, `${si + 1}세트`),
+                ...fs.map((f) => num(pv[f.k] ?? f.def, f.step, f.unit, (v) => { pv[f.k] = v; })))))
+            : h('div', { class: 'r-vals' },
+              ...fs.map((f) => num(it.v[f.k] ?? f.def, f.step, f.unit, (v) => { it.v[f.k] = v; })),
+              num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, v); })));
       }));
     }
     function paint() {
@@ -788,9 +808,9 @@ export function runGame(root, onReset) {
       stopTimerFor(it.name);
       st.routine = { part, idx, done: same ? Math.min(st.routine.done, it.sets - 1) : 0 };
       st.current = { sport: 'gym', name: it.name };
-      st.setInput[exKey('gym', it.name)] = { ...it.v };
+      st.setInput[exKey('gym', it.name)] = setValsFor(it, st.routine.done);
       store.save(); setRowKey = ''; updateRest();
-      toast(`${part} 루틴 ${same ? '이어서' : '시작'}: ${it.name} ${fmtSet('gym', it.name, it.v)} · ${it.sets}세트 (총 ${items.length}개)`, 'good');
+      toast(`${part} 루틴 ${same ? '이어서' : '시작'}: ${it.name} ${fmtSet('gym', it.name, setValsFor(it, st.routine.done))} · ${it.sets}세트 (총 ${items.length}개)`, 'good');
       return;
     }
     if (!chosen || chosen.sport !== sport) return toast('운동을 골라주세요');

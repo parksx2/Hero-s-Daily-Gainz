@@ -408,3 +408,11 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .raid-hp { position: relative; height: 16px; background: #120c10; margin: 6px 0; }
 .raid-hp .fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#e0565e, #a33a41); }
 .raid-hp span { position: relative; font-size: 11px; padding-left: 6px; line-height: 16px; }
+
+.rec-modal .grp { margin: 4px 0 8px; }
+.rec-modal .grp .set-chips { margin-top: 3px; }
+
+.r-ops button.on { color: var(--gold); }
+.r-set { align-items: center; }
+.r-set > .small { min-width: 34px; }
+.party-box { min-height: 340px; }
