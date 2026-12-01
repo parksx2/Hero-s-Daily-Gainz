@@ -416,3 +416,4 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .r-set { align-items: center; }
 .r-set > .small { min-width: 34px; }
 .party-box { min-height: 340px; }
+.rep-card .small { margin-top: 3px; }

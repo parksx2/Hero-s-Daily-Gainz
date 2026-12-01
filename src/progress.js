@@ -52,6 +52,13 @@ export function markDay(sport, add = {}, day = dayKey()) {
   return checkWeek();
 }
 
+// 종목별 하루 기록 (주간 리포트 종목 카드용). key: 종목 id 또는 'cardio'(헬스 유산소·실내 자전거 등)
+export function markBy(day, key, add = {}, field = 'by') {
+  const d = (S().days[day] ||= { sp: {} });
+  const o = ((d[field] ||= {})[key] ||= {});
+  for (const [k, v] of Object.entries(add)) if (v) o[k] = Math.round(((o[k] || 0) + v) * 100) / 100;
+}
+
 // ── 주간 연속 기록 ──
 export function weekProgress(wk = weekOf(dayKey())) {
   const s = S();

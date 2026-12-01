@@ -3,7 +3,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Health } from 'capacitor-health';
 import { store, dayKey, pushLog } from './store.js';
-import { heartsForWorkout, addHearts, markDay } from './progress.js';
+import { heartsForWorkout, addHearts, markDay, markBy } from './progress.js';
 import { HEART } from './data.js';
 import { dbg } from './debuglog.js';
 
@@ -78,6 +78,8 @@ export async function syncHealth() {
       const sp = TYPE_TO_SPORT[w.workoutType];
       // 확인된 운동이라 달력·주간 목표에도 반영 (내 종목일 때)
       markDay(sp && s.sports[sp] ? sp : null, { hcMin: Math.round((w.duration || 0) / 60), hcKm: Math.round(km * 10) / 10 }, day);
+      // 종목별로 따로 (러닝 거리·수영 거리·그 외 유산소 시간이 섞이지 않게)
+      markBy(day, sp || 'cardio', { min: Math.round((w.duration || 0) / 60), km, n: 1 }, 'hcBy');
       if (sp === 'run' && km) s.stats.runKm = (s.stats.runKm || 0) + km;
       if (n > 0) addHearts(n, `${TYPE_KO[w.workoutType] || '유산소'} ${Math.round((w.duration || 0) / 60)}분${km ? ` ${km.toFixed(1)}km` : ''}`);
       res.workouts.push({ type: w.workoutType, min: Math.round((w.duration || 0) / 60), km, hearts: n });
