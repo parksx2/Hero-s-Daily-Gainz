@@ -24,6 +24,13 @@ export const sb = createClient(URL_, KEY, {
 function meta() { try { return JSON.parse(localStorage.getItem(META_KEY) || '{}'); } catch { return {}; } }
 function setMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch {} }
 export const lastSyncAt = () => meta().at || 0;
+// 저장 데이터가 바뀌었는지 빠르게 비교용 (내용 해시)
+function hashState(s) {
+  const str = JSON.stringify(s || {});
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return `${str.length}:${(h >>> 0).toString(36)}`;
+}
 function deviceName() {
   let id = localStorage.getItem('hdg.device');
   if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('hdg.device', id); }
@@ -95,16 +102,17 @@ export async function signIn(provider) {
   if (error) throw error;
   if (native()) await Browser.open({ url: data.url });
 }
-// 앱을 닫을 때 등: 의미 있는 진행이 있거나 2분 넘게 안 올렸으면 올림
-export async function pushIfNeeded() {
+// 자동 백업: 앱을 내릴 때 + 앱을 보는 동안 5분마다
+// 내용이 하나도 안 바뀌었으면 안 올림 / 레벨·세트 같은 진행이 바뀌었으면 바로 / 사냥 골드 같은 자잘한 변화는 minGap(기본 5분)마다
+export async function pushIfNeeded({ minGap = 5 * 60000 } = {}) {
   const u = await getUser(); if (!u || !store.s) return null;
   const m = meta();
-  if (m.uid === u.id && progressSig(store.s) === m.sig && Date.now() - (m.at || 0) < 120000) return null;
+  if (m.uid === u.id) {
+    if (m.hash && m.hash === hashState(store.s)) return null;
+    if (progressSig(store.s) === m.sig && Date.now() - (m.at || 0) < minGap) return null;
+  }
   return push();
 }
-// 구글 계정 선택 기억 지우기 (기다리지 않음)
-function googleLogout() { if (nativeGoogleReady() && slInit) SocialLogin.logout({ provider: 'google' }).catch(() => {}); }
-// 이 기기에서만 로그아웃 (서버 응답을 기다리지 않아 빠름)
 export async function signOut() { googleLogout(); setMeta({}); await sb.auth.signOut({ scope: 'local' }); }
 
 // 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
@@ -165,11 +173,11 @@ export async function push({ force = false } = {}) {
     const known = m.uid === u.id ? (m.rev || 0) : 0;
     if (force) {
       const r = await fetchRemoteSummary();
-      if (!r) { const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body }); if (error) throw error; setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now() }); return { ok: true }; }
+      if (!r) { const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body }); if (error) throw error; setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) }); return { ok: true }; }
       const rev = r.rev + 1;
       const { error } = await sb.from('saves').update({ rev, ...body }).eq('user_id', u.id);
       if (error) throw error;
-      setMeta({ uid: u.id, rev, sig: progressSig(store.s), at: Date.now() });
+      setMeta({ uid: u.id, rev, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
       return { ok: true };
     }
     if (!known) {
@@ -178,7 +186,7 @@ export async function push({ force = false } = {}) {
         if (error.code === '23505') return { conflict: true, remote: await fetchRemote() }; // 이미 클라우드에 기록이 있음
         throw error;
       }
-      setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now() });
+      setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
       return { ok: true };
     }
     // 내가 마지막으로 본 rev일 때만 덮어씀 → 그 사이 다른 폰이 올렸으면 충돌
@@ -189,7 +197,7 @@ export async function push({ force = false } = {}) {
       if (!remote) { setMeta({}); return push(); } // 클라우드 기록이 지워졌으면 새로 올림
       return { conflict: true, remote };
     }
-    setMeta({ uid: u.id, rev: known + 1, sig: progressSig(store.s), at: Date.now() });
+    setMeta({ uid: u.id, rev: known + 1, sig: progressSig(store.s), at: Date.now(), hash: hashState(store.s) });
     return { ok: true };
   })();
   try { return await pushing; } finally { pushing = null; }

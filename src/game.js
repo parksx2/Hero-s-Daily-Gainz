@@ -315,6 +315,12 @@ export function runGame(root, onReset) {
       return o;
     }, lookKey, delay);
   }
+  // 화면 값 쓰기: 값이 그대로면 DOM을 건드리지 않음 (0.3초마다 돌아도 다시 그리기·레이아웃 계산이 안 생기게)
+  const setText = (el, v) => { const x = String(v); if (el._t !== x) { el._t = x; el.textContent = x; } };
+  const setW = (el, w) => { if (el._w !== w) { el._w = w; el.style.width = w; } };
+  let lastDeadKey = '';
+  let lastWidgetKey = '';
+  const widgetKeyOf = (st, look) => `${look}|${st.lv}|${st.xp}|${st.hp}|${st.gold}|${st.lastWorkoutDay}|${st.streak?.weeks}|${(st.workLog || []).length}|${dayKey()}`;
   function updateHud() {
     const st = s();
     const cls = CLASSES[st.cls];
@@ -328,25 +334,28 @@ export function runGame(root, onReset) {
       clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
-    pushWidget(key);
+    if (widgetKeyOf(st, key) !== lastWidgetKey) { lastWidgetKey = widgetKeyOf(st, key); pushWidget(key); } // 위젯은 보이는 값이 바뀔 때만
     const ttl = st.ach?.title ? achById(st.ach.title)?.title : null;
-    nameEl.textContent = `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${ttl ? `「${ttl}」` : ''}${st.nickname} · ${cls.titles[st.tier]}`;
-    hpFill.style.width = `${(st.hp / HP_MAX) * 100}%`;
-    hpText.textContent = `HP ${st.hp}/${HP_MAX}`;
+    setText(nameEl, `Lv.${st.lv} ${st.rebirths ? `★${st.rebirths} ` : ''}${ttl ? `「${ttl}」` : ''}${st.nickname} · ${cls.titles[st.tier]}`);
+    setW(hpFill, `${(st.hp / HP_MAX) * 100}%`);
+    setText(hpText, `HP ${st.hp}/${HP_MAX}`);
     const need = xpToNext(st.lv);
-    xpFill.style.width = st.lv >= MAX_LV ? '100%' : `${(st.xp / need) * 100}%`;
-    xpText.textContent = st.lv >= MAX_LV ? (canRebirth() ? 'EXP MAX · 환생 가능!' : 'EXP MAX') : `EXP ${st.xp}/${need}`;
-    goldEl.textContent = st.gold;
-    heartEl.textContent = st.hearts ? ` 💗${st.hearts}` : '';
+    setW(xpFill, st.lv >= MAX_LV ? '100%' : `${(st.xp / need) * 100}%`);
+    setText(xpText, st.lv >= MAX_LV ? (canRebirth() ? 'EXP MAX · 환생 가능!' : 'EXP MAX') : `EXP ${st.xp}/${need}`);
+    setText(goldEl, st.gold);
+    setText(heartEl, st.hearts ? ` 💗${st.hearts}` : '');
     const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
-    huntEl.textContent = `⚔ XP ${hx}/${HUNT_XP_DAILY_CAP}`; // 한도가 차면 빨갛게만 (자세한 건 누르면)
+    setText(huntEl, `⚔ XP ${hx}/${HUNT_XP_DAILY_CAP}`); // 한도가 차면 빨갛게만 (자세한 건 누르면)
     huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
-    stageEl.textContent = st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`;
+    setText(stageEl, st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`);
     advChip.classList.toggle('hidden', !canAdvance() && !canRebirth());
-    advChip.textContent = canAdvance() ? '★ 전직 가능!' : '★ 환생 가능!';
+    setText(advChip, canAdvance() ? '★ 전직 가능!' : '★ 환생 가능!');
     bossBtn.classList.toggle('hidden', !!st.boss);
     updateBossPanel();
 
+    const deadKey = `${st.dead && !st.boss}|${st.gold >= REVIVE_COST}`;
+    if (deadKey === lastDeadKey) return; // 쓰러짐 안내는 상태가 바뀔 때만 다시 그림
+    lastDeadKey = deadKey;
     clear(center);
     if (st.dead && !st.boss) {
       center.append(h('div', { class: 'dead-box px-box' },
@@ -860,18 +869,18 @@ export function runGame(root, onReset) {
     if (!b) return;
     const folded = !!s().ui?.bossFolded;
     bossPanel.classList.toggle('folded', folded);
-    bossFold.textContent = folded ? '▼' : '▲';
+    setText(bossFold, folded ? '▼' : '▲');
     const prog = bossProgress();
-    bossMini.textContent = `HP ${Math.ceil((1 - prog) * 100)}% · ${b.mode === 'move' && b.goal.type === 'dist' ? `${(b.distM / 1000).toFixed(2)}/${b.goal.km}km` : `남은 ${mmss(Math.max(0, (b.mode === 'move' ? b.goal.min : b.durationMin) * 60000 - bossCreditedMs()))}`}`;
+    setText(bossMini, `HP ${Math.ceil((1 - prog) * 100)}% · ${b.mode === 'move' && b.goal.type === 'dist' ? `${(b.distM / 1000).toFixed(2)}/${b.goal.km}km` : `남은 ${mmss(Math.max(0, (b.mode === 'move' ? b.goal.min : b.durationMin) * 60000 - bossCreditedMs()))}`}`);
     const cred = bossCreditedMs();
     const done = prog >= 1;
     const bossKey = b.bossId || bandForLevel(s().lv).boss;
-    bossTitle.textContent = `${done ? '☠ ' : ''}${bossInfo(bossKey)?.name || BOSS_NAMES[bossKey] || '보스'}${done ? ' 처치!' : ''}`;
+    setText(bossTitle, `${done ? '☠ ' : ''}${bossInfo(bossKey)?.name || BOSS_NAMES[bossKey] || '보스'}${done ? ' 처치!' : ''}`);
     const move = b.mode === 'move';
     const cardio = b.mode === 'cardio';
     bossPanel.querySelector('#boss-sport').textContent = move ? `${SPORTS[b.sport].name} · ${b.goal.type === 'time' ? `${b.goal.min}분` : `${b.goal.km}km`} 목표` : cardio ? `헬스 유산소 · ${b.ex} ${b.durationMin}분` : `${SPORTS[b.sport].name} · ${b.place.name}`;
     bossHpFill.style.width = `${(1 - prog) * 100}%`;
-    bossHpText.textContent = `보스 HP ${Math.ceil((1 - prog) * 100)}%`;
+    setText(bossHpText, `보스 HP ${Math.ceil((1 - prog) * 100)}%`);
     const p = bossPreview();
     let status;
     if (move && b.goal.type === 'dist') status = done ? '목표 거리 달성! 종료를 눌러 정산하세요' : `${(b.distM / 1000).toFixed(2)} / ${b.goal.km}km`;
@@ -2046,7 +2055,7 @@ export function runGame(root, onReset) {
             if (!ok) return;
             toast('☁ 백업하고 로그아웃하는 중…');
             // 마지막 백업은 최대 3초까지만 기다림 (느린 네트워크에서 멈춘 것처럼 보이지 않게)
-            try { await Promise.race([pushIfNeeded(), new Promise((r) => setTimeout(r, 3000))]); } catch {}
+            try { await Promise.race([pushIfNeeded({ minGap: 0 }), new Promise((r) => setTimeout(r, 3000))]); } catch {}
             await signOut(); toast('로그아웃했어요'); refreshTab();
           } }, '로그아웃'),
           h('button', { class: 'btn sm danger', onclick: async () => {
@@ -2373,12 +2382,14 @@ export function runGame(root, onReset) {
       huntXpLeft() <= 0 && h('p', { class: 'small muted' }, `사냥 경험치는 오늘 한도(${HUNT_XP_DAILY_CAP})까지만 받아요.`)) }), 500);
   }
   const seenTimer = setInterval(() => { if (!document.hidden) { s().seenAt = Date.now(); } }, 20000);
+  // 클라우드 자동 백업: 앱을 보는 동안 5분마다 (바뀐 게 있을 때만)
+  const cloudTimer = setInterval(() => { if (!document.hidden) pushIfNeeded().catch(() => {}); }, 5 * 60000);
 
   // ── 일일 체크 / 앱 복귀 ─────────────────────────────
   function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
-    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); timerOngoing(); pushWidget(lastPortraitKey, 0); pushIfNeeded().catch(() => {}); return; }
+    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); timerOngoing(); pushWidget(lastPortraitKey, 0); pushIfNeeded({ minGap: 0 }).catch(() => {}); return; }
     cancelNotify([NOTI.TIMER]);
     autoCheck();
     awayHunt();
@@ -2396,7 +2407,7 @@ export function runGame(root, onReset) {
 
   function destroy() {
     playBgm(null);
-    field.destroy(); clearInterval(achTimer); clearInterval(seenTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
+    field.destroy(); clearInterval(achTimer); clearInterval(seenTimer); clearInterval(cloudTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('hdg-auth', onAuthCh);
   }
