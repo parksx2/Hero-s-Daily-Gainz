@@ -45,6 +45,7 @@ function migrate(s) {
   s.diet = s.diet || { on: false, meals: { b: '', l: '', d: '' }, log: {}, until: null };
   s.diet.log = s.diet.log || {};
   s.setInput = s.setInput || {};
+  s.routines = s.routines || {};   // 헬스 부위별 마지막 루틴 { 가슴: [{ name, w, r, s, sets }] }
   s.daily.huntXp = s.daily.huntXp || 0;
   s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
   s.inv = { owned: [], potions: {}, ...(s.inv || {}) };
@@ -478,7 +479,7 @@ export function bossFinish() {
     s.gold += p.gold;
     if (!s.dead) s.hp = Math.min(HP_MAX, s.hp + BOSS.hp);
     s.lastWorkoutDay = dayKey();
-    s.daily.done[`${b.sport}.boss`] = true;
+    s.daily.done[b.doneKey || `${b.sport}.boss`] = true;
     s.stats.bossClears = (s.stats.bossClears || 0) + (p.cleared ? 1 : 0);
     s.stats.bossMinutes = (s.stats.bossMinutes || 0) + p.counted;
   }
@@ -486,6 +487,18 @@ export function bossFinish() {
   pushLog(`보스 사냥 종료: ${p.min}분 인정${p.km != null ? ` · ${p.km}km` : ''} +${r.gained}XP${p.cleared ? ' (보스 처치!)' : ''}`);
   store.save();
   return { ...p, ...r };
+}
+// 헬스 유산소 보스: 위치 없이 시간만 잼 (러닝 보스와 같은 시간 기준, 거리는 안 셈)
+export function bossStartCardio(ex, min) {
+  const s = store.s;
+  const t = now();
+  s.boss = {
+    sport: 'gym', mode: 'cardio', ex, doneKey: 'gym.cardio', place: null, durationMin: min,
+    bossId: bossFor('run', { type: 'time', min }).id,
+    startAt: t, lastT: t, lastInside: true, insideMs: 0, outsideSince: null, alerts: 0, lastAlertAt: 0, track: [],
+  };
+  pushLog(`헬스 유산소 보스 도전 시작 (${ex} ${min}분)`);
+  store.save();
 }
 export function bossCancel() { store.s.boss = null; store.save(); }
 

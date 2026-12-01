@@ -381,3 +381,13 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 .oauth-btn.google { background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 500; }
 .oauth-btn:active { filter: brightness(.94); }
 .oauth-cancel { width: 100%; margin-top: 2px; }
+
+/* 헬스 루틴 편집 */
+.part-tabs .chip { font-size: 13px; }
+.routine { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; }
+.r-item { padding: 6px 8px; }
+.r-ops button { background: #140a0f; color: var(--muted); border: 0; font-family: inherit; padding: 2px 7px; margin-left: 3px; cursor: pointer; }
+.r-vals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.r-num { display: inline-flex; align-items: center; background: #140a0f; }
+.r-num button { background: transparent; color: var(--gold); border: 0; font-family: inherit; font-size: 14px; padding: 2px 8px; cursor: pointer; }
+.r-num b { font-size: 12px; min-width: 44px; text-align: center; }

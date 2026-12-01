@@ -51,7 +51,7 @@ function handle(pos) {
 export async function startTracking() {
   await stopTracking();
   const b = store.s?.boss;
-  if (!b) return;
+  if (!b || b.mode === 'cardio') return; // 헬스 유산소는 위치를 안 씀 (시간만)
   const fake = store.s.dev.fakeLocation;
   if (fake && b.mode === 'move') {
     // 가짜 러닝: '장소 안' = 시속 10km로 달림, '장소 밖' = 멈춤

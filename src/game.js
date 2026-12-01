@@ -20,7 +20,7 @@ import {
   goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, isRestDay, totalFreq,
   dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
-  statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
+  statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossStartCardio, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
@@ -36,9 +36,10 @@ import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import {
   initProgress, markDay, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
-  onShopClick, onVolumeChange, onSpend, onMapEnter, setFlag, checkAchievements, achValue, setScore,
+  onShopClick, onVolumeChange, onSpend, addHearts, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
+import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, HEART } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween } from './health.js';
 
@@ -427,8 +428,24 @@ export function runGame(root, onReset) {
       const secs = Math.max(1, Math.round((at - w.workStart) / 1000));
       for (const f of fieldsFor(cur.sport, cur.name)) { if (f.k === 'm') v.m = Math.max(1, Math.round(secs / 60)); if (f.k === 's') v.s = secs; }
       const e = logSet(cur.sport, cur.name, v);
-      toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`, 'good');
       handleEvents(onSetLogged(e, { workSec: secs }));
+      // 루틴 진행: 정한 세트를 다 하면 휴식 뒤 다음 운동으로 (마지막 운동이면 루틴 끝)
+      const ri = routineItem();
+      if (ri) {
+        const r = s().routine; r.done += 1;
+        const items = routineItems();
+        if (r.done >= ri.sets) {
+          if (r.idx + 1 < items.length) { w.advance = true; toast(`${cur.name} ${ri.sets}세트 완료! 휴식 뒤 → ${items[r.idx + 1].name}`, 'good'); }
+          else {
+            toast(`🎉 ${r.part} 루틴 완료! 수고했어요`, 'good'); sfx('levelup');
+            field.celebrate?.(`${r.part} 루틴 완료!`, 1);
+            s().routine = null; store.save();
+            w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; w.advance = false;
+            cancelNotify([NOTI.REST, NOTI.WORK_END]); updateRest();
+            return;
+          }
+        } else toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} · ${r.done}/${ri.sets}세트`, 'good');
+      } else toast(`${cur.name} ${fmtSet(e.sport, e.ex, e.v)} 기록 · ${setsToday(cur.sport, cur.name).length}세트`, 'good');
       store.save();
     }
     w.phase = 'rest'; w.restEnd = at + restSec() * 1000; w.workEnd = 0;
@@ -438,7 +455,7 @@ export function runGame(root, onReset) {
   }
   function stopSession() {
     const w = ws();
-    w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0;
+    w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; w.advance = false;
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     store.save(); updateRest();
   }
@@ -448,13 +465,19 @@ export function runGame(root, onReset) {
   let ctrlKey = '';
   function updateRest() {
     const on = s().timer?.on ?? true;
-    restWrap.classList.toggle('hidden', !on || tab !== 'field');
+    const cardioBoss = s().boss?.mode === 'cardio'; // 헬스 유산소는 보스 칸이 시간을 잼
+    restWrap.classList.toggle('hidden', !on || tab !== 'field' || cardioBoss);
     exBox.classList.toggle('hidden', tab !== 'field');
     const cur = s().current;
     exLabel.textContent = cur ? `${SPORTS[cur.sport]?.name || ''} · ${cur.name}` : '지금 하는 운동 선택';
     exBox.classList.toggle('empty', !cur);
     const n = cur ? setsToday(cur.sport, cur.name).length : 0;
-    exSets.textContent = cur ? `오늘 ${n}세트` : '';
+    const ri = routineItem();
+    if (ri) {
+      const r = s().routine; const items = routineItems();
+      const wsn = ws();
+      exSets.textContent = wsn.advance ? `${r.part} ${r.idx + 1}/${items.length} · 다음 → ${items[r.idx + 1]?.name}` : `${r.part} 루틴 ${r.idx + 1}/${items.length} · ${Math.min(r.done + 1, ri.sets)}/${ri.sets}세트`;
+    } else exSets.textContent = cur ? `오늘 ${n}세트` : '';
     paintSetRow();
     checkBrightness();
     if (!on) return;
@@ -463,7 +486,9 @@ export function runGame(root, onReset) {
     if (w.phase === 'work' && w.workEnd && nowT >= w.workEnd) { if (nowT - w.workEnd < 5000) beep(); completeSet(w.workEnd); return; }
     if (w.phase === 'rest' && nowT >= w.restEnd) {
       if (nowT - w.restEnd < 5000) beep(); // 앱을 다시 열었을 때 한참 지난 건 조용히 넘김
-      if (setMin()) { w.phase = 'ready'; w.doneAt = nowT; store.save(); }
+      if (w.advance) { w.advance = false; advanceRoutine(); }
+      // 기본: 휴식이 끝나면 다음 세트 시간이 바로 흐름. 설정에서 '0초에서 대기'를 켜면 탭할 때까지 기다림
+      if (s().timer?.waitAtZero) { w.phase = 'ready'; w.doneAt = nowT; store.save(); }
       else startWork(w.restEnd);
       return;
     }
@@ -486,10 +511,11 @@ export function runGame(root, onReset) {
       : w.phase === 'work' ? (m ? '시간이 다 되면 자동 기록 · 탭하면 일찍 끝내기' : '세트가 끝나면 여기를 탭')
       : '휴식 중… 끝나면 알려줘요';
     timerEl.classList.toggle('ready', !!ready);
-    const key = `${w.phase}`;
+    const key = `${w.phase}|${s().routine ? `${s().routine.part}${s().routine.idx}` : ''}`;
     if (key !== ctrlKey) {
       ctrlKey = key; clear(tmCtrl);
       if (w.phase === 'rest') tmCtrl.append(h('button', { class: 'btn sm', onclick: skipRest }, '휴식 건너뛰기'));
+      if (routineItem() && routineItems().length > s().routine.idx + 1) tmCtrl.append(h('button', { class: 'btn sm', onclick: () => { const ww = ws(); ww.advance = false; advanceRoutine(); store.save(); } }, '다음 운동 ▶'));
       if (w.phase !== 'idle') tmCtrl.append(h('button', { class: 'btn sm', onclick: async () => { const ok = await modal({ title: '운동 타이머를 멈출까요?', body: '이미 기록한 세트는 그대로 남아요.', actions: [{ label: '취소', value: false }, { label: '멈추기', value: true, kind: 'danger' }] }); if (ok) stopSession(); } }, '■ 그만'));
     }
   }
@@ -516,6 +542,27 @@ export function runGame(root, onReset) {
   const brightTimer = setInterval(checkBrightness, 2000);
   setTimeout(() => checkBrightness(), 0);
 
+  // ── 헬스 루틴 ──  s().routines[부위] = [{ name, v: {w, r}, sets }], s().routine = { part, idx, done }
+  const routineItems = () => { const r = s().routine; return r ? (s().routines[r.part] || []) : []; };
+  function routineItem() {
+    const r = s().routine; const cur = s().current;
+    if (!r || !cur) return null;
+    const it = routineItems()[r.idx];
+    return it && cur.sport === 'gym' && cur.name === it.name ? it : null;
+  }
+  function advanceRoutine() {
+    const r = s().routine; if (!r) return;
+    const items = routineItems();
+    if (r.idx + 1 >= items.length) return;
+    r.idx += 1; r.done = 0;
+    const it = items[r.idx];
+    s().current = { sport: 'gym', name: it.name };
+    s().setInput[exKey('gym', it.name)] = { ...it.v };
+    setRowKey = '';
+    toast(`다음 운동: ${it.name} ${fmtSet('gym', it.name, it.v)} · ${it.sets}세트`, 'good');
+    store.save();
+  }
+
   // 현재 운동의 입력값 (없으면 지난 기록 → 기본값)
   function curValues() {
     const cur = s().current;
@@ -531,17 +578,19 @@ export function runGame(root, onReset) {
   }
   function paintSetRow() {
     const cur = s().current;
-    const key = cur ? `${exKey(cur.sport, cur.name)}|${JSON.stringify(curValues())}` : '';
+    const key = cur ? `${exKey(cur.sport, cur.name)}|${JSON.stringify(curValues())}|${s().boss?.mode || ""}` : '';
     if (key === setRowKey) return;
     setRowKey = key;
     clear(setRow);
     if (!cur) return;
     const vals = curValues();
     for (const f of fieldsFor(cur.sport, cur.name)) {
+      if (f.k === 'm' && isCardioEx(cur.sport, cur.name)) { setRow.append(h('div', { class: 'mini-step px-box timed' }, h('span', { class: 'u' }, s().boss?.mode === 'cardio' ? '⏱ 유산소 시간은 위 보스 칸에서 재요' : '💗 운동 고르기 → 유산소에서 시간을 정하면 보스와 싸워요'))); continue; }
       if (f.k === 'm' || f.k === 's') { setRow.append(h('div', { class: 'mini-step px-box timed' }, h('span', { class: 'u' }, `⏱ ${f.unit === '초' ? '버틴 시간' : '운동 시간'}은 아래 타이머로 자동 기록`))); continue; }
       const set = (nv) => {
         vals[f.k] = Math.max(0, Math.round(nv * 100) / 100);
         s().setInput[exKey(cur.sport, cur.name)] = { ...vals };
+        const ri = routineItem(); if (ri) ri.v = { ...vals }; // 루틴 값도 같이 (다음에 불러올 때 이 값)
         store.save();
         setRowKey = ''; paintSetRow();
       };
@@ -585,52 +634,157 @@ export function runGame(root, onReset) {
     }
   }
 
+  // ── 지금 하는 운동 고르기 ──
+  //  헬스: 부위(가슴·등·어깨·하체·팔·복근·유산소) → 운동을 눌러 루틴에 담고 무게·횟수·세트 지정 → '루틴 시작'
+  //        유산소는 운동 + 시간 → 유산소 보스 (시간만 잼, 처치하면 💗)
+  //  다른 종목: 운동 하나 고르기 (예전과 같음)
   async function openExercisePicker() {
     const st = s();
+    const ids = Object.keys(st.sports);
     let chosen = st.current ? { ...st.current } : null;
+    let sport = chosen?.sport && ids.includes(chosen.sport) ? chosen.sport : (ids.includes('gym') ? 'gym' : ids[0]);
+    let part = st.routine?.part || (chosen?.sport === 'gym' ? gymPartOf(chosen.name) : null) || st.ui?.gymPart || '가슴';
+    const drafts = {}; // 부위별로 고치는 중인 루틴 (저장된 루틴 복사본)
+    const draft = (p) => (drafts[p] ||= (st.routines[p] || []).map((x) => ({ ...x, v: { ...x.v } })));
+    let cardio = isCardioEx('gym', chosen?.name) ? chosen.name : null;
+    let cardioMin = 30;
     const body = h('div', {});
-    const paint = () => {
-      clear(body);
-      for (const id of Object.keys(st.sports)) {
-        const list = [...(EXERCISES[id] || []), ...(st.customEx[id] || [])];
-        const input = h('input', { class: 'input', placeholder: '직접 추가 (예: 케이블 플라이)', maxlength: 16 });
-        body.append(h('div', { class: 'card px-box' },
-          h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
-          h('div', { class: 'chips' }, list.map((name) => {
-            const sets = setsToday(id, name).length;
-            return h('button', { class: `chip ${chosen?.sport === id && chosen?.name === name ? 'on' : ''}`, onclick: () => { chosen = { sport: id, name }; paint(); } },
-              name, sets ? ` (${sets})` : '');
-          })),
-          h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: () => {
-            const v = input.value.trim();
-            if (!v) return;
-            st.customEx[id] = [...new Set([...(st.customEx[id] || []), v])];
-            chosen = { sport: id, name: v };
-            store.save(); paint();
-          } }, '추가')),
-        ));
-      }
+    const customKey = (p) => `gym@${p}`;
+    const exOf = (p) => [...GYM_PARTS[p], ...(st.customEx[customKey(p)] || [])];
+    const defV = (name) => {
+      const saved = st.setInput[exKey('gym', name)]; const fs = fieldsFor('gym', name);
+      const last = lastSession('gym', name);
+      return Object.fromEntries(fs.filter((f) => f.k !== 'm').map((f) => [f.k, saved?.[f.k] ?? last?.sets[last.sets.length - 1].v[f.k] ?? f.def]));
     };
+    function routineEditor() {
+      const items = draft(part);
+      if (!items.length) return h('p', { class: 'small muted' }, '아래 운동을 누르면 루틴에 순서대로 담겨요. 무게·횟수·세트를 정해두면 세트가 끝날 때마다 다음 운동으로 자동으로 넘어가요.');
+      return h('div', { class: 'routine' }, items.map((it, i) => {
+        const fs = fieldsFor('gym', it.name).filter((f) => f.k !== 'm');
+        const num = (val, step, unit, on) => h('span', { class: 'r-num' },
+          h('button', { onclick: () => { on(Math.max(0, Math.round((val - step) * 100) / 100)); paint(); } }, '−'),
+          h('b', {}, `${val}${unit}`),
+          h('button', { onclick: () => { on(Math.round((val + step) * 100) / 100); paint(); } }, '+'));
+        return h('div', { class: 'r-item px-box' },
+          h('div', { class: 'row space' },
+            h('b', { class: 'small' }, `${i + 1}. ${it.name}`),
+            h('span', { class: 'r-ops' },
+              i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); paint(); } }, '▲'),
+              i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); paint(); } }, '▼'),
+              h('button', { onclick: () => { items.splice(i, 1); paint(); } }, '✕'))),
+          h('div', { class: 'r-vals' },
+            ...fs.map((f) => num(it.v[f.k] ?? f.def, f.step, f.unit, (v) => { it.v[f.k] = v; })),
+            num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, v); })));
+      }));
+    }
+    function paint() {
+      clear(body);
+      if (ids.length > 1) body.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
+      if (sport !== 'gym') {
+        const list = [...(EXERCISES[sport] || []), ...(st.customEx[sport] || [])];
+        const input = h('input', { class: 'input', placeholder: '직접 추가', maxlength: 16 });
+        body.append(h('div', { class: 'chips' }, list.map((name) => {
+          const sets = setsToday(sport, name).length;
+          return h('button', { class: `chip ${chosen?.sport === sport && chosen?.name === name ? 'on' : ''}`, onclick: () => { chosen = { sport, name }; paint(); } }, name, sets ? ` (${sets})` : '');
+        })), h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: () => {
+          const v = input.value.trim(); if (!v) return;
+          st.customEx[sport] = [...new Set([...(st.customEx[sport] || []), v])];
+          chosen = { sport, name: v }; store.save(); paint();
+        } }, '추가')));
+        return;
+      }
+      // 헬스: 부위 탭
+      body.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, (st.routines[p] || []).length && p !== '유산소' ? ` (${st.routines[p].length})` : ''))));
+      const input = h('input', { class: 'input', placeholder: `${part} 운동 직접 추가`, maxlength: 16 });
+      const addCustom = () => {
+        const v = input.value.trim(); if (!v) return;
+        st.customEx[customKey(part)] = [...new Set([...(st.customEx[customKey(part)] || []), v])];
+        store.save();
+        if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 });
+        paint();
+      };
+      if (part === '유산소') {
+        body.append(
+          h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
+          h('div', { class: 'chips' }, exOf(part).map((name) => h('button', { class: `chip ${cardio === name ? 'on' : ''}`, onclick: () => { cardio = name; paint(); } }, name))),
+          h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: addCustom }, '추가')),
+          cardio && h('div', {},
+            h('label', {}, `${cardio} 시간 = 보스를 잡을 시간`),
+            h('div', { class: 'chips' }, [10, 15, 20, 30, 45, 60].map((m) => h('button', { class: `chip ${cardioMin === m ? 'on' : ''}`, onclick: () => { cardioMin = m; paint(); } }, `${m}분`))),
+            h('p', { class: 'small gold' }, `끝까지 하면 💗+${cardioHearts(cardioMin)} · +${Math.round(cardioMin * BOSS.xpPerMin * (1 + BOSS.clearBonus))}XP · +${bossGold(cardioMin)}G`),
+            isDone('gym.cardio') && h('p', { class: 'small red' }, '오늘은 이미 유산소 보스를 잡았어요. (기록만 남기려면 기록 탭에서 추가하세요)')),
+        );
+        return;
+      }
+      const inRoutine = new Set(draft(part).map((x) => x.name));
+      body.append(
+        h('label', {}, `${part} 루틴`),
+        routineEditor(),
+        h('label', {}, `${part} 운동 (누르면 루틴에 추가/빼기)`),
+        h('div', { class: 'chips' }, exOf(part).map((name) => {
+          const n = setsToday('gym', name).length;
+          return h('button', { class: `chip ${inRoutine.has(name) ? 'on' : ''}`, onclick: () => {
+            const items = draft(part); const i = items.findIndex((x) => x.name === name);
+            if (i >= 0) items.splice(i, 1); else items.push({ name, v: defV(name), sets: 3 });
+            paint();
+          } }, name, n ? ` (${n})` : '');
+        })),
+        h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: addCustom }, '추가')),
+      );
+    }
     paint();
+    const isGym = () => sport === 'gym';
     const ok = await modal({ title: '지금 하는 운동', body, wide: true, actions: [
-      { label: '해제', value: 'clear' }, { label: '취소', value: false }, { label: '선택', value: true, kind: 'primary' }] });
-    if (ok === 'clear') { st.current = null; store.save(); updateRest(); return; }
-    if (!ok || !chosen) return;
-    // 타이머가 도는 중에 다른 운동으로 바꾸면: 하던 세트는 '바꾸기 전 운동'으로 기록하고 타이머는 멈춤
-    const prev = st.current;
-    const changed = !prev || prev.sport !== chosen.sport || prev.name !== chosen.name;
+      { label: '해제', value: 'clear' }, { label: '취소', value: false }, { label: '시작', value: true, kind: 'primary' }] });
+    if (ok === 'clear') { st.current = null; st.routine = null; store.save(); updateRest(); return; }
+    if (!ok) return;
+    // 헬스 유산소 → 유산소 보스
+    if (isGym() && part === '유산소') {
+      if (!cardio) return toast('유산소 운동을 골라주세요');
+      if (st.boss) return toast('이미 보스 사냥 중이에요. 먼저 정산해 주세요');
+      if (isDone('gym.cardio')) return toast('오늘은 이미 유산소 보스를 잡았어요');
+      stopTimerFor(cardio);
+      st.current = { sport: 'gym', name: cardio }; st.routine = null;
+      await ensureNotifyPermission();
+      bossStartCardio(cardio, cardioMin);
+      scheduleEndNotice();
+      syncBgm(); store.save(); updateHud(); updateRest();
+      toast(`${cardio} ${cardioMin}분 · 유산소 보스 사냥 시작!`, 'good');
+      return;
+    }
+    if (isGym()) {
+      // 담아둔 다른 부위 루틴도 저장 (다음에 그 부위를 누르면 그대로 불러옴)
+      for (const [p, items] of Object.entries(drafts)) st.routines[p] = items;
+      const items = st.routines[part] || [];
+      if (!items.length) return toast('루틴에 운동을 하나 이상 담아주세요');
+      const same = st.routine?.part === part && st.routine.idx < items.length;
+      const idx = same ? st.routine.idx : 0;
+      const it = items[idx];
+      stopTimerFor(it.name);
+      st.routine = { part, idx, done: same ? Math.min(st.routine.done, it.sets - 1) : 0 };
+      st.current = { sport: 'gym', name: it.name };
+      st.setInput[exKey('gym', it.name)] = { ...it.v };
+      store.save(); setRowKey = ''; updateRest();
+      toast(`${part} 루틴 ${same ? '이어서' : '시작'}: ${it.name} ${fmtSet('gym', it.name, it.v)} · ${it.sets}세트 (총 ${items.length}개)`, 'good');
+      return;
+    }
+    if (!chosen || chosen.sport !== sport) return toast('운동을 골라주세요');
+    stopTimerFor(chosen.name, chosen.sport);
+    st.current = chosen; st.routine = null;
+    store.save(); setRowKey = ''; updateRest();
+    const last = lastSession(chosen.sport, chosen.name);
+    toast(last ? `지난 기록 불러옴 (${last.day.slice(5).replace('-', '/')}): ${fmtSet(chosen.sport, chosen.name, last.sets[last.sets.length - 1].v)} · ${last.sets.length}세트` : `${chosen.name} 시작!`);
+  }
+  // 타이머가 도는 중에 다른 운동으로 바꾸면: 하던 세트는 '바꾸기 전 운동'으로 기록하고 타이머는 멈춤
+  function stopTimerFor(name, sport = 'gym') {
+    const st = s(); const prev = st.current;
+    const changed = !prev || prev.sport !== sport || prev.name !== name;
     if (changed && prev && st.ws && st.ws.phase !== 'idle') {
       const wasWork = st.ws.phase === 'work';
       if (wasWork && Date.now() - st.ws.workStart >= 3000) completeSet(Date.now());
       stopSession();
       toast(wasWork ? `${prev.name} 세트를 기록하고 타이머를 멈췄어요` : '운동을 바꿔서 타이머를 멈췄어요');
     }
-    st.current = chosen;
-    store.save();
-    setRowKey = '';
-    updateRest();
-    const last = lastSession(chosen.sport, chosen.name);
-    toast(last ? `지난 기록 불러옴 (${last.day.slice(5).replace('-', '/')}): ${fmtSet(chosen.sport, chosen.name, last.sets[last.sets.length - 1].v)} · ${last.sets.length}세트` : `${chosen.name} 시작!`);
   }
 
   async function openTimerDialog() {
@@ -650,8 +804,11 @@ export function runGame(root, onReset) {
         h('label', {}, cur ? `한 세트 시간 — ${cur.name}` : '한 세트 시간'),
         cur ? h('div', {},
           h('div', { class: 'chips' }, [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map((v) => h('button', { class: `chip ${sm === v ? 'on' : ''}`, onclick: () => { sm = v; paint(); } }, v ? `${v}분` : '정하지 않음'))),
-          h('p', { class: 'small muted' }, sm ? `세트마다 ${sm}분을 세다가 다 되면 자동으로 기록하고 휴식을 시작해요. 휴식이 끝나면 타이머를 탭해서 다음 세트를 시작하세요.` : '세트 시간을 재기만 해요. 세트가 끝나면 타이머를 탭하세요. 휴식이 끝나면 다음 세트 시간이 자동으로 흘러요.'))
+          h('p', { class: 'small muted' }, sm ? `세트마다 ${sm}분을 세다가 다 되면 자동으로 기록하고 휴식을 시작해요.` : '세트 시간을 재기만 해요. 세트가 끝나면 타이머를 탭하세요.'))
           : h('p', { class: 'small muted' }, '위에서 "지금 하는 운동"을 고르면 운동마다 세트 시간을 정할 수 있어요 (예: 테니스 30분).'),
+        h('label', {}, '휴식이 끝나면'),
+        h('div', { class: 'chips' }, [[false, '바로 다음 세트 시작'], [true, '0초에서 대기']].map(([v, l]) => h('button', { class: `chip ${!!t.waitAtZero === v ? 'on' : ''}`, onclick: () => { t.waitAtZero = v; paint(); } }, l))),
+        h('p', { class: 'small muted' }, t.waitAtZero ? '휴식이 끝나면 0초에서 멈춰 기다려요. 타이머를 탭하면 다음 세트가 시작돼요.' : '휴식이 끝나면 다음 세트 시간이 자동으로 흘러요. 세트가 끝나면 타이머만 탭하면 돼요.'),
         h('label', {}, '화면 표시'),
         h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${t.on === v ? 'on' : ''}`, onclick: () => { t.on = v; paint(); } }, l))),
         h('p', { class: 'small muted' }, '끝나기 5초 전부터 째깍, 끝나면 진동·소리·알림으로 알려줘요. 화면을 꺼도 알림이 와요.'),
@@ -699,7 +856,8 @@ export function runGame(root, onReset) {
     const bossKey = b.bossId || bandForLevel(s().lv).boss;
     bossTitle.textContent = `${done ? '☠ ' : ''}${bossInfo(bossKey)?.name || BOSS_NAMES[bossKey] || '보스'}${done ? ' 처치!' : ''}`;
     const move = b.mode === 'move';
-    bossPanel.querySelector('#boss-sport').textContent = move ? `${SPORTS[b.sport].name} · ${b.goal.type === 'time' ? `${b.goal.min}분` : `${b.goal.km}km`} 목표` : `${SPORTS[b.sport].name} · ${b.place.name}`;
+    const cardio = b.mode === 'cardio';
+    bossPanel.querySelector('#boss-sport').textContent = move ? `${SPORTS[b.sport].name} · ${b.goal.type === 'time' ? `${b.goal.min}분` : `${b.goal.km}km`} 목표` : cardio ? `헬스 유산소 · ${b.ex} ${b.durationMin}분` : `${SPORTS[b.sport].name} · ${b.place.name}`;
     bossHpFill.style.width = `${(1 - prog) * 100}%`;
     bossHpText.textContent = `보스 HP ${Math.ceil((1 - prog) * 100)}%`;
     const p = bossPreview();
@@ -708,7 +866,7 @@ export function runGame(root, onReset) {
     else { const left = Math.max(0, (move ? b.goal.min : b.durationMin) * 60000 - cred); status = left > 0 ? `남은 시간 ${mmss(left)}` : '시간 종료! 종료 버튼을 눌러 정산하세요'; }
     clear(bossTime).append(
       h('span', {}, status),
-      h('span', { class: 'gold' }, ` · ${move ? '달린 시간' : '인정'} ${mmss(cred)}${move && b.goal.type === 'time' ? ` · ${(b.distM / 1000).toFixed(2)}km` : ''} · 예상 +${p.xp}XP`),
+      h('span', { class: 'gold' }, ` · ${move ? '달린 시간' : cardio ? '운동' : '인정'} ${mmss(cred)}${move && b.goal.type === 'time' ? ` · ${(b.distM / 1000).toFixed(2)}km` : ''} · 예상 +${p.xp}XP`),
     );
     const last = b.track[0];
     if (move) {
@@ -718,6 +876,7 @@ export function runGame(root, onReset) {
         : `⏸ ${BOSS.pauseGraceSec / 60}분 넘게 멈춰 있어요. 멈춘 시간은 빠져요. 다 달렸다면 종료를 눌러주세요.`;
       return;
     }
+    if (cardio) { bossLoc.className = 'small boss-loc muted'; bossLoc.textContent = `🏋 ${b.ex} 중 · 위치 없이 시간만 재요 · 다 채우면 💗`; return; }
     bossLoc.className = `small boss-loc ${b.lastInside ? 'muted' : 'red'}`;
     bossLoc.textContent = b.lastInside
       ? `📍 장소 안${last?.d != null ? ` (${last.d}m)` : ''} · 화면을 꺼도 계속 기록돼요`
@@ -819,6 +978,7 @@ export function runGame(root, onReset) {
     toast('보스 사냥 시작! 운동 화이팅!', 'good');
   }
 
+  const cardioHearts = (min) => Math.max(1, Math.min(HEART.perWorkoutMax, Math.floor(min / 10) * HEART.perTenMin));
   async function finishBoss(isExit) {
     const b = s().boss;
     if (!b) return;
@@ -839,6 +999,7 @@ export function runGame(root, onReset) {
       body: h('div', {},
         b.mode === 'move'
           ? h('p', {}, `달린 시간: `, h('b', {}, `${p.min}분`), ' · 거리: ', h('b', {}, `${p.km}km`))
+          : b.mode === 'cardio' ? h('p', {}, `${b.ex}: `, h('b', {}, `${p.min}분`), p.cleared ? h('span', { class: 'gold' }, ` · 💗+${cardioHearts(p.counted)}`) : h('span', { class: 'small muted' }, ' (시간을 다 채우면 💗)'))
           : h('p', {}, `장소 안에서 보낸 시간: `, h('b', {}, `${p.min}분`)),
         hcNote && h('p', { class: 'small muted' }, hcNote),
         p.counted ? h('p', { class: 'gold' }, `정산: +${p.xp}XP · +${p.gold}G${p.cleared ? ' · 보스 처치 보너스!' : ''}`)
@@ -851,7 +1012,14 @@ export function runGame(root, onReset) {
     await stopTracking();
     cancelBossNotices();
     const bossId = b.bossId || bandForLevel(s().lv).boss, sport = b.sport, isRun = b.mode === 'move';
+    const cardioEx = b.mode === 'cardio' ? b.ex : null;
     const res = bossFinish();
+    // 헬스 유산소: 한 시간을 기록으로 남기고, 보스를 잡았으면 💗
+    if (cardioEx && res.counted) {
+      const e = logSet('gym', cardioEx, { m: res.counted });
+      handleEvents(onSetLogged(e, {}));
+      if (res.cleared) { const n = cardioHearts(res.counted); addHearts(n, `헬스 유산소 ${cardioEx} ${res.counted}분`); toast(`💗 +${n} (${cardioEx} ${res.counted}분)`, 'good'); }
+    }
     syncBgm();
     if (res.counted) {
       toast(`보스 사냥 정산! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res);
