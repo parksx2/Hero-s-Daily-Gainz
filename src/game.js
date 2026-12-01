@@ -708,7 +708,7 @@ export function runGame(root, onReset) {
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
           h('div', { class: 'chips' }, exOf(part).map((name) => h('button', { class: `chip ${cardio === name ? 'on' : ''}`, onclick: () => { cardio = name; paint(); } }, name))),
           h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: addCustom }, '추가')),
-          cardio && h('div', {},
+          !!cardio && h('div', {},
             h('label', {}, `${cardio} 시간 = 보스를 잡을 시간`),
             h('div', { class: 'chips' }, [10, 15, 20, 30, 45, 60].map((m) => h('button', { class: `chip ${cardioMin === m ? 'on' : ''}`, onclick: () => { cardioMin = m; paint(); } }, `${m}분`))),
             h('p', { class: 'small gold' }, `끝까지 하면 💗+${cardioHearts(cardioMin)} · +${Math.round(cardioMin * BOSS.xpPerMin * (1 + BOSS.clearBonus))}XP · +${bossGold(cardioMin)}G`),

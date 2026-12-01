@@ -54,10 +54,11 @@ export async function syncCloud({ silent = true } = {}) {
 export async function askConflict(remote) {
   const local = store.s;
   if (!local) {
-    const ok = await modal({ title: '☁ 클라우드 기록 발견', dismissable: false,
+    const ok = await modal({ title: '☁ 클라우드 기록 발견',
       body: h('div', {}, card('클라우드', remote.summary || summarize(remote.data), fmt(remote.updated_at)), h('p', {}, '이 기록으로 이어할까요?'),
         h('p', { class: 'small muted' }, '새로 시작하면 캐릭터를 다 만든 뒤 클라우드 기록이 새 기록으로 바뀌어요.')),
-      actions: [{ label: '새로 시작', value: false }, { label: '불러오기', value: true, kind: 'primary' }] });
+      actions: [{ label: '취소', value: null }, { label: '새로 시작', value: false }, { label: '불러오기', value: true, kind: 'primary' }] });
+    if (ok === null || ok === undefined) return;
     if (ok) applyRemote(remote);
     else {
       // 새로 시작: 캐릭터 만들기로 넘어가고, 다 만들면 클라우드를 새 기록으로 덮어씀
@@ -66,12 +67,13 @@ export async function askConflict(remote) {
     }
     return;
   }
-  const v = await modal({ title: '☁ 어떤 기록을 쓸까요?', dismissable: false, wide: true,
+  const v = await modal({ title: '☁ 어떤 기록을 쓸까요?', wide: true,
     body: h('div', {},
       h('p', { class: 'small' }, '이 폰과 클라우드의 기록이 달라요. 고른 쪽으로 맞추고, 다른 쪽은 사라져요.'),
       card('📱 이 폰', summarize(local), null),
-      card('☁ 클라우드', remote.summary || summarize(remote.data), `${fmt(remote.updated_at)} (${remote.device || ''})`)),
-    actions: [{ label: '이 폰 기록 유지', value: 'local' }, { label: '클라우드 불러오기', value: 'remote', kind: 'primary' }] });
+      card('☁ 클라우드', remote.summary || summarize(remote.data), `${fmt(remote.updated_at)} (${remote.device || ''})`),
+      h('p', { class: 'small muted' }, '취소하면 지금은 그대로 두고, 다음에 앱을 켤 때 다시 물어봐요. (그동안 백업은 멈춰요)')),
+    actions: [{ label: '취소', value: null }, { label: '이 폰 유지', value: 'local' }, { label: '클라우드 불러오기', value: 'remote', kind: 'primary' }] });
   if (v === 'remote') applyRemote(remote);
   else if (v === 'local') { await push({ force: true }); toast('☁ 이 폰 기록으로 클라우드를 덮어썼어요', 'good'); }
 }

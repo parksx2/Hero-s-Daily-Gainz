@@ -215,6 +215,11 @@ export async function reconcile() {
   if (!remote) { if (local) { const r = await push(); return { action: r.ok ? 'pushed' : 'none' }; } return { action: 'none' }; }
   const known = m.uid === u.id ? (m.rev || 0) : 0;
   if (!local) return { action: 'ask', remote }; // 이 폰엔 기록 없음 → 불러오기 제안
+  // 내용(진행)이 같으면 묻지 않고 맞춘 걸로 처리
+  if (progressSig(local) === progressSig(remote.data) && local.gold === remote.data?.gold) {
+    setMeta({ uid: u.id, rev: remote.rev, sig: progressSig(local), at: Date.now() });
+    return { action: 'none' };
+  }
   if (known && remote.rev === known) { if (progressSig(local) !== m.sig) await push(); return { action: 'pushed' }; }
   // 클라우드가 더 새것(다른 폰에서 올림)이거나, 이 계정으로 처음 연결한 폰
   const localChanged = !known ? !isFresh(local) : progressSig(local) !== m.sig;
