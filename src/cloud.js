@@ -12,7 +12,7 @@ const URL_ = import.meta.env.VITE_SUPABASE_URL || 'https://saprlibvlalownqcxfpq.
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_Yb7aIg9EmRlfkfOiun3O3w_lJXt2yew';
 const REDIRECT = 'herosdailygainz://auth-callback';
 // 구글 '웹 애플리케이션' OAuth 클라이언트 ID (공개값). 있으면 안드로이드 기본 구글 계정 선택 창으로 로그인
-const GOOGLE_WEB_ID = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || ''; // 로그인 끝나고 앱으로 돌아오는 주소
+const GOOGLE_WEB_ID = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '220522979927-i5q95h3pfa77rj8ldsn094e5rn4g91la.apps.googleusercontent.com'; // 로그인 끝나고 앱으로 돌아오는 주소
 const META_KEY = 'hdg.cloud';
 
 const native = () => !!window.Capacitor?.isNativePlatform?.();
