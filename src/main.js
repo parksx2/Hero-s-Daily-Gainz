@@ -5,14 +5,21 @@ import { loadAtlas } from './atlas.js';
 import { store } from './store.js';
 import { runOnboarding } from './onboarding.js';
 import { runGame } from './game.js';
+import { wireAuth, syncCloud } from './cloudui.js';
+import { pushIfNeeded } from './cloud.js';
 
 const app = document.getElementById('app');
 
+let synced = false;
 function start() {
   store.load();
   if (store.s) runGame(app, start);
   else runOnboarding(app, start);
+  // 로그인돼 있으면 앱 시작 때 한 번 클라우드와 맞춤
+  if (!synced) { synced = true; setTimeout(() => syncCloud({ silent: true }), 1500); }
+  else if (store.s) pushIfNeeded().catch(() => {}); // 처음 시작(온보딩) 끝난 직후 백업
 }
+wireAuth(() => window.dispatchEvent(new Event('hdg-auth')));
 
 (async () => {
   try {

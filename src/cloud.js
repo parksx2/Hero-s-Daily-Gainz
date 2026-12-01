@@ -1,0 +1,191 @@
+// 계정 연동 (Supabase): 카카오·구글 로그인 + 클라우드 백업/복원
+// - 게임은 지금처럼 폰에 먼저 저장하고, 클라우드는 백업·다른 기기 동기화 용도
+// - DB 접근은 이 파일에만 모아둠 (나중에 다른 서비스로 옮길 때 여기만 고치면 됨)
+import { createClient } from '@supabase/supabase-js';
+import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { store, SAVE_KEY } from './store.js';
+
+// 공개용 키(publishable)라 앱에 들어가도 괜찮음. 데이터는 DB 보안 규칙(본인 것만)으로 보호
+const URL_ = import.meta.env.VITE_SUPABASE_URL || 'https://saprlibvlalownqcxfpq.supabase.co';
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_Yb7aIg9EmRlfkfOiun3O3w_lJXt2yew';
+const REDIRECT = 'herosdailygainz://auth-callback'; // 로그인 끝나고 앱으로 돌아오는 주소
+const META_KEY = 'hdg.cloud';
+
+const native = () => !!window.Capacitor?.isNativePlatform?.();
+export const sb = createClient(URL_, KEY, {
+  auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: !native(), storageKey: 'hdg.auth' },
+});
+
+// ── 동기화 상태 (이 기기 기준) ──
+function meta() { try { return JSON.parse(localStorage.getItem(META_KEY) || '{}'); } catch { return {}; } }
+function setMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch {} }
+export const lastSyncAt = () => meta().at || 0;
+function deviceName() {
+  let id = localStorage.getItem('hdg.device');
+  if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('hdg.device', id); }
+  return `${native() ? 'Android' : 'Web'}-${id}`;
+}
+
+// 사냥처럼 계속 바뀌는 값은 빼고, '의미 있는 진행'만 비교 (충돌 판단용)
+export function progressSig(s) {
+  if (!s) return '';
+  return [s.lv, s.tier, s.rebirths || 0, (s.workLog || []).length, Object.keys(s.days || {}).length,
+    Object.keys(s.ach?.got || {}).length, (s.inv?.owned || []).length].join('|');
+}
+export function summarize(s) {
+  if (!s) return null;
+  return { nick: s.nickname, lv: s.lv, tier: s.tier, cls: s.cls, reb: s.rebirths || 0, sets: (s.workLog || []).length, days: Object.keys(s.days || {}).length, gold: s.gold };
+}
+const isFresh = (s) => !s || ((s.workLog || []).length === 0 && (s.lv || 1) <= 2 && !(s.rebirths > 0));
+
+// ── 로그인 ──
+let authCbs = new Set();
+export function onAuth(fn) { authCbs.add(fn); return () => authCbs.delete(fn); }
+sb.auth.onAuthStateChange((ev, session) => { authCbs.forEach((fn) => { try { fn(ev, session); } catch {} }); });
+
+export async function getUser() {
+  const { data } = await sb.auth.getSession();
+  return data.session?.user || null;
+}
+export function userLabel(u) {
+  if (!u) return '';
+  const md = u.user_metadata || {};
+  const prov = u.app_metadata?.provider === 'kakao' ? '카카오' : u.app_metadata?.provider === 'google' ? '구글' : (u.app_metadata?.provider || '');
+  return `${prov} · ${md.name || md.full_name || md.nickname || md.preferred_username || u.email || '내 계정'}`;
+}
+
+let loginPending = false;
+export const takeLoginPending = () => { const v = loginPending; loginPending = false; return v; };
+export async function signIn(provider) {
+  loginPending = true;
+  const { data, error } = await sb.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo: native() ? REDIRECT : `${location.origin}${location.pathname}`,
+      skipBrowserRedirect: native(),
+      queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
+    },
+  });
+  if (error) throw error;
+  if (native()) await Browser.open({ url: data.url });
+}
+// 앱을 닫을 때 등: 의미 있는 진행이 있거나 2분 넘게 안 올렸으면 올림
+export async function pushIfNeeded() {
+  const u = await getUser(); if (!u || !store.s) return null;
+  const m = meta();
+  if (m.uid === u.id && progressSig(store.s) === m.sig && Date.now() - (m.at || 0) < 120000) return null;
+  return push();
+}
+export async function signOut() { await sb.auth.signOut(); setMeta({}); }
+
+// 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
+let pendingErr = null;
+if (native()) {
+  App.addListener('appUrlOpen', async ({ url }) => {
+    if (!url || !url.startsWith(REDIRECT)) return;
+    try { await Browser.close(); } catch {}
+    let code = null, err = null;
+    try {
+      const u = new URL(url);
+      const hash = new URLSearchParams((u.hash || '').replace(/^#/, ''));
+      code = u.searchParams.get('code');
+      err = u.searchParams.get('error_description') || hash.get('error_description') || u.searchParams.get('error');
+    } catch { err = '로그인 주소를 읽지 못했어요'; }
+    if (code) {
+      const { error } = await sb.auth.exchangeCodeForSession(code);
+      if (error) err = error.message;
+    }
+    if (err) { pendingErr = err; authCbs.forEach((fn) => { try { fn('ERROR', null, err); } catch {} }); }
+  });
+  // 앱이 다시 보일 때 토큰 자동 갱신 재개
+  App.addListener('appStateChange', ({ isActive }) => { if (isActive) sb.auth.startAutoRefresh(); else sb.auth.stopAutoRefresh(); });
+}
+export function takeAuthError() { const e = pendingErr; pendingErr = null; return e; }
+
+// ── 클라우드 저장 ──
+export async function fetchRemote() {
+  const u = await getUser(); if (!u) return null;
+  const { data, error } = await sb.from('saves').select('data, rev, summary, device, updated_at').eq('user_id', u.id).maybeSingle();
+  if (error) throw error;
+  return data; // 없으면 null
+}
+export async function fetchRemoteSummary() {
+  const u = await getUser(); if (!u) return null;
+  const { data, error } = await sb.from('saves').select('rev, summary, device, updated_at').eq('user_id', u.id).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// 올리기. force=true면 클라우드 rev와 상관없이 덮어씀 (사용자가 '이 폰 기록 유지'를 고른 경우)
+// 반환: { ok } | { conflict, remote } | { skip }
+let pushing = null;
+export async function push({ force = false } = {}) {
+  if (pushing) return pushing;
+  pushing = (async () => {
+    const u = await getUser(); if (!u || !store.s) return { skip: true };
+    const m = meta();
+    const body = { data: store.s, summary: summarize(store.s), device: deviceName(), updated_at: new Date().toISOString() };
+    const known = m.uid === u.id ? (m.rev || 0) : 0;
+    if (force) {
+      const r = await fetchRemoteSummary();
+      if (!r) { const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body }); if (error) throw error; setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now() }); return { ok: true }; }
+      const rev = r.rev + 1;
+      const { error } = await sb.from('saves').update({ rev, ...body }).eq('user_id', u.id);
+      if (error) throw error;
+      setMeta({ uid: u.id, rev, sig: progressSig(store.s), at: Date.now() });
+      return { ok: true };
+    }
+    if (!known) {
+      const { error } = await sb.from('saves').insert({ user_id: u.id, rev: 1, ...body });
+      if (error) {
+        if (error.code === '23505') return { conflict: true, remote: await fetchRemote() }; // 이미 클라우드에 기록이 있음
+        throw error;
+      }
+      setMeta({ uid: u.id, rev: 1, sig: progressSig(store.s), at: Date.now() });
+      return { ok: true };
+    }
+    // 내가 마지막으로 본 rev일 때만 덮어씀 → 그 사이 다른 폰이 올렸으면 충돌
+    const { data, error } = await sb.from('saves').update({ rev: known + 1, ...body }).eq('user_id', u.id).eq('rev', known).select('rev');
+    if (error) throw error;
+    if (!data?.length) {
+      const remote = await fetchRemote();
+      if (!remote) { setMeta({}); return push(); } // 클라우드 기록이 지워졌으면 새로 올림
+      return { conflict: true, remote };
+    }
+    setMeta({ uid: u.id, rev: known + 1, sig: progressSig(store.s), at: Date.now() });
+    return { ok: true };
+  })();
+  try { return await pushing; } finally { pushing = null; }
+}
+
+// 클라우드 기록으로 바꾸기 → 앱을 다시 시작
+export async function applyRemote(remote) {
+  const u = await getUser();
+  localStorage.setItem(SAVE_KEY, JSON.stringify(remote.data));
+  setMeta({ uid: u?.id, rev: remote.rev, sig: progressSig(remote.data), at: Date.now() });
+  location.reload();
+}
+
+// 로그인 직후 / 앱 시작 때: 무엇을 해야 하는지 판단
+// 반환: { action: 'none' | 'pushed' | 'loaded' | 'ask', remote }
+export async function reconcile() {
+  const u = await getUser(); if (!u) return { action: 'none' };
+  const m = meta();
+  const remote = await fetchRemote();
+  const local = store.s;
+  if (!remote) { if (local) { const r = await push(); return { action: r.ok ? 'pushed' : 'none' }; } return { action: 'none' }; }
+  const known = m.uid === u.id ? (m.rev || 0) : 0;
+  if (!local) return { action: 'ask', remote }; // 이 폰엔 기록 없음 → 불러오기 제안
+  if (known && remote.rev === known) { if (progressSig(local) !== m.sig) await push(); return { action: 'pushed' }; }
+  // 클라우드가 더 새것(다른 폰에서 올림)이거나, 이 계정으로 처음 연결한 폰
+  const localChanged = !known ? !isFresh(local) : progressSig(local) !== m.sig;
+  if (!localChanged) return { action: 'load', remote };
+  return { action: 'ask', remote };
+}
+
+export async function deleteAccount() {
+  const { error } = await sb.rpc('delete_my_account');
+  if (error) throw error;
+  await sb.auth.signOut(); setMeta({});
+}

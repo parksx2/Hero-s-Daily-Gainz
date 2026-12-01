@@ -5,7 +5,8 @@ import {
   HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, shopItem, CLASSES,
 } from './data.js';
 
-const KEY = 'fitquest.save.v1';
+export const SAVE_KEY = 'fitquest.save.v1';
+const KEY = SAVE_KEY;
 const DAY = 86400000;
 const listeners = new Set();
 

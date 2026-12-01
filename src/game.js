@@ -31,6 +31,8 @@ import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 import { syncWidget } from './widget.js';
+import { getUser, userLabel, signOut, push, pushIfNeeded, lastSyncAt, fetchRemote, deleteAccount } from './cloud.js';
+import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import {
   initProgress, markDay, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
@@ -1634,6 +1636,7 @@ export function runGame(root, onReset) {
     const st = s();
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '설정')),
+      accountCard(),
       h('label', {}, '닉네임'),
       h('div', { class: 'row' }, h('input', { class: 'input', value: st.nickname, maxlength: 10, onchange: (e) => { const v = e.target.value.trim(); if (v) { st.nickname = v; store.save(); updateHud(); } } })),
       h('label', {}, '내 운동'),
@@ -1724,6 +1727,43 @@ export function runGame(root, onReset) {
     );
   }
 
+  // ── 계정 (클라우드 백업) ──
+  function accountCard() {
+    const box = h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, h('b', {}, '☁ 계정 · 백업')), h('p', { class: 'small muted' }, '확인 중…'));
+    getUser().then((u) => {
+      while (box.childNodes.length > 1) box.lastChild.remove();
+      if (!u) {
+        box.append(h('p', { class: 'small' }, '로그인하면 기록이 클라우드에 백업돼요. 폰을 바꿔도 이어할 수 있어요.'),
+          h('button', { class: 'btn primary', onclick: () => chooseLogin() }, '카카오 · 구글로 로그인'));
+        return;
+      }
+      const at = lastSyncAt();
+      box.append(h('p', { class: 'small' }, userLabel(u)),
+        h('p', { class: 'small muted' }, at ? `마지막 백업: ${dayKey(at).slice(5).replace('-', '/')} ${new Date(at).toTimeString().slice(0, 5)}` : '아직 백업 안 됨'),
+        h('div', { class: 'row wrap' },
+          h('button', { class: 'btn sm primary', onclick: async () => {
+            try { const r = await push(); if (r.conflict) await askConflict(r.remote); else toast('☁ 백업했어요', 'good'); } catch (e) { toast(`백업 실패: ${e.message || e}`, 'bad'); }
+            refreshTab();
+          } }, '지금 백업'),
+          h('button', { class: 'btn sm', onclick: async () => {
+            try { const r = await fetchRemote(); if (!r) return toast('클라우드에 저장된 기록이 없어요'); await askConflict(r); } catch (e) { toast(`불러오기 실패: ${e.message || e}`, 'bad'); }
+          } }, '클라우드 기록 보기'),
+          h('button', { class: 'btn sm', onclick: async () => {
+            const ok = await modal({ title: '로그아웃', body: '이 폰의 기록은 그대로 남아요. 로그아웃할까요?', actions: [{ label: '취소', value: false }, { label: '로그아웃', value: true, kind: 'primary' }] });
+            if (!ok) return;
+            try { await pushIfNeeded(); } catch {}
+            await signOut(); toast('로그아웃했어요'); refreshTab();
+          } }, '로그아웃'),
+          h('button', { class: 'btn sm danger', onclick: async () => {
+            const ok = await modal({ title: '계정 삭제', body: h('div', {}, h('p', {}, '계정과 클라우드에 백업된 기록이 모두 삭제되고 되돌릴 수 없어요.'), h('p', { class: 'small muted' }, '이 폰에 저장된 기록은 남아요. 앱을 지우면 함께 지워져요.')),
+              actions: [{ label: '취소', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
+            if (!ok) return;
+            try { await deleteAccount(); toast('계정을 삭제했어요'); } catch (e) { toast(`삭제 실패: ${e.message || e}`, 'bad'); }
+            refreshTab();
+          } }, '계정 삭제')));
+    }).catch(() => { box.lastChild.textContent = '계정 정보를 불러오지 못했어요'; });
+    return box;
+  }
   function restDayCard() {
     const st = s();
     const max = maxRestDays();
@@ -2028,7 +2068,7 @@ export function runGame(root, onReset) {
   function tick() { dailyTick().forEach((m) => toast(m, 'bad')); handleEvents(evalWeeks()); updateHud(); if (tab !== 'field' && tab !== 'debug') refreshTab(); else paintNav(); }
   const tickTimer = setInterval(tick, 60000);
   const onVis = () => {
-    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); pushWidget(lastPortraitKey, 0); return; }
+    if (document.hidden) { s().seenAt = Date.now(); store.save(); scheduleTimerNotices(); pushWidget(lastPortraitKey, 0); pushIfNeeded().catch(() => {}); return; }
     awayHunt();
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     tick();
@@ -2037,6 +2077,8 @@ export function runGame(root, onReset) {
     if (b && !b.lastInside) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥을 종료해야 경험치가 정산돼요!')), h('p', { class: 'small muted' }, b.mode === 'move' ? '한동안 움직임이 없어요. 다 달렸다면 종료를 눌러주세요.' : '장소를 벗어난 상태예요. 운동이 끝났다면 종료를 눌러주세요.')) }), 300);
   };
   document.addEventListener('visibilitychange', onVis);
+  const onAuthCh = () => { if (tab === 'settings') refreshTab(); };
+  window.addEventListener('hdg-auth', onAuthCh);
 
   function syncBgm() { playBgm(s().boss ? 'boss' : MAPS[s().field.map % MAPS.length].bgm); }
 
@@ -2044,6 +2086,7 @@ export function runGame(root, onReset) {
     playBgm(null);
     field.destroy(); clearInterval(achTimer); clearInterval(seenTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('hdg-auth', onAuthCh);
   }
 
   paintNav();

@@ -6,6 +6,7 @@ import { createSave } from './store.js';
 import { pickPlace } from './placePicker.js';
 import { bodyInfoForm, bodyGoalForm } from './bodyui.js';
 import { dayKey } from './store.js';
+import { chooseLogin } from './cloudui.js';
 
 export function runOnboarding(root, onDone) {
   const ob = { picked: [], sports: {}, cls: 'warrior', gender: 'm', nickname: '', body: { sex: 'm', age: 30, height: 172, weight: 72 }, bodyGoals: {}, diet: { on: false, meals: { b: '', l: '', d: '' }, log: {} } };
@@ -35,6 +36,7 @@ export function runOnboarding(root, onDone) {
       h('p', { class: 'muted' }, '운동하면 캐릭터가 자란다.'),
       heroes,
       h('button', { class: 'btn primary big', onclick: () => go(1) }, '모험 시작'),
+      h('button', { class: 'btn ghost', style: { marginTop: '10px' }, onclick: () => chooseLogin() }, '☁ 계정으로 이어하기'),
     );
   }
 
