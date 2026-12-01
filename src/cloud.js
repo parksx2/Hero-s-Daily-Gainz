@@ -45,7 +45,8 @@ const isFresh = (s) => !s || ((s.workLog || []).length === 0 && (s.lv || 1) <= 2
 // ── 로그인 ──
 let authCbs = new Set();
 export function onAuth(fn) { authCbs.add(fn); return () => authCbs.delete(fn); }
-sb.auth.onAuthStateChange((ev, session) => { authCbs.forEach((fn) => { try { fn(ev, session); } catch {} }); });
+// 주의: 이 콜백 안에서 바로 supabase를 다시 부르면 내부 잠금에 걸려 최대 10초 멈춤 → 다음 틱으로 미룸
+sb.auth.onAuthStateChange((ev, session) => { setTimeout(() => authCbs.forEach((fn) => { try { fn(ev, session); } catch {} }), 0); });
 
 export async function getUser() {
   const { data } = await sb.auth.getSession();
@@ -194,6 +195,8 @@ export async function push({ force = false } = {}) {
 
 // 클라우드 기록으로 바꾸기 → 앱을 다시 시작
 export async function applyRemote(remote) {
+  store.frozen = true; // 지금 게임 상태가 다시 저장돼서 불러온 기록을 덮어쓰지 않게
+  store.s = remote.data;
   const u = await getUser();
   localStorage.setItem(SAVE_KEY, JSON.stringify(remote.data));
   setMeta({ uid: u?.id, rev: remote.rev, sig: progressSig(remote.data), at: Date.now() });

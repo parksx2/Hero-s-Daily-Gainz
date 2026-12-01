@@ -17,7 +17,9 @@ export const store = {
     if (this.s) migrate(this.s);
     return this.s;
   },
+  frozen: false, // 클라우드 기록으로 바꾸는 중엔 저장 금지 (다시 시작 직전 덮어쓰기 방지)
   save() {
+    if (this.frozen) return;
     try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* 저장 실패 무시 */ }
     listeners.forEach((fn) => fn(this.s));
   },
