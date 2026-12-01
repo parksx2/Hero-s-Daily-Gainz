@@ -112,6 +112,7 @@ export function pickPlace(sportId, current) {
   const sport = SPORTS[sportId];
   return new Promise(async (resolve) => {
     let selected = current ? { ...current } : null;
+    let closed = false;
     const list = h('div', { class: 'pp-list' });
     const selBox = h('div', { class: 'pp-sel' });
     const status = h('p', { class: 'muted small' });
@@ -162,22 +163,23 @@ export function pickPlace(sportId, current) {
     }
     async function locate() {
       try {
-        const p = await getPosition({ onProgress: (b) => { status.textContent = `위치 잡는 중… 정확도 ±${Math.round(b.acc)}m`; } });
+        const p = await getPosition({ onProgress: (b) => { if (!closed) status.textContent = `위치 잡는 중… 정확도 ±${Math.round(b.acc)}m`; } });
+        if (closed) return p; // 위치를 잡는 동안 창을 닫았으면(이미 등록함) 지도는 건드리지 않음 — 'insertBefore' 오류 원인
         status.textContent = `내 위치 정확도 ±${Math.round(p.acc)}m`;
         map.setView(p, 17); map.setMe(p);
         return p;
-      } catch (e) { toast(e.message); status.textContent = e.message; }
+      } catch (e) { if (closed) return; toast(e.message); status.textContent = e.message; }
     }
     async function doSearch() {
       const q = input.value.trim();
       if (!q) return;
       clear(list).append(h('p', { class: 'muted small' }, '검색 중…'));
-      try { showResults(await searchPlaces(q, map.center())); }
+      try { const r = await searchPlaces(q, map.center()); if (!closed) showResults(r); }
       catch (e) { dbg('search', e.message); clear(list).append(h('p', { class: 'muted small' }, '검색에 실패했어요. 잠시 후 다시 시도해주세요.')); }
     }
     async function doNearby() {
       clear(list).append(h('p', { class: 'muted small' }, '주변을 찾는 중…'));
-      try { showResults(await nearbyPlaces(map.center(), sport)); }
+      try { const r = await nearbyPlaces(map.center(), sport); if (!closed) showResults(r); }
       catch (e) { dbg('search', e.message); clear(list).append(h('p', { class: 'muted small' }, '주변 검색에 실패했어요. 이름으로 검색해보세요.')); }
     }
     map.onClick(async (p) => {
@@ -186,6 +188,6 @@ export function pickPlace(sportId, current) {
     });
     if (selected) renderSel();
 
-    function done(v) { map.destroy(); root.remove(); resolve(v); }
+    function done(v) { closed = true; map.destroy(); root.remove(); resolve(v); }
   });
 }
