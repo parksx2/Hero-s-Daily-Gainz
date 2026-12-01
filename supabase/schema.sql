@@ -11,6 +11,9 @@ create table if not exists public.saves (
   updated_at timestamptz not null default now()
 );
 
+-- 1-1) 로그인한 사용자에게 표 사용 권한 (없으면 'permission denied for table saves')
+grant select, insert, update, delete on public.saves to authenticated;
+
 -- 2) 보안: 로그인한 본인 줄만 읽고 쓸 수 있음 (다른 사람 데이터는 안 보임)
 alter table public.saves enable row level security;
 

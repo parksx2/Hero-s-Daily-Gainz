@@ -1,23 +1,30 @@
 // 계정 연동 화면 조각: 로그인 선택창, 기록 충돌(이 폰 vs 클라우드) 선택창
-import { h, modal, toast } from './ui.js';
+import { h, modal, toast, nextZ } from './ui.js';
 import { CLASSES } from './data.js';
 import { store } from './store.js';
 import { signIn, reconcile, applyRemote, push, summarize, onAuth, takeLoginPending, getUser } from './cloud.js';
 
-export async function chooseLogin() {
-  const p = await modal({
-    title: '계정 연결',
-    body: h('div', {},
-      h('p', {}, '로그인하면 기록이 클라우드에 백업돼요. 폰을 바꾸거나 앱을 지워도 그대로 이어할 수 있어요.'),
-      h('p', { class: 'small muted' }, '로그인 창이 브라우저로 열리고, 끝나면 앱으로 돌아와요.')),
-    actions: [
-      { label: '취소', value: null },
-      { label: '구글', value: 'google' },
-      { label: '카카오', value: 'kakao', kind: 'primary' },
-    ],
+const KAKAO_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#000" d="M12 3C6.48 3 2 6.58 2 11c0 2.83 1.88 5.32 4.71 6.74l-.97 3.56c-.08.3.26.54.52.37l4.25-2.82c.49.05.98.08 1.49.08 5.52 0 10-3.58 10-8S17.52 3 12 3z"/></svg>';
+const GOOGLE_SVG = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+
+// 로그인 선택창: 카카오·구글 공식 모양 버튼 (가로로 긴 버튼) + 취소
+export function chooseLogin() {
+  return new Promise((resolve) => {
+    const close = (v) => { root.remove(); resolve(v); };
+    const go = async (p) => { close(p); try { await signIn(p); } catch (e) { toast(`로그인을 시작하지 못했어요: ${e.message || e}`, 'bad'); } };
+    const box = h('div', { class: 'modal px-box' },
+      h('div', { class: 'modal-title' }, h('span', {}, '계정 연결')),
+      h('div', { class: 'modal-body' },
+        h('p', {}, '로그인하면 기록이 클라우드에 백업돼요. 폰을 바꾸거나 앱을 지워도 그대로 이어할 수 있어요.'),
+        h('p', { class: 'small muted' }, '로그인 창이 열리고, 끝나면 앱으로 돌아와요.')),
+      h('div', { class: 'oauth-list' },
+        h('button', { class: 'oauth-btn kakao', onclick: () => go('kakao') }, h('span', { class: 'oauth-ic', html: KAKAO_SVG }), h('span', {}, '카카오 로그인')),
+        h('button', { class: 'oauth-btn google', onclick: () => go('google') }, h('span', { class: 'oauth-ic', html: GOOGLE_SVG }), h('span', {}, 'Google 계정으로 로그인')),
+        h('button', { class: 'btn oauth-cancel', onclick: () => close(null) }, '취소')));
+    const root = h('div', { class: 'modal-wrap', onclick: (e) => { if (e.target === root) close(null); } }, box);
+    root.style.zIndex = nextZ();
+    document.body.append(root);
   });
-  if (!p) return;
-  try { await signIn(p); } catch (e) { toast(`로그인을 시작하지 못했어요: ${e.message || e}`, 'bad'); }
 }
 
 const fmt = (iso) => { if (!iso) return '-'; const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
