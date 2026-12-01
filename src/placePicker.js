@@ -59,7 +59,7 @@ function kakaoMapAdapter(el, center, zoom) {
     position: new K.LatLng(p.lat, p.lng), yAnchor: 1,
     content: `<div class="px-pin ${color}"><i></i></div>`,
   });
-  return {
+  const api = {
     setView: (p, z = 16) => { map.setCenter(new K.LatLng(p.lat, p.lng)); map.setLevel(Math.max(1, 19 - z)); },
     center: () => { const c = map.getCenter(); return { lat: c.getLat(), lng: c.getLng() }; },
     clearResults: () => { results.forEach((m) => m.setMap(null)); results = []; },
@@ -80,6 +80,12 @@ function kakaoMapAdapter(el, center, zoom) {
     resize: () => map.relayout(),
     destroy: () => {},
   };
+  // 카카오 지도 안쪽 오류(예: 같은 장소를 다시 고를 때 'insertBefore')가 화면 오류로 번지지 않게 막음
+  for (const k of Object.keys(api)) {
+    const f = api[k];
+    api[k] = (...a) => { try { return f(...a); } catch (e) { dbg('map', `${k}: ${e.message}`); return k === 'center' ? { ...center } : undefined; } };
+  }
+  return api;
 }
 
 async function createMap(el, center, zoom) {

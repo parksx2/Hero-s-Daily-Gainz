@@ -25,7 +25,7 @@ import {
 import { getPosition, withinPlace, locationPermission, distanceM } from './geo.js';
 import { pickPlace } from './placePicker.js';
 import { roundTo } from './onboarding.js';
-import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix, autoCheck, startArrivalWatch, stopArrivalWatch, onArrive, checkArrivalAt } from './boss.js';
+import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix, autoCheck, startArrivalWatch, stopArrivalWatch, onArrive, checkArrivalAt, resetArrival, skipArrivalToday } from './boss.js';
 import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, notifyTest, NOTI, onNotiAction, notifyOngoing, initNotiActions } from './notify.js';
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
@@ -487,6 +487,8 @@ export function runGame(root, onReset) {
     if (w.phase === 'rest' && nowT >= w.restEnd) {
       if (nowT - w.restEnd < 5000) beep(); // 앱을 다시 열었을 때 한참 지난 건 조용히 넘김
       if (w.advance) { w.advance = false; advanceRoutine(); }
+      // 휴식이 끝난 지 10분이 넘었으면(앱을 오래 내려둔 경우) 세트를 자동으로 시작하지 않고 멈춤
+      if (nowT - w.restEnd > 10 * 60000) { w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; store.save(); toast('휴식이 끝난 지 오래돼서 타이머를 멈췄어요'); return; }
       // 기본: 휴식이 끝나면 다음 세트 시간이 바로 흐름. 설정에서 '0초에서 대기'를 켜면 탭할 때까지 기다림
       if (s().timer?.waitAtZero) { w.phase = 'ready'; w.doneAt = nowT; store.save(); }
       else startWork(w.restEnd);
@@ -913,7 +915,7 @@ export function runGame(root, onReset) {
           class: `chip ${sel === id ? 'on' : ''}`, disabled: isDone(`${id}.boss`),
           onclick: async () => {
             sel = id;
-            if (needPlace) { const p = await pickPlace(id, null); if (p) { x.place = p; store.save(); startArrivalWatch(); toast(`${SPORTS[id].name} 장소를 등록했어요`, 'good'); } }
+            if (needPlace) { const p = await pickPlace(id, null); if (p) { x.place = p; resetArrival(id); store.save(); startArrivalWatch(); toast(`${SPORTS[id].name} 장소를 등록했어요`, 'good'); } }
             if (needHc) await hcConnectFlow();
             paint();
           },
@@ -1003,7 +1005,7 @@ export function runGame(root, onReset) {
       h('p', { class: 'small muted' }, '운동이 끝나고 장소를 떠나면 알아서 정산해요. 폰을 안 봐도 돼요.')); };
     paint();
     const ok = await modal({ title: '⚔ 보스 사냥', body, actions: [{ label: '오늘은 안 해요', value: false }, { label: '시작', value: true, kind: 'primary' }] });
-    if (ok) quickStartBoss(id, dur);
+    if (ok) quickStartBoss(id, dur); else if (ok === false) skipArrivalToday(id);
   }
   async function quickStartBoss(id, dur) {
     const st = s(); const sp = st.sports[id];
@@ -1315,7 +1317,7 @@ export function runGame(root, onReset) {
             title: `${S.placeLabel} 출석`, sub: sp.place ? `📍 ${sp.place.name} (반경 ${ATTEND_RADIUS_M}m)` : '장소를 먼저 등록해주세요',
             reward: `+${REWARD.attend.xp}XP · +${REWARD.attend.gold}G`, done,
             btn: sp.place ? (done ? '완료' : '출석하기') : '장소 등록',
-            onclick: sp.place ? () => doAttend(id) : async () => { const p = await pickPlace(id, null); if (p) { sp.place = p; store.save(); startArrivalWatch(); refreshTab(); } },
+            onclick: sp.place ? () => doAttend(id) : async () => { const p = await pickPlace(id, null); if (p) { sp.place = p; resetArrival(id); store.save(); startArrivalWatch(); refreshTab(); } },
           }));
           const bd = isDone(`${id}.boss`);
           rows.push(missionRow({
@@ -1936,7 +1938,7 @@ export function runGame(root, onReset) {
         freqEdit(sp),
         SPORTS[id].place && h('div', { class: 'row space' },
           h('span', { class: 'small' }, sp.place ? `📍 ${sp.place.name}` : '장소 미등록'),
-          h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; store.save(); startArrivalWatch(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
+          h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; resetArrival(id); store.save(); startArrivalWatch(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
       )),
       addSportButton(),
       restDayCard(),
@@ -2192,7 +2194,7 @@ export function runGame(root, onReset) {
           h('button', { class: `chip ${st.dev.fakeLocation === v ? 'on' : ''}`, onclick: async () => {
             st.dev.fakeLocation = v; store.save();
             fakePlace = fakePlace || Object.values(st.sports).find((x) => x.place)?.place || null;
-            if (st.boss) await startTracking();
+            if (st.boss) await startTracking(); else { await stopArrivalWatch(); startArrivalWatch(); }
             refreshTab();
           } }, l))),
       ),
@@ -2410,6 +2412,7 @@ export function runGame(root, onReset) {
   onArrive((id) => { if (!document.hidden) askArriveBoss(id); });
   // 알림 버튼: 도착 알림의 [보스 사냥 시작], 타이머 알림의 [세트 완료]·[휴식 건너뛰기]
   onNotiAction((action, extra) => {
+    if (extra.sport && action === 'later') { skipArrivalToday(extra.sport); return; }
     if (extra.sport && (action === 'boss_start' || action === 'tap')) { setTimeout(() => (action === 'boss_start' ? quickStartBoss(extra.sport) : askArriveBoss(extra.sport)), 400); return; }
     const w = ws();
     if (action === 'set_done' && w.phase === 'work') { completeSet(Date.now()); updateRest(); }
@@ -2417,7 +2420,16 @@ export function runGame(root, onReset) {
   });
   const first = dailyTick();
   handleEvents(evalWeeks());
+  s().seenAtBoot = s().seenAt || 0;
   awayHunt(); // 앱이 꺼졌다 다시 켜진 경우
+  // 앱을 완전히 종료했다가 다시 켜면 운동 타이머는 멈춤 (루틴 진행 상황은 그대로라 타이머만 다시 탭하면 이어서 해요)
+  // (바로 다시 켠 경우·폰이 잠깐 앱을 정리한 경우는 3분까지 이어서)
+  const bootSeen = s().seenAtBoot || 0;
+  if (ws().phase !== 'idle' && (Date.now() - bootSeen > 3 * 60000 || (ws().phase === 'work' && Date.now() - ws().workStart > 30 * 60000))) {
+    const w = ws(); w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; w.advance = false;
+    cancelNotify([NOTI.REST, NOTI.WORK_END, NOTI.TIMER]); store.save();
+    setTimeout(() => toast('앱을 종료해서 운동 타이머를 멈췄어요. 타이머를 탭하면 다시 시작해요'), 800);
+  }
   if (first.length) setTimeout(() => modal({ title: '모험 일지', body: h('div', {}, first.map((m) => h('p', {}, m))) }), 400);
   // 새 주가 시작되면 지난주 리포트를 한 번 보여줌
   const wkNow = weekOf(dayKey());

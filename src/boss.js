@@ -135,27 +135,47 @@ export { distanceM };
 let arriveId = null;
 let arriveCb = null;
 export function onArrive(fn) { arriveCb = fn; }
+// 밖 → 안으로 들어올 때마다 알림 (같은 종목은 30분에 한 번, '오늘은 안 해요'를 누른 날·이미 보스를 잡은 날은 안 함)
 function arrivalFix(pos) {
   const s = store.s;
   if (!s || s.boss || s.autoArrive === false) return;
-  const day = dayKey();
-  s.arrived ||= {};
+  const day = dayKey(); const t = Date.now();
+  s.arriveState ||= {};
   for (const [id, sp] of Object.entries(s.sports)) {
-    if (!sp.place || s.daily?.done?.[`${id}.boss`]) continue;
-    if (s.arrived[`${day}|${id}`]) continue;
+    if (!sp.place) continue;
     const r = withinPlace(pos, sp.place);
-    if (!r.ok) continue;
-    s.arrived[`${day}|${id}`] = 1; store.save();
+    const st = (s.arriveState[id] ||= { inside: false, at: 0 });
+    const entered = r.ok && !st.inside;
+    st.inside = r.ok;
+    if (!entered) continue;
+    if (s.daily?.done?.[`${id}.boss`] || st.skipDay === day || t - (st.at || 0) < 30 * 60000) continue;
+    st.at = t; store.save();
     dbg('arrive', `${sp.place.name} 도착 (${r.dist}m)`);
     notifyAction(NOTI.ARRIVE, `${({ gym: '🏋', swim: '🏊', tennis: '🎾', badminton: '🏸' })[id] || '⚔'} ${sp.place.name} 도착!`, `${SPORTS[id].name} 보스 사냥을 시작할까요? 끝나고 장소를 떠나면 알아서 정산해요.`, 'ARRIVE', { sport: id });
     arriveCb?.(id);
     break;
   }
+  store.save();
 }
+// 장소를 새로 등록하거나 바꾸면 그 종목은 '밖'으로 돌려서 들어오면 다시 알림
+export function resetArrival(id) { const s = store.s; if (s?.arriveState) delete s.arriveState[id]; }
+export function skipArrivalToday(id) { const s = store.s; (s.arriveState ||= {})[id] ||= { inside: true, at: 0 }; s.arriveState[id].skipDay = dayKey(); store.save(); }
+let arriveFake = null;
 export async function startArrivalWatch() {
   const s = store.s;
   if (!s || s.boss || s.autoArrive === false || arriveId != null) return;
   if (!Object.values(s.sports).some((sp) => sp.place)) return;
+  // 디버그 가짜 위치: '장소 안/밖'에 맞춰 첫 번째 장소 기준으로 흉내
+  if (s.dev?.fakeLocation) {
+    if (arriveFake) return;
+    arriveFake = setInterval(() => {
+      const p = Object.values(store.s.sports).find((x) => x.place)?.place; if (!p || store.s.boss) return;
+      const out = store.s.dev.fakeLocation !== 'inside';
+      arrivalFix({ lat: p.lat + (out ? 0.0025 : 0.0001), lng: p.lng, acc: 8 });
+    }, 5000);
+    dbg('arrive', '가짜 위치로 도착 감지');
+    return;
+  }
   if (!native()) return;
   try {
     arriveId = await BackgroundGeolocation.addWatcher({
@@ -167,6 +187,7 @@ export async function startArrivalWatch() {
   } catch (e) { dbg('arrive', `도착 감지 실패 ${e.message}`); arriveId = null; }
 }
 export async function stopArrivalWatch() {
+  if (arriveFake) { clearInterval(arriveFake); arriveFake = null; }
   if (arriveId != null) { try { await BackgroundGeolocation.removeWatcher({ id: arriveId }); } catch {} arriveId = null; dbg('arrive', '도착 감지 멈춤'); }
 }
 // 앱을 켤 때 한 번 위치 확인용 (화면이 켜져 있을 때)
