@@ -118,13 +118,15 @@ export function pickPlace(sportId, current) {
     const status = h('p', { class: 'muted small' });
     const input = h('input', { class: 'input', placeholder: `${sport.placeLabel} 이름 검색 (예: OO피트니스)` });
     const mapEl = h('div', { class: 'pp-map' });
+    const locBtn = h('button', { class: 'btn sm', onclick: () => locate() }, '📍 내 위치');
+    let locating = null; // 위치를 잡는 중이면 다시 눌러도 새로 시작하지 않음
     const root = h('div', { class: 'pp-wrap' },
       h('div', { class: 'pp-panel px-box' },
         h('div', { class: 'modal-title' }, `${sport.placeLabel} 등록`),
         h('div', { class: 'row' }, input, h('button', { class: 'btn sm', onclick: doSearch }, '검색')),
         mapEl,
         h('div', { class: 'row wrap' },
-          h('button', { class: 'btn sm', onclick: locate }, '📍 내 위치'),
+          locBtn,
           h('button', { class: 'btn sm', onclick: doNearby }, `주변 ${sport.placeLabel}`),
         ),
         status,
@@ -161,14 +163,29 @@ export function pickPlace(sportId, current) {
       }
       map.fit(items.slice(0, 15));
     }
-    async function locate() {
-      try {
-        const p = await getPosition({ onProgress: (b) => { if (!closed) status.textContent = `위치 잡는 중… 정확도 ±${Math.round(b.acc)}m`; } });
-        if (closed) return p; // 위치를 잡는 동안 창을 닫았으면(이미 등록함) 지도는 건드리지 않음 — 'insertBefore' 오류 원인
-        status.textContent = `내 위치 정확도 ±${Math.round(p.acc)}m`;
-        map.setView(p, 17); map.setMe(p);
-        return p;
-      } catch (e) { if (closed) return; toast(e.message); status.textContent = e.message; }
+    function locate() {
+      if (locating) { toast('위치를 잡는 중이에요. 잠시만 기다려 주세요'); return locating; }
+      locBtn.disabled = true; locBtn.textContent = '📍 찾는 중…';
+      status.textContent = '위치 잡는 중… (GPS가 잡힐 때까지 몇 초 걸릴 수 있어요)';
+      locating = (async () => {
+        try {
+          const p = await getPosition({ onProgress: (b) => { if (!closed) status.textContent = `위치 잡는 중… 정확도 ±${Math.round(b.acc)}m`; } });
+          if (closed) return p; // 위치를 잡는 동안 창을 닫았으면(이미 등록함) 지도는 건드리지 않음
+          status.textContent = `내 위치 정확도 ±${Math.round(p.acc)}m`;
+          map.setView(p, 17); map.setMe(p);
+          return p;
+        } catch (e) {
+          dbg('gps', `내 위치 실패: ${e.message}`);
+          if (closed) return;
+          // 우리가 만든 안내 문구(한글)만 그대로 보여주고, 그 밖의 기술 오류는 쉬운 말로
+          const msg = /[가-힣]/.test(e.message || '') ? e.message : '위치를 잡지 못했어요. 잠시 후 다시 눌러주세요.';
+          toast(msg); status.textContent = msg;
+        } finally {
+          locating = null;
+          if (!closed) { locBtn.disabled = false; locBtn.textContent = '📍 내 위치'; }
+        }
+      })();
+      return locating;
     }
     async function doSearch() {
       const q = input.value.trim();
