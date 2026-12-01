@@ -474,3 +474,18 @@ export const streakGold = (weeks) => Math.min(STREAK.maxGold, STREAK.baseGold + 
 export const PR = { gold: 10, dailyCap: 3 };
 // 헬스 커넥트 유산소 → 💗 하트 (유산소 전용 상점 화폐)
 export const HEART = { perTenMin: 1, perKm: 1, perWorkoutMax: 30, stepsPer: 2000, stepsDailyMax: 5 }; // 유산소 10분당 1 + 1km당 1 (기록 하나에 최대 30), 걸음 2000보당 1 (하루 최대 5)
+
+// ── 레이드: 여럿이 함께 잡는 보스 (혼자서는 반드시 실패) ──
+// hp = 필요 인원 × 시간 × 0.85 (사람·분). 참가자 운동 시간이 그대로 데미지
+// 들어가 있는 동안 보스가 계속 공격 → 내 체력이 줄어요. 정원이 다 차면 70 정도만 깎이고, 인원이 적을수록 빨리 깎여요
+export const RAIDS = [
+  { id: 'raid30', min: 30, need: 2, boss: 'big_demon', name: '쌍두 대악마', desc: '두 사람이면 충분! 레이드 입문용' },
+  { id: 'raid60', min: 60, need: 2, boss: 'squid_r', name: '심해의 크라켄 왕', desc: '둘이서 한 시간 버텨야 해요' },
+  { id: 'raid90', min: 90, need: 3, boss: 'samurai_r', name: '불멸의 무사왕', desc: '세 명이 90분, 방심하면 쓰러져요' },
+  { id: 'raid120', min: 120, need: 4, boss: 'racoon_g', name: '황금 대요괴', desc: '네 명 풀파티로 두 시간. 최종 보스' },
+];
+export const RAID_MAX = 4;
+export const raidById = (id) => RAIDS.find((r) => r.id === id);
+export const raidHp = (r) => Math.round(r.need * r.min * 0.85); // 사람·분
+export const raidDrainPerMin = (r, inCount) => (70 / r.min) * (r.need / Math.max(1, inCount)); // 내 체력 감소 / 분
+export function raidReward(r) { return { xp: Math.round(r.min * BOSS.xpPerMin * 2.5), gold: Math.round(r.min * 1.5) + 30, hearts: r.need }; }

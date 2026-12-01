@@ -1,0 +1,351 @@
+// 친구 · 레이드 화면과 진행
+// - '파티' 탭: 내 친구 코드, 친구 추가(코드 검색)·요청 수락, 레이드 만들기·초대·수락·시작·입장
+// - 레이드 진행: 참가자 운동 시간이 보스 HP를 깎고, 들어가 있는 동안 보스가 내 체력을 깎음 (인원이 적을수록 빨리)
+//   시간이 끝났을 때 보스 HP가 0이면 토벌 성공. 혼자서는 데미지가 모자라 반드시 실패하고, 버티지 못하면 쓰러짐
+import { h, clear, modal, toast } from './ui.js';
+import { store, pushLog, usePotion, addXp } from './store.js';
+import { RAIDS, RAID_MAX, raidById, raidHp, raidDrainPerMin, raidReward, SHOP, CLASSES, HP_MAX } from './data.js';
+import { getUser } from './cloud.js';
+import { chooseLogin } from './cloudui.js';
+import { ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid } from './social.js';
+import { setFlag, addHearts } from './progress.js';
+
+const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const nameOf = (m) => m?.profile?.nickname || '용사';
+const ST_KO = { invited: '초대받음', accepted: '참가 예정', declined: '거절', in: '전투 중', left: '퇴장', dead: '쓰러짐', done: '완료' };
+
+export function createRaidUI(ctx) {
+  const { bossFace, afterXp, updateHud, refreshTab, getTab, sfx, field } = ctx;
+  const s = () => store.s;
+  let cache = { raids: [], friends: null, at: 0 };
+  let busy = false;
+
+  // ── 파티 탭 ──
+  function partyTab() {
+    const root = h('div', {}, h('h3', {}, '👥 파티 · 레이드'));
+    const box = h('div', {}, h('p', { class: 'small muted' }, '불러오는 중…'));
+    root.append(box);
+    (async () => {
+      const u = await getUser();
+      clear(box);
+      if (!u) {
+        box.append(h('div', { class: 'card px-box' },
+          h('p', {}, '친구와 레이드는 계정이 있어야 해요. 친구 코드로 서로를 찾을 수 있어요.'),
+          h('p', { class: 'small muted' }, '카카오·구글 로그인을 추천해요. 게스트 계정은 바로 시작할 수 있지만, 앱을 지우면 친구 목록이 사라져요.'),
+          h('button', { class: 'btn primary', onclick: () => chooseLogin({ guest: true }) }, '계정 연결하기')));
+        return;
+      }
+      try {
+        const [me, fr, raids] = await Promise.all([ensureProfile(), listFriends(), myRaids()]);
+        cache = { raids, friends: fr, at: Date.now() };
+        box.append(myCodeCard(me), friendCard(fr), raidCard(raids, fr));
+      } catch (e) {
+        box.append(h('div', { class: 'card px-box' }, h('p', { class: 'red small' }, `불러오지 못했어요: ${e.message}`),
+          /relation|does not exist|schema cache/i.test(e.message) ? h('p', { class: 'small muted' }, 'Supabase에 친구·레이드 표(social.sql)가 아직 없어요.') : null));
+      }
+    })();
+    return root;
+  }
+  function myCodeCard(me) {
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, '내 친구 코드')),
+      h('div', { class: 'row space' }, h('b', { class: 'gold friend-code' }, me?.code || '-'),
+        h('button', { class: 'btn sm', onclick: async () => { try { await navigator.clipboard.writeText(me.code); toast('복사했어요', 'good'); } catch { toast(me.code); } } }, '복사')),
+      h('p', { class: 'small muted' }, '친구에게 이 코드를 알려주면 서로 추가할 수 있어요.'));
+  }
+  function friendCard(fr) {
+    const input = h('input', { class: 'input', placeholder: '친구 코드 (예: HDG7K3Q2A)', maxlength: 12 });
+    const prof = (p) => `${p.nickname} · Lv.${p.lv}${p.cls ? ` ${CLASSES[p.cls]?.titles?.[p.tier] || ''}` : ''}`;
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, `친구 (${fr.friends.length})`)),
+      h('div', { class: 'row' }, input, h('button', { class: 'btn sm primary', onclick: async () => {
+        try {
+          const p = await findByCode(input.value);
+          if (!p) return toast('그 코드의 용사를 찾지 못했어요', 'bad');
+          const ok = await modal({ title: '친구 추가', body: `<b>${p.nickname}</b> · Lv.${p.lv} 에게 친구 요청을 보낼까요?`, actions: [{ label: '취소', value: false }, { label: '요청', value: true, kind: 'primary' }] });
+          if (!ok) return;
+          const r = await requestFriend(p.user_id);
+          toast(r === 'accepted' ? `${p.nickname}님과 친구가 됐어요!` : '친구 요청을 보냈어요', 'good');
+          refreshTab();
+        } catch (e) { toast(e.message, 'bad'); }
+      } }, '추가')),
+      fr.incoming.length ? h('div', {}, h('label', {}, '받은 요청'), ...fr.incoming.map((p) => h('div', { class: 'row space friend-row' }, h('span', { class: 'small' }, prof(p)),
+        h('span', {}, h('button', { class: 'btn sm primary', onclick: async () => { await acceptFriend(p.user_id); toast('친구가 됐어요!', 'good'); refreshTab(); } }, '수락'),
+          h('button', { class: 'btn sm', onclick: async () => { await removeFriend(p.user_id); refreshTab(); } }, '거절'))))) : null,
+      fr.outgoing.length ? h('div', {}, h('label', {}, '보낸 요청'), ...fr.outgoing.map((p) => h('div', { class: 'row space friend-row' }, h('span', { class: 'small muted' }, `${prof(p)} · 기다리는 중`),
+        h('button', { class: 'btn sm', onclick: async () => { await removeFriend(p.user_id); refreshTab(); } }, '취소')))) : null,
+      fr.friends.length ? h('div', {}, h('label', {}, '친구 목록'), ...fr.friends.map((p) => h('div', { class: 'row space friend-row' }, h('span', { class: 'small' }, prof(p)),
+        h('button', { class: 'btn sm ghost', onclick: async () => {
+          const ok = await modal({ title: '친구 삭제', body: `${p.nickname}님을 친구 목록에서 지울까요?`, actions: [{ label: '취소', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
+          if (ok) { await removeFriend(p.user_id); refreshTab(); }
+        } }, '✕')))) : h('p', { class: 'small muted' }, '아직 친구가 없어요.'));
+  }
+  function raidCard(raids, fr) {
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, '⚔ 레이드'), h('button', { class: 'btn sm primary', onclick: () => openCreate(fr) }, '레이드 만들기')),
+      h('p', { class: 'small muted' }, '친구들과 함께 잡는 보스예요. 혼자서는 반드시 실패해요. 시간이 길수록 강하고 더 많은 인원이 필요해요 (최대 4명).'),
+      raids.length ? raids.map(raidRow) : h('p', { class: 'small muted' }, '참가 중인 레이드가 없어요.'));
+  }
+  function raidRow(r) {
+    const def = raidById(r.boss) || RAIDS[0];
+    const host = r.host === r.me;
+    const joined = r.members.filter((m) => ['accepted', 'in', 'left', 'dead', 'done'].includes(m.status)).length;
+    const active = r.status === 'active';
+    const end = active ? new Date(r.start_at).getTime() + r.minutes * 60000 : 0;
+    const acts = [];
+    if (r.myStatus === 'invited') acts.push(h('button', { class: 'btn sm primary', onclick: () => respond(r, true) }, '수락'), h('button', { class: 'btn sm', onclick: () => respond(r, false) }, '거절'));
+    if (host && r.status === 'recruit') {
+      acts.push(h('button', { class: 'btn sm primary', onclick: () => hostStart(r, def, joined) }, '토벌 시작'),
+        h('button', { class: 'btn sm', onclick: async () => { await setRaid(r.id, { status: 'canceled' }); toast('레이드를 취소했어요'); refreshTab(); } }, '취소'));
+    }
+    if (active && ['accepted', 'in'].includes(r.myStatus) && s().raid?.id !== r.id && Date.now() < end) acts.push(h('button', { class: 'btn sm primary', onclick: () => enterRaid(r) }, '입장'));
+    if (s().raid?.id === r.id) acts.push(h('span', { class: 'small gold' }, '전투 중 (모험 화면)'));
+    return h('div', { class: 'raid-row px-box' },
+      h('div', { class: 'row' }, h('div', { class: 'boss-face sm' }, bossFace(def.boss, 1)),
+        h('div', { class: 'grow' },
+          h('b', {}, `${def.name}`), h('p', { class: 'small' }, `${r.minutes}분 · 필요 ${r.need}명 · ${active ? `진행 중 (남은 ${mmss(end - Date.now())})` : `모집 중 (${joined}/${r.need})`}`),
+          h('p', { class: 'small muted' }, r.members.map((m) => `${nameOf(m)}${m.user_id === r.host ? '👑' : ''} ${ST_KO[m.status] || m.status}`).join(' · ')))),
+      acts.length ? h('div', { class: 'row wrap' }, acts) : null);
+  }
+
+  // ── 레이드 만들기: 보스(시간) 고르고 친구 초대 ──
+  async function openCreate(fr) {
+    if (!fr?.friends.length) {
+      const go = await modal({ title: '레이드 만들기', body: '레이드는 친구와 함께해야 해요. 친구가 없으면 혼자 들어가게 되고, 혼자서는 반드시 실패해요.', actions: [{ label: '닫기', value: false }, { label: '그래도 만들기', value: true }] });
+      if (!go) return;
+    }
+    let pick = RAIDS[0];
+    const inv = new Set();
+    const body = h('div', {});
+    const paint = () => {
+      clear(body);
+      const rw = raidReward(pick);
+      body.append(
+        h('label', {}, '레이드 보스 (시간이 길수록 강해요)'),
+        h('div', { class: 'raid-pick' }, RAIDS.map((r) => h('button', { class: `raid-opt px-box ${pick.id === r.id ? 'on' : ''}`, onclick: () => { pick = r; paint(); } },
+          h('div', { class: 'boss-face sm' }, bossFace(r.boss, 1)), h('b', {}, r.name), h('span', { class: 'small' }, `${r.min}분 · ${r.need}명 필요`)))),
+        h('p', { class: 'small' }, pick.desc),
+        h('p', { class: 'small gold' }, `토벌하면 각자 +${rw.xp}XP · +${rw.gold}G · 💗+${rw.hearts}`),
+        h('label', {}, `친구 초대 (나 포함 최대 ${RAID_MAX}명 · ${inv.size + 1}/${pick.need}명)`),
+        fr?.friends.length ? h('div', { class: 'chips' }, fr.friends.map((p) => h('button', { class: `chip ${inv.has(p.user_id) ? 'on' : ''}`, onclick: () => {
+          if (inv.has(p.user_id)) inv.delete(p.user_id); else if (inv.size + 1 >= RAID_MAX) return toast(`최대 ${RAID_MAX}명이에요`); else inv.add(p.user_id);
+          paint();
+        } }, `${p.nickname} Lv.${p.lv}`))) : h('p', { class: 'small muted' }, '초대할 친구가 없어요.'),
+        inv.size + 1 < pick.need ? h('p', { class: 'small red' }, `⚠ ${pick.need}명이 필요해요. 인원이 모자라면 실패하고 쓰러질 수 있어요.`) : null);
+    };
+    paint();
+    const ok = await modal({ title: '⚔ 레이드 만들기', body, wide: true, actions: [{ label: '취소', value: false }, { label: '초대장 보내기', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    try { await createRaid(pick, [...inv]); toast(inv.size ? '초대장을 보냈어요! 친구가 수락하면 토벌을 시작하세요' : '레이드를 만들었어요', 'good'); refreshTab(); }
+    catch (e) { toast(`레이드를 만들지 못했어요: ${e.message}`, 'bad'); }
+  }
+  async function respond(r, yes) {
+    try { await setMyRaid(r.id, { status: yes ? 'accepted' : 'declined' }); toast(yes ? '참가하기로 했어요! 방장이 시작하면 입장하세요' : '거절했어요'); }
+    catch (e) { toast(e.message, 'bad'); }
+    refreshTab();
+  }
+  async function hostStart(r, def, joined) {
+    const ok = await modal({ title: '토벌 시작', body: h('div', {},
+      h('p', {}, `${def.name} · ${r.minutes}분`),
+      h('p', { class: joined < r.need ? 'red' : '' }, `참가 ${joined}/${r.need}명${joined < r.need ? ' — 인원이 모자라 실패할 거예요' : ''}`),
+      h('p', { class: 'small muted' }, '시작하면 모두에게 입장 버튼이 생겨요. 시작 시각부터 시간이 흘러요.')),
+      actions: [{ label: '취소', value: false }, { label: '시작', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    try { await startRaid(r.id); const st = await raidState(r.id); if (st) await enterRaid({ ...st, me: (await getUser()).id }); }
+    catch (e) { toast(e.message, 'bad'); }
+  }
+
+  // ── 입장 (경고) ──
+  async function enterRaid(r) {
+    const st = s();
+    if (st.boss) return toast('보스 사냥 중에는 레이드에 들어갈 수 없어요. 먼저 정산하세요', 'bad');
+    if (st.dead) return toast('쓰러진 상태예요. 먼저 부활하세요', 'bad');
+    if (st.raid && st.raid.id !== r.id) return toast('이미 다른 레이드에 들어가 있어요', 'bad');
+    const def = raidById(r.boss) || RAIDS[0];
+    const inCount = r.members.filter((m) => ['accepted', 'in'].includes(m.status)).length;
+    const drain = raidDrainPerMin(r, Math.max(1, inCount));
+    const surviveMin = Math.floor(st.hp / drain);
+    const ok = await modal({ title: '⚠ 레이드 입장', body: h('div', {},
+      h('p', {}, h('b', {}, `${def.name}`), ` · ${r.minutes}분 · ${r.need}명 필요`),
+      h('p', { class: 'red' }, '들어가 있는 동안 레이드 보스가 계속 공격해서 체력이 줄어요. 인원이 모자라면 버티지 못하고 쓰러질 수 있어요.'),
+      h('p', { class: 'small' }, `지금 인원(${inCount}명) 기준 1분에 체력 ${drain.toFixed(1)}씩 · 지금 체력(${st.hp})이면 약 ${surviveMin}분 버텨요${surviveMin < r.minutes ? ' → 끝까지 못 버텨요!' : ''}`),
+      h('p', { class: 'small muted' }, '쓰러지면 부활 비용이 들고, 부활하지 않으면 하루마다 레벨이 떨어져요. 물약으로 버틸 수 있고, 언제든 퇴장할 수 있어요 (퇴장하면 보상 없음).')),
+      actions: [{ label: '취소', value: false }, { label: '입장', value: true, kind: 'danger' }] });
+    if (!ok) return;
+    const t = Date.now();
+    const startAt = new Date(r.start_at).getTime();
+    const me = (await getUser())?.id;
+    st.raid = { meId: me, id: r.id, boss: r.boss, min: r.minutes, need: r.need, startAt, joinedAt: Math.max(t, startAt), lastT: Math.max(t, startAt), status: 'in', creditedMs: 0, hpAcc: 0, inCount: Math.max(1, inCount), members: r.members, host: r.host };
+    store.save();
+    try { await setMyRaid(r.id, { status: 'in' }); } catch {}
+    toast(`${def.name} 레이드 입장! 끝까지 버텨요`, 'good');
+    sfx?.('levelup');
+    ctx.openField?.();
+    paintPanel(); syncRaid(true);
+  }
+
+  // ── 진행 ──
+  const panel = h('div', { class: 'raid-panel px-box hidden' });
+  function paintPanel() {
+    const R = s().raid;
+    panel.classList.toggle('hidden', !R || !!R.finished);
+    if (!R || R.finished) return;
+    const def = raidById(R.boss) || RAIDS[0];
+    const end = R.startAt + R.min * 60000;
+    const hp = raidHp(R);
+    const dmg = teamDamageMin(R);
+    const left = Math.max(0, 1 - dmg / hp);
+    const drain = raidDrainPerMin(R, R.inCount);
+    const pot = SHOP.filter((it) => it.kind === 'potion' && (s().inv.potions[it.id] || 0) > 0);
+    clear(panel).append(
+      h('div', { class: 'row space' }, h('b', { class: 'red' }, `⚔ 레이드 · ${def.name}`), h('span', { class: 'small' }, `남은 ${mmss(end - Date.now())}`)),
+      h('div', { class: 'raid-hp' }, h('div', { class: 'fill', style: { width: `${left * 100}%` } }), h('span', {}, `보스 HP ${Math.ceil(left * 100)}%`)),
+      h('p', { class: 'small' }, R.members.map((m) => `${nameOf(m)} ${ST_KO[m.status] || ''} ${Math.floor(memberMs(R, m) / 60000)}분`).join(' · ')),
+      h('p', { class: `small ${drain * 5 > s().hp ? 'red' : 'muted'}` }, `내 체력 ${s().hp}/${HP_MAX} · 1분에 -${drain.toFixed(1)} (전투 중 ${R.inCount}/${R.need}명)`),
+      h('div', { class: 'row wrap' },
+        ...pot.map((it) => h('button', { class: 'btn sm', onclick: () => { const r = usePotion(it.id); toast(r.ok ? `체력 +${r.healed}` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); paintPanel(); } }, `${it.name} (${s().inv.potions[it.id]})`)),
+        h('button', { class: 'btn sm', onclick: leaveRaid }, '퇴장')));
+  }
+  // 멤버별 넣은 시간: 나는 로컬 값, 다른 사람은 마지막 보고값 + 전투 중이면 그 뒤로 흐른 시간
+  function memberMs(R, m) {
+    const end = R.startAt + R.min * 60000;
+    if (m.user_id === R.meId) return R.creditedMs;
+    let v = Number(m.credited_ms) || 0;
+    if (m.status === 'in') v += Math.max(0, Math.min(Date.now(), end) - new Date(m.updated_at).getTime());
+    return Math.min(v, R.min * 60000);
+  }
+  const teamDamageMin = (R) => R.members.reduce((a, m) => a + memberMs(R, m), 0) / 60000;
+
+  function tick() {
+    const R = s().raid;
+    if (!R || R.finished) return;
+    const t = Date.now();
+    const end = R.startAt + R.min * 60000;
+    const now = Math.min(t, end);
+    if (R.status === 'in' && now > R.lastT) {
+      const dt = now - R.lastT;
+      // 체력 감소 (쓰러지는 순간까지만 시간 인정)
+      const drain = raidDrainPerMin(R, R.inCount) * (dt / 60000);
+      const hp0 = s().hp + R.hpAcc;
+      if (hp0 - drain <= 0) {
+        const alive = (hp0 / drain) * dt;
+        R.creditedMs += alive; R.hpAcc = 0; s().hp = 0; s().dead = true; R.status = 'dead';
+        pushLog(`레이드에서 쓰러졌어요 (${Math.floor(R.creditedMs / 60000)}분 버팀)`);
+        setFlag('raid_dead'); if (R.inCount <= 1) setFlag('raid_solo');
+        toast('💀 레이드 보스의 공격에 쓰러졌어요…', 'bad');
+        syncRaid(true);
+      } else {
+        const v = hp0 - drain; s().hp = Math.floor(v); R.hpAcc = v - Math.floor(v);
+        R.creditedMs += dt;
+      }
+      R.lastT = now;
+      store.save();
+    }
+    if (t >= end || R.members.length && R.members.every((m) => ['left', 'dead', 'declined', 'invited', 'done'].includes(m.user_id === R.meId ? R.status : m.status))) finish();
+    else paintPanel();
+    updateHud();
+  }
+  // 서버와 맞추기: 내 시간·상태 올리고, 다른 사람 상태 받아오기
+  let lastSync = 0;
+  async function syncRaid(force) {
+    const R = s().raid;
+    if (!R || R.finished || busy) return;
+    if (!force && Date.now() - lastSync < 30000) return;
+    lastSync = Date.now(); busy = true;
+    try {
+      const u = await getUser(); if (u) R.meId = u.id;
+      await setMyRaid(R.id, { status: R.status, credited_ms: Math.round(R.creditedMs) });
+      const st = await raidState(R.id);
+      if (st) {
+        R.members = st.members;
+        R.inCount = Math.max(1, st.members.filter((m) => (m.user_id === R.meId ? R.status : m.status) === 'in').length);
+        if (st.status === 'canceled') { toast('방장이 레이드를 취소했어요'); s().raid = null; }
+      }
+      store.save();
+    } catch (e) { /* 네트워크 문제면 다음에 */ }
+    busy = false;
+    paintPanel();
+  }
+  async function leaveRaid() {
+    const R = s().raid; if (!R) return;
+    const ok = await modal({ title: '레이드 퇴장', body: '퇴장하면 더 이상 공격받지 않지만, 토벌에 성공해도 보상을 못 받아요. 나갈까요?', actions: [{ label: '계속 싸우기', value: false }, { label: '퇴장', value: true, kind: 'danger' }] });
+    if (!ok) return;
+    tick();
+    R.status = 'left'; store.save();
+    await syncRaid(true);
+    s().raid = null; store.save();
+    toast('레이드에서 나왔어요');
+    paintPanel(); refreshTab();
+  }
+  async function finish() {
+    const R = s().raid; if (!R || R.finished) return;
+    R.finished = true; store.save();
+    await syncRaid(true).catch(() => {});
+    const def = raidById(R.boss) || RAIDS[0];
+    const st = await raidState(R.id).catch(() => null);
+    if (st) R.members = st.members;
+    const total = teamDamageMin({ ...R, finished: false });
+    const win = total >= raidHp(R);
+    const alive = R.status === 'in';
+    const party = R.members.filter((m) => ['in', 'done', 'dead', 'left'].includes(m.user_id === R.meId ? R.status : m.status)).length;
+    if (R.host === R.meId) setRaid(R.id, { status: win ? 'won' : 'lost' }).catch(() => {});
+    setMyRaid(R.id, { status: alive ? 'done' : R.status, credited_ms: Math.round(R.creditedMs) }).catch(() => {});
+    s().raid = null; store.save(); paintPanel();
+    if (win && alive) {
+      const rw = raidReward(R);
+      const xr = addXp(rw.xp); s().gold += rw.gold; addHearts(rw.hearts, `레이드 ${def.name}`);
+      s().stats.raidClears = (s().stats.raidClears || 0) + 1;
+      if (party >= 4) setFlag('raid4');
+      if (R.min >= 120) setFlag('raid120');
+      store.save();
+      afterXp?.({ ...xr, gold: rw.gold });
+      field?.celebrate?.(`레이드 토벌! ${def.name}`, 3, { purge: true });
+      sfx?.('levelup');
+      await modal({ title: '🏆 레이드 토벌 성공!', body: h('div', {}, h('div', { class: 'boss-face' }, bossFace(def.boss, 3)),
+        h('p', {}, `${def.name}을(를) ${party}명이 함께 쓰러뜨렸어요!`),
+        h('p', { class: 'gold' }, `+${rw.xp}XP · +${rw.gold}G · 💗+${rw.hearts}`)) });
+    } else {
+      await modal({ title: win ? '레이드는 성공했지만…' : '☠ 레이드 실패', body: h('div', {},
+        h('p', {}, win ? '파티가 보스를 쓰러뜨렸지만, 끝까지 버티지 못해 보상을 못 받았어요.' : `${def.name}을(를) 쓰러뜨리지 못했어요. (데미지 ${Math.round((total / raidHp(R)) * 100)}%)`),
+        h('p', { class: 'small muted' }, win ? '다음엔 물약을 챙기거나 더 많은 친구와 함께해요.' : `이 보스는 ${R.need}명이 ${R.min}분을 버텨야 쓰러져요.`)) });
+    }
+    updateHud(); if (getTab?.() === 'party') refreshTab();
+  }
+
+  // ── 초대·시작 알림 (앱을 보고 있을 때 1분마다) ──
+  async function poll() {
+    if (document.hidden) return;
+    const u = await getUser().catch(() => null); if (!u) return;
+    let raids;
+    try { raids = await myRaids(); } catch { return; }
+    cache.raids = raids;
+    const seen = (s().raidSeen ||= {});
+    for (const r of raids) {
+      const def = raidById(r.boss) || RAIDS[0];
+      const host = r.members.find((m) => m.user_id === r.host);
+      if (r.myStatus === 'invited' && !seen[`i${r.id}`]) {
+        seen[`i${r.id}`] = 1; store.save();
+        const rw = raidReward(r);
+        const v = await modal({ title: '✉ 레이드 초대장', body: h('div', {},
+          h('div', { class: 'boss-face' }, bossFace(def.boss, 2)),
+          h('p', {}, `${nameOf(host)}님이 레이드에 초대했어요!`),
+          h('p', {}, h('b', {}, def.name), ` · ${r.minutes}분 · ${r.need}명 필요`),
+          h('p', { class: 'small muted' }, def.desc),
+          h('p', { class: 'small gold' }, `토벌하면 +${rw.xp}XP · +${rw.gold}G · 💗+${rw.hearts}`)),
+          actions: [{ label: '나중에', value: null }, { label: '거절', value: false }, { label: '수락', value: true, kind: 'primary' }] });
+        if (v === true || v === false) await respond(r, v);
+      }
+      if (r.status === 'active' && r.myStatus === 'accepted' && !s().raid && !seen[`a${r.id}`]) {
+        seen[`a${r.id}`] = 1; store.save();
+        const go = await modal({ title: '⚔ 레이드가 시작됐어요!', body: `${nameOf(host)}님이 ${def.name} 토벌을 시작했어요. 입장할까요?`, actions: [{ label: '나중에', value: false }, { label: '입장', value: true, kind: 'primary' }] });
+        if (go) enterRaid(r);
+      }
+    }
+  }
+
+  const timers = [setInterval(tick, 5000), setInterval(() => syncRaid(false), 10000), setInterval(poll, 60000)];
+  setTimeout(() => { tick(); syncRaid(true); poll(); }, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); syncRaid(true); poll(); } });
+  paintPanel();
+  return { partyTab, panel, destroy: () => timers.forEach(clearInterval), inRaid: () => !!s().raid && !s().raid.finished, enterRaid };
+}

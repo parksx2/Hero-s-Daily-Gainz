@@ -31,6 +31,7 @@ import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 import { syncWidget } from './widget.js';
+import { createRaidUI } from './raidui.js';
 import { getUser, userLabel, signOut, push, pushIfNeeded, lastSyncAt, fetchRemote, deleteAccount } from './cloud.js';
 import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
@@ -164,7 +165,8 @@ export function runGame(root, onReset) {
   const nav = h('nav', { class: 'bottom-nav' });
   const restWrap = h('div', { class: 'rest-wrap' }, timerEl, tmCtrl);
   // 프로필 아래: 보스 패널 → 쓰러짐 안내 → 지금 하는 운동 (겹치지 않게 위에서부터 쌓음)
-  const underHud = h('div', { class: 'under-hud' }, bossPanel, center, exBox);
+  const raidSlot = h('div', {});
+  const underHud = h('div', { class: 'under-hud' }, bossPanel, raidSlot, center, exBox);
   const gameEl = h('div', { class: 'game' }, canvas, hud, topRight, underHud, restWrap, bossBtn, timerBtn, sheet, nav);
   root.append(gameEl);
   // 프로필(전직·환생·상태 표시)이나 오른쪽 칸이 길어지면 그 아래부터 쌓이게 위치를 맞춤
@@ -763,6 +765,7 @@ export function runGame(root, onReset) {
     if (isGym() && part === '유산소') {
       if (!cardio) return toast('유산소 운동을 골라주세요');
       if (st.boss) return toast('이미 보스 사냥 중이에요. 먼저 정산해 주세요');
+      if (raidUI.inRaid()) return toast('레이드 중에는 보스 사냥을 할 수 없어요', 'bad');
       if (isDone('gym.cardio')) return toast('오늘은 이미 유산소 보스를 잡았어요');
       stopTimerFor(cardio);
       st.current = { sport: 'gym', name: cardio }; st.routine = null;
@@ -905,6 +908,7 @@ export function runGame(root, onReset) {
   }
 
   async function openBossDialog() {
+    if (raidUI.inRaid()) return toast('레이드 중에는 보스 사냥을 할 수 없어요', 'bad');
     const st = s();
     const sports = Object.keys(st.sports);
     if (!sports.length) return modal({ title: '보스 도전', body: '설정에서 운동 종목을 먼저 추가해주세요.' });
@@ -1018,7 +1022,7 @@ export function runGame(root, onReset) {
   }
   async function quickStartBoss(id, dur) {
     const st = s(); const sp = st.sports[id];
-    if (!sp?.place || st.boss) return;
+    if (!sp?.place || st.boss || raidUI.inRaid()) return;
     if (isDone(`${id}.boss`)) return toast('오늘은 이미 이 종목 보스를 잡았어요');
     dur = dur || st.bossPref?.[id] || 60;
     fakePlace = sp.place;
@@ -1196,6 +1200,7 @@ export function runGame(root, onReset) {
     { id: 'field', label: '모험', icon: 'floor_stairs' },
     { id: 'mission', label: '미션', icon: 'chest_full_open_anim_f0' },
     { id: 'goal', label: '목표', icon: 'flask_big_red' },
+    { id: 'party', label: '파티', icon: 'skull' },
     { id: 'log', label: '기록', icon: 'wall_banner_yellow' },
     { id: 'char', label: '캐릭터', icon: null },
     { id: 'settings', label: '설정', icon: 'lever_left' },
@@ -1225,6 +1230,7 @@ export function runGame(root, onReset) {
     if (tab === 'shop') sheet.append(shopTab());
     if (tab === 'ach') sheet.append(achTab());
     if (tab === 'dex') sheet.append(dexTab());
+    if (tab === 'party') sheet.append(raidUI.partyTab());
     if (tab !== lastTab) sheet.scrollTop = 0;
     updateRest();
     lastTab = tab;
@@ -1279,6 +1285,9 @@ export function runGame(root, onReset) {
     }
   }
   const achTimer = setInterval(achLoop, 1500);
+  // 친구·레이드
+  const raidUI = createRaidUI({ bossFace, afterXp, updateHud, refreshTab: () => refreshTab(), getTab: () => tab, sfx, field, openField: () => { tab = 'field'; refreshTab(); } });
+  raidSlot.append(raidUI.panel);
 
   // 보스 첫 처치 · 상자 보상
   async function bossRewardModal(bossId, d) {
@@ -2407,7 +2416,7 @@ export function runGame(root, onReset) {
 
   function destroy() {
     playBgm(null);
-    field.destroy(); clearInterval(achTimer); clearInterval(seenTimer); clearInterval(cloudTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
+    field.destroy(); raidUI.destroy(); clearInterval(achTimer); clearInterval(seenTimer); clearInterval(cloudTimer); clearInterval(saveTimer); clearInterval(hudTimer); clearInterval(tickTimer); clearInterval(restTimer); clearInterval(brightTimer);
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('hdg-auth', onAuthCh);
   }

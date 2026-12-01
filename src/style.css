@@ -394,3 +394,17 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 
 .match-row { padding: 6px 8px; margin: 4px 0; }
 .chip.on.bad { background: #b8484f; color: #fff; }
+
+/* 친구·레이드 */
+.friend-code { font-size: 20px; letter-spacing: 2px; }
+.friend-row { padding: 4px 0; border-bottom: 1px dashed #3a2a34; }
+.raid-row { padding: 8px; margin: 6px 0; }
+.raid-row .grow, .grow { flex: 1; min-width: 0; }
+.boss-face.sm { flex: 0 0 48px; min-height: 48px; display: flex; align-items: center; justify-content: center; margin-right: 8px; }
+.raid-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.raid-opt { display: flex; flex-direction: column; align-items: center; padding: 6px; background: #1a1016; color: inherit; font-family: inherit; cursor: pointer; border: 0; }
+.raid-opt.on { outline: 2px solid var(--gold); }
+.raid-panel { padding: 8px 10px; margin-bottom: 6px; border-color: #b8484f; }
+.raid-hp { position: relative; height: 16px; background: #120c10; margin: 6px 0; }
+.raid-hp .fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#e0565e, #a33a41); }
+.raid-hp span { position: relative; font-size: 11px; padding-left: 6px; line-height: 16px; }

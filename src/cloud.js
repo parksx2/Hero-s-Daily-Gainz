@@ -113,6 +113,12 @@ export async function pushIfNeeded({ minGap = 5 * 60000 } = {}) {
   }
   return push();
 }
+// 게스트(익명) 계정: 카카오·구글 없이 바로 친구 코드를 받음. 앱을 지우면 다시 찾을 수 없음
+export async function signInGuest() {
+  loginPending = true;
+  const { error } = await sb.auth.signInAnonymously();
+  if (error) { loginPending = false; throw error; }
+}
 export async function signOut() { googleLogout(); setMeta({}); await sb.auth.signOut({ scope: 'local' }); }
 
 // 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
