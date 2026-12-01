@@ -9,6 +9,15 @@
   "plugins": {
     "LocalNotifications": {
       "iconColor": "#f7c548"
+    },
+    "SocialLogin": {
+      "providers": {
+        "google": true,
+        "facebook": false,
+        "apple": false,
+        "twitter": false
+      },
+      "logLevel": 1
     }
   }
 }

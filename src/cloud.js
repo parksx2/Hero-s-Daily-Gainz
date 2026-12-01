@@ -4,12 +4,15 @@
 import { createClient } from '@supabase/supabase-js';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import { store, SAVE_KEY } from './store.js';
 
 // 공개용 키(publishable)라 앱에 들어가도 괜찮음. 데이터는 DB 보안 규칙(본인 것만)으로 보호
 const URL_ = import.meta.env.VITE_SUPABASE_URL || 'https://saprlibvlalownqcxfpq.supabase.co';
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_Yb7aIg9EmRlfkfOiun3O3w_lJXt2yew';
-const REDIRECT = 'herosdailygainz://auth-callback'; // 로그인 끝나고 앱으로 돌아오는 주소
+const REDIRECT = 'herosdailygainz://auth-callback';
+// 구글 '웹 애플리케이션' OAuth 클라이언트 ID (공개값). 있으면 안드로이드 기본 구글 계정 선택 창으로 로그인
+const GOOGLE_WEB_ID = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || ''; // 로그인 끝나고 앱으로 돌아오는 주소
 const META_KEY = 'hdg.cloud';
 
 const native = () => !!window.Capacitor?.isNativePlatform?.();
@@ -57,8 +60,29 @@ export function userLabel(u) {
 
 let loginPending = false;
 export const takeLoginPending = () => { const v = loginPending; loginPending = false; return v; };
+// 안드로이드 기본 구글 로그인 (주소창 없는 계정 선택 창) → 받은 ID 토큰을 Supabase에 넘김
+let slInit = null;
+async function sha256hex(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function nativeGoogle() {
+  if (!slInit) slInit = SocialLogin.initialize({ google: { webClientId: GOOGLE_WEB_ID, mode: 'online' } });
+  await slInit;
+  const raw = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  let res;
+  try { res = await SocialLogin.login({ provider: 'google', options: { nonce: await sha256hex(raw) } }); }
+  catch (e) { loginPending = false; if (/cancel/i.test(e?.message || '')) return; throw e; }
+  const idToken = res?.result?.idToken;
+  if (!idToken) { loginPending = false; throw new Error('구글 토큰을 받지 못했어요'); }
+  const { error } = await sb.auth.signInWithIdToken({ provider: 'google', token: idToken, nonce: raw });
+  if (error) { loginPending = false; throw error; }
+}
+export const nativeGoogleReady = () => native() && !!GOOGLE_WEB_ID;
+
 export async function signIn(provider) {
   loginPending = true;
+  if (provider === 'google' && nativeGoogleReady()) return nativeGoogle();
   const { data, error } = await sb.auth.signInWithOAuth({
     provider,
     options: {
@@ -77,7 +101,8 @@ export async function pushIfNeeded() {
   if (m.uid === u.id && progressSig(store.s) === m.sig && Date.now() - (m.at || 0) < 120000) return null;
   return push();
 }
-export async function signOut() { await sb.auth.signOut(); setMeta({}); }
+async function googleLogout() { if (nativeGoogleReady() && slInit) { try { await SocialLogin.logout({ provider: 'google' }); } catch {} } }
+export async function signOut() { await googleLogout(); await sb.auth.signOut(); setMeta({}); }
 
 // 브라우저에서 로그인 끝 → herosdailygainz://auth-callback?code=... 로 앱이 다시 열림
 let pendingErr = null;
@@ -187,5 +212,5 @@ export async function reconcile() {
 export async function deleteAccount() {
   const { error } = await sb.rpc('delete_my_account');
   if (error) throw error;
-  await sb.auth.signOut(); setMeta({});
+  await googleLogout(); await sb.auth.signOut(); setMeta({});
 }
