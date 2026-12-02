@@ -1284,7 +1284,10 @@ export function runGame(root, onReset) {
   }
   function openTab(id) { tab = (tab === id && id !== 'field') ? 'field' : id; refreshTab(); }
   function closeSheet() { tab = 'field'; refreshTab(); }
+  let shownTab = null;
   function refreshTab() {
+    // 다른 탭에 갔다가 기록 탭으로 돌아오면 첫 화면(달력)부터
+    if (tab !== shownTab) { if (tab === 'log') { logView = 'cal'; repOff = 0; } shownTab = tab; }
     sheet.classList.toggle('hidden', tab === 'field');
     clear(sheet);
     if (tab === 'mission') sheet.append(missionTab());

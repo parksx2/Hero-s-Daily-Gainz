@@ -113,15 +113,23 @@ export function createRaidUI(ctx) {
       acts.push(h('button', { class: 'btn sm primary', onclick: () => hostStart(r, def, joined) }, '토벌 시작'),
         h('button', { class: 'btn sm', onclick: async () => { await setRaid(r.id, { status: 'canceled' }); toast('레이드를 취소했어요'); refreshTab(); } }, '취소'));
     }
-    if (active && ['accepted', 'in'].includes(r.myStatus) && s().raid?.id !== r.id && Date.now() < end) acts.push(h('button', { class: 'btn sm primary', onclick: () => enterRaid(r) }, '입장'));
+    if (active && ['accepted', 'in', 'left'].includes(r.myStatus) && s().raid?.id !== r.id && Date.now() < end) acts.push(h('button', { class: 'btn sm primary', onclick: () => enterRaid(r) }, r.myStatus === 'left' ? '재입장' : '입장'));
     if (s().raid?.id === r.id) acts.push(h('span', { class: 'small gold' }, '전투 중 (모험 화면)'));
     return h('div', { class: 'raid-row px-box' },
       h('div', { class: 'row' }, h('div', { class: 'boss-face sm' }, bossFace(def.boss, 1)),
         h('div', { class: 'grow' },
-          h('b', {}, `${def.name}`), h('p', { class: 'small' }, `${r.minutes}분 · 필요 ${r.need}명 · ${active ? `진행 중 (남은 ${mmss(end - Date.now())})` : `모집 중 (${joined}/${r.need})`}`),
+          h('b', {}, `${def.name}`), h('p', { class: 'small' }, `${r.minutes}분 · 필요 ${r.need}명 · `, active && Date.now() >= end ? '끝났어요' : active ? h('span', {}, '진행 중 (남은 ', h('span', { class: 'raid-left', 'data-end': String(end) }, mmss(end - Date.now())), ')') : `모집 중 (${joined}/${r.need})`),
           h('p', { class: 'small muted' }, r.members.map((m) => `${nameOf(m)}${m.user_id === r.host ? '👑' : ''} ${ST_KO[m.status] || m.status}`).join(' · ')))),
       acts.length ? h('div', { class: 'row wrap' }, acts) : null);
   }
+
+  // 파티 탭의 남은 시간만 1초마다 고쳐 씀 (탭 전체를 다시 그리지 않음)
+  setInterval(() => {
+    const els = document.querySelectorAll('.raid-left[data-end]');
+    let ended = false;
+    for (const el of els) { const ms = Number(el.dataset.end) - Date.now(); const txt = mmss(Math.max(0, ms)); if (el.textContent !== txt) el.textContent = txt; if (ms <= 0 && !el.dataset.done) { el.dataset.done = '1'; ended = true; } }
+    if (ended && ctx.getTab?.() === 'party') ctx.refreshTab();
+  }, 1000);
 
   // ── 레이드 만들기: 보스(시간) 고르고 친구 초대 ──
   async function openCreate(fr) {
@@ -184,13 +192,14 @@ export function createRaidUI(ctx) {
       h('p', {}, h('b', {}, `${def.name}`), ` · ${r.minutes}분 · ${r.need}명 필요`),
       h('p', { class: 'red' }, '들어가 있는 동안 레이드 보스가 계속 공격해서 체력이 줄어요. 인원이 모자라면 버티지 못하고 쓰러질 수 있어요.'),
       h('p', { class: 'small' }, `지금 인원(${inCount}명) 기준 1분에 체력 ${drain.toFixed(1)}씩 · 지금 체력(${st.hp})이면 약 ${surviveMin}분 버텨요${surviveMin < r.minutes ? ' → 끝까지 못 버텨요!' : ''}`),
-      h('p', { class: 'small muted' }, '쓰러지면 부활 비용이 들고, 부활하지 않으면 하루마다 레벨이 떨어져요. 물약으로 버틸 수 있고, 언제든 퇴장할 수 있어요 (퇴장하면 보상 없음).')),
+      h('p', { class: 'small muted' }, '쓰러지면 부활 비용이 들고, 부활하지 않으면 하루마다 레벨이 떨어져요. 물약으로 버틸 수 있고, 언제든 퇴장했다가 끝나기 전에 다시 들어올 수 있어요 (끝날 때 안에 있어야 보상을 받아요).')),
       actions: [{ label: '취소', value: false }, { label: '입장', value: true, kind: 'danger' }] });
     if (!ok) return;
     const t = Date.now();
     const startAt = new Date(r.start_at).getTime();
     const me = (await getUser())?.id;
-    st.raid = { meId: me, id: r.id, boss: r.boss, min: r.minutes, need: r.need, startAt, joinedAt: Math.max(t, startAt), lastT: Math.max(t, startAt), status: 'in', creditedMs: 0, hpAcc: 0, inCount: Math.max(1, inCount), members: r.members, host: r.host };
+    const prev = r.members.find((m) => m.user_id === me)?.credited_ms || 0; // 재입장: 전에 싸운 시간은 그대로
+    st.raid = { meId: me, id: r.id, boss: r.boss, min: r.minutes, need: r.need, startAt, joinedAt: Math.max(t, startAt), lastT: Math.max(t, startAt), status: 'in', creditedMs: prev, hpAcc: 0, inCount: Math.max(1, inCount), members: r.members, host: r.host };
     store.save();
     try { await setMyRaid(r.id, { status: 'in' }); } catch {}
     toast(`${def.name} 레이드 입장! 끝까지 버텨요`, 'good');
@@ -284,7 +293,7 @@ export function createRaidUI(ctx) {
   }
   async function leaveRaid() {
     const R = s().raid; if (!R) return;
-    const ok = await modal({ title: '레이드 퇴장', body: '퇴장하면 더 이상 공격받지 않지만, 토벌에 성공해도 보상을 못 받아요. 나갈까요?', actions: [{ label: '계속 싸우기', value: false }, { label: '퇴장', value: true, kind: 'danger' }] });
+    const ok = await modal({ title: '레이드 퇴장', body: '퇴장하면 더 이상 공격받지 않아요. 끝나기 전에 파티 탭에서 재입장할 수 있지만, 끝날 때 밖에 있으면 보상을 못 받아요. 나갈까요?', actions: [{ label: '계속 싸우기', value: false }, { label: '퇴장', value: true, kind: 'danger' }] });
     if (!ok) return;
     tick();
     R.status = 'left'; store.save();
