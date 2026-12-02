@@ -13,7 +13,7 @@ import {
   SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
-  MAX_LV, rebirthGold, rebirthGems, SHOP, SHOP_TABS, shopItem, bossGold,
+  MAX_LV, rebirthGold, rebirthGems, raidById, SHOP, SHOP_TABS, shopItem, bossGold,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
@@ -233,7 +233,9 @@ export function runGame(root, onReset) {
       return {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
         map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache, cos: cosCache,
-        bossMode: b ? { ...bossSprite(b.bossId || bandForLevel(st.lv).boss), done: bossProgress() >= 1 } : null,
+        bossMode: (st.raid && !st.raid.finished && st.raid.status === 'in')
+          ? { name: `nb_${(raidById(st.raid.boss) || RAIDS[0]).boss}`, scale: 0.6, raid: true, done: false }
+          : b ? { ...bossSprite(b.bossId || bandForLevel(st.lv).boss), done: bossProgress() >= 1 } : null,
       };
     },
     onKill: (elite, name) => {
@@ -294,9 +296,11 @@ export function runGame(root, onReset) {
   const stageEl = h('span');
   const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
   const chestN = h('b', {});
-  const gemEl = h('span', { class: 'gem-n hidden' });
+  const gemEl = h('span');
+  // 큰 숫자는 '1.2만'처럼 줄여서 (상단 칸이 넘치지 않게)
+  const shortNum = (n) => (n >= 100000000 ? `${Math.floor(n / 10000000) / 10}억` : n >= 10000 ? `${Math.floor(n / 1000) / 10}만` : String(n));
   const chestPill = h('div', { class: 'pill px-box chest-pill hidden', onclick: () => openChestsMenu() }, icon('chest_full_open_anim_f0', 2), chestN);
-  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), gemEl, h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl, chestPill);
+  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small' }, stageEl), huntEl, chestPill);
 
   let lastPortraitKey = '';
   // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
@@ -337,7 +341,7 @@ export function runGame(root, onReset) {
     const st = s();
     const cls = CLASSES[st.cls];
     { const n = (st.chests || []).length; chestPill.classList.toggle('hidden', !n); setText(chestN, `×${n}`); }
-    { const g = st.gems || 0; gemEl.classList.toggle('hidden', !g); setText(gemEl, `💎${g}`); }
+    setText(gemEl, shortNum(st.gems || 0));
     const ob = isObese();
     obeseCache = ob;
     cosCache = cosmetics();
@@ -356,8 +360,8 @@ export function runGame(root, onReset) {
     const need = xpToNext(st.lv);
     setW(xpFill, st.lv >= MAX_LV ? '100%' : `${(st.xp / need) * 100}%`);
     setText(xpText, st.lv >= MAX_LV ? (canRebirth() ? 'EXP MAX · 환생 가능!' : 'EXP MAX') : `EXP ${st.xp}/${need}`);
-    setText(goldEl, st.gold);
-    setText(heartEl, st.hearts ? ` 💗${st.hearts}` : '');
+    setText(goldEl, shortNum(st.gold));
+    setText(heartEl, shortNum(st.hearts || 0));
     const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
     setText(huntEl, `⚔ XP ${hx}/${HUNT_XP_DAILY_CAP}`); // 한도가 차면 빨갛게만 (자세한 건 누르면)
     huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
@@ -2313,6 +2317,30 @@ export function runGame(root, onReset) {
       h('div', { class: 'card-head' }, h('b', {}, link ? '🛡 장비 설정' : '지금 장착 중'), link ? h('span', { class: 'small gold' }, '바꾸기 ›') : null),
       h('div', { class: 'eq-grid' }, cell('펫', 'pet'), cell('무기', 'weapon'), cell('오라 색', 'aura'), cell('발자국', 'trail')));
   }
+  // 재화 설명 말풍선 (누른 칸 바로 아래에)
+  const CUR_TIP = {
+    gold: '🪙 골드 · 운동, 사냥, 보스, 보물상자에서 모여요. 기본 꾸미기·물약·전직 재료에 써요.',
+    hearts: '💗 유산소 · 유산소 운동과 걸음 수로 모여요. 유산소 상점·전직 재료에 써요. (설정 → 헬스 커넥트 연결)',
+    gems: '💎 보석 · 득근 챌린지 성공, 황금·전설 보물상자, 환생에서 모여요. 보석 상점·전직 재료에 써요.',
+  };
+  let tipEl = null;
+  function curTip(e, kind) {
+    e.stopPropagation();
+    const same = tipEl?.dataset.kind === kind;
+    tipEl?.remove(); tipEl = null;
+    if (same) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    tipEl = h('div', { class: 'cur-tip px-box', 'data-kind': kind }, CUR_TIP[kind]);
+    document.body.append(tipEl);
+    const w = Math.min(260, window.innerWidth - 16);
+    tipEl.style.width = `${w}px`;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    tipEl.style.left = `${left}px`; tipEl.style.top = `${r.bottom + 8}px`;
+    tipEl.style.setProperty('--arrow', `${Math.round(r.left + r.width / 2 - left)}px`);
+    const close = () => { tipEl?.remove(); tipEl = null; document.removeEventListener('pointerdown', close, true); };
+    setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+    setTimeout(() => { if (tipEl?.dataset.kind === kind) close(); }, 5000);
+  }
   function shopPreview(it) {
     const st = s(); const cls = CLASSES[st.cls];
     if (it.kind === 'pet') return icon(`pet_${it.pet}_0`, 3);
@@ -2352,7 +2380,7 @@ export function runGame(root, onReset) {
       : SHOP.filter((it) => it.kind === shopCat && !it.hearts && !it.gems).sort((a, b) => (!!a.drop - !!b.drop) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
     return h('div', { class: 'tab', onclick: () => onShopClick() },
       h('div', { class: 'tab-head' }, h('h3', {}, '상점'),
-        h('div', { class: 'row' }, h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold)), h('div', { class: 'pill px-box' }, h('span', {}, `💗 ${st.hearts || 0}`)), h('div', { class: 'pill px-box' }, h('span', {}, `💎 ${st.gems || 0}`)))),
+        h('div', { class: 'row' }, h('div', { class: 'pill px-box tip-able', onclick: (e) => curTip(e, 'gold') }, icon('coin_anim_f0', 2), h('span', {}, st.gold.toLocaleString())), h('div', { class: 'pill px-box tip-able', onclick: (e) => curTip(e, 'hearts') }, h('span', {}, `💗 ${(st.hearts || 0).toLocaleString()}`)), h('div', { class: 'pill px-box tip-able', onclick: (e) => curTip(e, 'gems') }, h('span', {}, `💎 ${(st.gems || 0).toLocaleString()}`)))),
       h('div', { class: 'chips' }, [...SHOP_TABS, ['heart', '💗 유산소'], ['gem', '💎 보석']].map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
       h('div', { class: 'small muted' }, {
         pet: '펫은 옆에서 같이 싸워요. 펫이 잡아도 골드를 받고, 사냥 경험치 하루 한도는 그대로예요.',
@@ -2360,8 +2388,8 @@ export function runGame(root, onReset) {
         aura: `오라 색만 바뀌어요. 모양은 직업(${cls.name}: ${AURA_THEME[st.cls]})과 전직 단계로 정해져요${st.tier ? '' : ' — 미리보기는 1차 전직 모습, 실제로는 1차 전직부터 보여요'}.`,
         trail: '달릴 때 발밑에 효과가 생겨요. 미리보기처럼 보여요.',
         potion: '체력이 줄었을 때 회복해요. 쓰러진 뒤엔 부활(100G)이 필요해요.',
-        gem: '💎 보석은 득근 챌린지 성공과 황금·전설 보물상자에서 모여요. 보석 전용 꾸미기와 전직 재료로 써요. (출시 후에는 구매도 가능)',
-        heart: '💗는 헬스 커넥트로 확인된 유산소 운동(러닝·걷기·자전거·수영 등)과 걸음 수로만 모여요. 골드로는 살 수 없는 물건들이에요. (설정 → 헬스 커넥트)',
+        gem: '💎 보석은 득근 챌린지 성공과 황금·전설 보물상자, 환생에서 모여요.',
+        heart: '💗는 유산소 운동과 걸음 수로 모여요. (설정 → 헬스 커넥트 연결)',
       }[shopCat]),
       shopCat !== 'heart' && shopCat !== 'gem' && shopCat !== 'potion' && h('div', { class: 'small muted' }, '🎁 표시는 보스를 처치할 때 나오는 상자에서만 얻을 수 있어요. 🔒는 레벨이 오르면 열려요.'),
       h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },

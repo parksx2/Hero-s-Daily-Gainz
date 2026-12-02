@@ -465,3 +465,15 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .shop-prev.zoomable { position: relative; cursor: pointer; }
 .zoom-ic { position: absolute; right: 1px; bottom: 1px; font-size: 10px; line-height: 1; background: rgba(26,15,20,0.85); padding: 1px 2px; border-radius: 2px; pointer-events: none; }
 .train-canvas { max-width: 100%; image-rendering: pixelated; border: 2px solid #3e2c36; }
+
+/* 상단 지갑: 골드 · 💗 · 💎 (누르면 상점) */
+.wallet { display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 3px 8px; white-space: nowrap; min-width: 74px; }
+.wallet .w-cur { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; line-height: 16px; }
+.wallet .w-cur > span:last-child, .wallet .w-cur > :last-child { text-align: right; }
+.wallet .w-cur i { font-style: normal; font-size: 11px; }
+.wallet .w-cur canvas { margin-right: 1px; }
+
+.tip-able { cursor: pointer; }
+.cur-tip { position: fixed; z-index: 300; padding: 8px 10px; font-size: 12px; line-height: 1.5; background: #2a1d24; color: #f4e9d8; box-shadow: 0 0 0 2px #5a4250, 0 4px 10px rgba(0,0,0,0.5); animation: tipIn 0.15s ease-out; }
+.cur-tip::before { content: ''; position: absolute; top: -8px; left: calc(var(--arrow, 50%) - 6px); border: 6px solid transparent; border-bottom: 6px solid #5a4250; border-top: 0; }
+@keyframes tipIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }

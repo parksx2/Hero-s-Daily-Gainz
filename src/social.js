@@ -137,3 +137,18 @@ export async function inviteToRaid(raidId, ids) {
   if (!ids.length) return;
   must(await sb.from('raid_members').upsert(ids.map((id) => ({ raid_id: raidId, user_id: id, status: 'invited' })), { onConflict: 'raid_id,user_id', ignoreDuplicates: true }));
 }
+
+// 지난 레이드 (끝났거나 취소된 것) — 토벌 이력
+export async function raidHistory(limit = 30) {
+  const u = await getUser(); if (!u) return [];
+  const mine = must(await sb.from('raid_members').select('raid_id, status, credited_ms').eq('user_id', u.id));
+  const ids = mine.map((m) => m.raid_id);
+  if (!ids.length) return [];
+  const raids = must(await sb.from('raids').select('*').in('id', ids).order('created_at', { ascending: false }).limit(100));
+  const now = Date.now();
+  const past = raids.filter((r) => ['won', 'lost', 'canceled'].includes(r.status) || (r.status === 'active' && r.start_at && new Date(r.start_at).getTime() + r.minutes * 60000 < now)).slice(0, limit);
+  if (!past.length) return [];
+  const members = must(await sb.from('raid_members').select('*').in('raid_id', past.map((r) => r.id)));
+  const prof = await profilesOf([...new Set(members.map((m) => m.user_id))]);
+  return past.map((r) => ({ ...r, me: u.id, my: mine.find((m) => m.raid_id === r.id), members: members.filter((m) => m.raid_id === r.id).map((m) => ({ ...m, profile: prof[m.user_id] })) }));
+}

@@ -7,7 +7,7 @@ import { store, pushLog, usePotion, addXp, dayKey } from './store.js';
 import { RAIDS, RAID_MAX, raidById, raidHp, raidDrainPerMin, raidReward, raidItemFor, RAID_MVP_BONUS, SHOP, CLASSES, HP_MAX } from './data.js';
 import { getUser, sb } from './cloud.js';
 import { chooseLogin } from './cloudui.js';
-import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid, raidInviteInfo, joinRaidByLink, inviteToRaid } from './social.js';
+import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid, raidInviteInfo, joinRaidByLink, inviteToRaid, raidHistory } from './social.js';
 import { shareKakao, shareOther, copyLink } from './share.js';
 import { App } from '@capacitor/app';
 import { INVITE_HOST } from './config.js';
@@ -103,7 +103,36 @@ export function createRaidUI(ctx) {
       h('div', { class: 'card-head' }, h('b', {}, '⚔ 레이드'), busyRaid(raids) ? null : h('button', { class: 'btn sm primary', onclick: () => openCreate(fr) }, '레이드 만들기')),
       busyRaid(raids) ? h('p', { class: 'small gold' }, '레이드는 한 번에 하나만 할 수 있어요. 지금 레이드가 끝나면 새로 만들 수 있어요.') : null,
       h('p', { class: 'small muted' }, '함께할 용사님들을 초대해서 강력한 보스를 무찔러 보세요! 인원이 모자라면 실패할 수도 있어요. 시간이 길수록 보스가 강해지고 더 많은 용사가 필요해요 (최대 4명).'),
-      raids.length ? raids.map((r) => raidRow(r, fr)) : h('p', { class: 'small muted' }, '참가 중인 레이드가 없어요.'));
+      ...(() => {
+        // 진행 중(모집·전투)인 것만. 끝난 것·거절한 것은 '토벌 이력'에서
+        const now = Date.now();
+        const live = raids.filter((r) => r.myStatus !== 'declined' && (r.status === 'recruit' || (r.status === 'active' && new Date(r.start_at).getTime() + r.minutes * 60000 > now)));
+        return live.length ? live.map((r) => raidRow(r, fr)) : [h('p', { class: 'small muted' }, '진행 중인 레이드가 없어요.')];
+      })(),
+      h('button', { class: 'btn sm', onclick: () => openHistory() }, '📜 토벌 이력 보기'));
+  }
+  async function openHistory() {
+    const body = h('div', {}, h('p', { class: 'small muted' }, '불러오는 중…'));
+    const p = modal({ title: '📜 토벌 이력', wide: true, body, actions: [{ label: '닫기', value: true }] });
+    try {
+      const list = await raidHistory();
+      clear(body);
+      if (!list.length) body.append(h('p', { class: 'small muted' }, '아직 끝난 레이드가 없어요.'));
+      const RES = { won: ['토벌 성공', 'gold'], lost: ['토벌 실패', 'red'], canceled: ['취소됨', 'muted'], active: ['시간 종료', 'muted'] };
+      for (const r of list) {
+        const def = raidById(r.boss) || RAIDS[0];
+        const [label, cls] = RES[r.status] || ['종료', 'muted'];
+        const when = new Date(r.start_at || r.created_at);
+        const party = r.members.filter((m) => ['in', 'done', 'dead', 'left', 'accepted'].includes(m.status)).map(nameOf).join(', ');
+        body.append(h('div', { class: 'raid-row px-box row' },
+          h('div', { class: 'boss-face sm' }, bossFace(def.boss, 1)),
+          h('div', { class: 'grow' },
+            h('b', {}, def.name), ' ', h('span', { class: `small ${cls}` }, label),
+            h('p', { class: 'small muted' }, `${when.getMonth() + 1}/${when.getDate()} · ${r.minutes}분 · ${party || '-'}`),
+            r.my?.credited_ms ? h('p', { class: 'small' }, `내 전투 ${Math.floor(r.my.credited_ms / 60000)}분`) : null)));
+      }
+    } catch (e) { clear(body).append(h('p', { class: 'small red' }, `불러오지 못했어요: ${e.message}`)); }
+    await p;
   }
   function raidRow(r, fr0) {
     const def = raidById(r.boss) || RAIDS[0];
@@ -359,7 +388,7 @@ export function createRaidUI(ctx) {
     const drain = raidDrainPerMin(R, R.inCount);
     const pot = SHOP.filter((it) => it.kind === 'potion' && (s().inv.potions[it.id] || 0) > 0);
     clear(panel).append(
-      h('div', { class: 'row space' }, h('b', { class: 'red' }, `⚔ 레이드 · ${def.name}`), h('span', { class: 'small' }, `남은 ${mmss(end - Date.now())}`)),
+      h('div', { class: 'row space' }, h('b', { class: 'red' }, `⚔ 레이드 · ${def.name}`), h('span', { class: 'small' }, '남은 ', h('span', { class: 'raid-left', 'data-end': String(end) }, mmss(end - Date.now())))),
       h('div', { class: 'raid-hp' }, h('div', { class: 'fill', style: { width: `${left * 100}%` } }), h('span', {}, `보스 HP ${Math.ceil(left * 100)}%`)),
       h('p', { class: 'small' }, R.members.map((m) => `${nameOf(m)} ${ST_KO[m.status] || ''} ${Math.floor(memberMs(R, m) / 60000)}분`).join(' · ')),
       h('p', { class: `small ${drain * 5 > s().hp ? 'red' : 'muted'}` }, `내 체력 ${s().hp}/${HP_MAX} · 1분에 -${drain.toFixed(1)} (전투 중 ${R.inCount}/${R.need}명)`),

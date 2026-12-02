@@ -29,6 +29,7 @@ export const AURA_PALETTES = {
   rosegold: { main: '#f4a6a0', light: '#fff0e8', deep: '#b5655a' },
   // 레이드 전용
   infernal: { main: '#ff3d2e', light: '#ffd27a', deep: '#4a0606' },
+  jade: { main: '#3ddc84', light: '#e0ffd0', deep: '#0b4a2a' },
   kraken: { main: '#3a6bff', light: '#7dffe8', deep: '#1a0a4a' },
   shogun: { main: '#e8e8f0', light: '#ff4a5a', deep: '#3a3a4a' },
   golden: { main: '#ffe14a', light: '#ffffff', deep: '#c27a00' },

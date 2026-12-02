@@ -10,6 +10,16 @@ const flag = (s, k) => (s.ach?.flags?.[k] ? 1 : 0);
 const dexBoss = (s) => Object.keys(s.dex?.bosses || {}).length;
 const dexMob = (s) => Object.keys(s.dex?.mobs || {}).filter((k) => MOB_NAMES[k]).length;
 const owned = (s, kind) => (s.inv?.owned || []).filter((id) => SHOP.find((x) => x.id === id)?.kind === kind).length;
+// 아이템 묶음 (꾸미기만, 물약 제외)
+const COS_ALL = SHOP.filter((x) => x.kind !== 'potion');
+const isSword = (x) => x.kind === 'weapon' && x.for === 'melee' && /검|카타나|도$|레이피어/.test(x.name);
+const isBlunt = (x) => x.kind === 'weapon' && x.for === 'melee' && !isSword(x);
+const COS_SWORD = SHOP.filter(isSword), COS_BLUNT = SHOP.filter(isBlunt);
+const COS_BOW = SHOP.filter((x) => x.kind === 'weapon' && x.for === 'arrow');
+const COS_STAFF = SHOP.filter((x) => x.kind === 'weapon' && x.for === 'magic');
+const COS_AURA = SHOP.filter((x) => x.kind === 'aura'), COS_TRAIL = SHOP.filter((x) => x.kind === 'trail');
+const COS_HEART = SHOP.filter((x) => x.hearts);
+const ownedOf = (s, pred) => (s.inv?.owned || []).filter((id) => { const x = SHOP.find((y) => y.id === id); return x && x.kind !== 'potion' && pred(x); }).length;
 const dietKept = (s) => Object.values(s.diet?.log || {}).filter((v) => v === 'kept').length;
 // 가장 길게 이어진 '운동한 날' 연속 일수
 export function bestDayRun(s) {
@@ -71,6 +81,20 @@ export const ACH = [
   { id: 'pets_all', cat: '수집', name: '동물원장', desc: `펫 ${SHOP.filter((x) => x.kind === 'pet').length}마리 모두 모으기`, goal: SHOP.filter((x) => x.kind === 'pet').length, fn: (s) => owned(s, 'pet'), title: '동물원장', gold: 1000, unit: '마리' },
   { id: 'cos15', cat: '수집', name: '패셔니스타', desc: '외형(무기·오라·발자국) 15개 모으기', goal: 15, fn: (s) => owned(s, 'weapon') + owned(s, 'aura') + owned(s, 'trail'), title: '패셔니스타', gold: 150, unit: '개' },
   { id: 'drop5', cat: '수집', name: '상자 사냥꾼', desc: '보스 상자에서 외형 5개 얻기', goal: 5, fn: (s) => st(s, 'drops'), title: '행운아', gold: 150, unit: '개' },
+  // ── 아이템 수집 ──
+  ...ladder('coll', '수집광', '개', [10, 30, 60, COS_ALL.length], (s) => ownedOf(s, () => true),
+    ['수집 입문', '수집광', '컬렉터', '박물관장'], [50, 150, 400, 2000], '수집', (g) => `꾸미기 아이템 ${g}개 모으기`),
+  { id: 'coll_sword', cat: '수집', name: '검성의 무기고', desc: `검 ${COS_SWORD.length}자루 모두 모으기`, goal: COS_SWORD.length, fn: (s) => ownedOf(s, isSword), title: '검 수집가', gold: 600, unit: '자루' },
+  { id: 'coll_blunt', cat: '수집', name: '무식하게 세게', desc: `도끼·망치·창 등 ${COS_BLUNT.length}개 모두 모으기`, goal: COS_BLUNT.length, fn: (s) => ownedOf(s, isBlunt), title: '중장비 애호가', gold: 400, unit: '개' },
+  { id: 'coll_bow', cat: '수집', name: '명궁의 화살통', desc: `활 ${COS_BOW.length}개 모두 모으기`, goal: COS_BOW.length, fn: (s) => ownedOf(s, (x) => x.kind === 'weapon' && x.for === 'arrow'), title: '명궁', gold: 500, unit: '개' },
+  { id: 'coll_staff', cat: '수집', name: '대마법사의 서재', desc: `지팡이·마법서 ${COS_STAFF.length}개 모두 모으기`, goal: COS_STAFF.length, fn: (s) => ownedOf(s, (x) => x.kind === 'weapon' && x.for === 'magic'), title: '대마법사', gold: 500, unit: '개' },
+  { id: 'coll_aura', cat: '수집', name: '오라 소믈리에', desc: `오라 ${COS_AURA.length}개 모두 모으기`, goal: COS_AURA.length, fn: (s) => owned(s, 'aura'), title: '빛의 수집가', gold: 1000, unit: '개' },
+  { id: 'coll_trail', cat: '수집', name: '발자국 장인', desc: `발자국 ${COS_TRAIL.length}개 모두 모으기`, goal: COS_TRAIL.length, fn: (s) => owned(s, 'trail'), title: '발자취의 전설', gold: 600, unit: '개' },
+  { id: 'coll_gem', cat: '수집', name: '보석함', desc: '💎 보석 아이템 5개 모으기', goal: 5, fn: (s) => ownedOf(s, (x) => x.gems), title: '보석 수집가', gold: 300, unit: '개' },
+  { id: 'coll_heart', cat: '수집', name: '유산소 컬렉터', desc: `💗 유산소 아이템 ${COS_HEART.length}개 모두 모으기`, goal: COS_HEART.length, fn: (s) => ownedOf(s, (x) => x.hearts), title: '심장이 뛴다', gold: 800, unit: '개' },
+  ...ladder('chest', '상자깡', '개', [1, 50, 200], (s) => st(s, 'chests'), ['첫 상자', '상자깡 장인', '상자의 신'], [10, 150, 500], '수집', (g) => `보물상자 ${g}개 열기`),
+  { id: 'chest_legend', cat: '수집', name: '전설을 연 자', desc: '전설 상자 열기', goal: 1, fn: (s) => st(s, 'chest_legend'), title: '전설의 손', gold: 300, unit: '개' },
+  ...ladder('chal', '득근 챌린지', '번', [1, 5, 20], (s) => st(s, 'ch_success'), ['챌린저', '약속의 용사', '의지의 화신'], [50, 300, 1000], '꾸준함', (g) => `득근 챌린지 ${g}번 성공`),
   { id: 'rich', cat: '수집', name: '부자', desc: '골드 3000 모으기 (한 번에 보유)', goal: 3000, fn: (s) => st(s, 'maxGold'), title: '부자', gold: 0, unit: 'G' },
   // ── 섭렵 (미친 업적) ──
   { id: 'ex_try_all', cat: '섭렵', name: '운동 백과사전', desc: '모든 종목의 모든 운동을 한 번씩 해보기', goal: TOTAL_EX, fn: (s) => allEx().filter((k) => s.exDays?.[k]).length, title: '운동 백과사전', gold: 500, unit: '개' },
