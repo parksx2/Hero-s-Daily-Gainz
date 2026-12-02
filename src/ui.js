@@ -1,3 +1,8 @@
+// 화면에 'null'·'false' 글자가 찍히지 않게: 조건부로 빠진 요소(null/false/undefined)는 append에서 무시
+{
+  const orig = Element.prototype.append;
+  Element.prototype.append = function (...nodes) { return orig.apply(this, nodes.filter((n) => n != null && n !== false)); };
+}
 import { sfx } from './audio.js';
 // 작은 DOM 도우미 + 모달/토스트
 export function h(tag, attrs = {}, ...kids) {

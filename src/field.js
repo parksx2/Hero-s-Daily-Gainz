@@ -3,7 +3,7 @@
 // - 일정 거리 이동/처치 수 → 다음 맵(테마)으로 전환
 // - 직업별 일반 공격 모션 2종 + 스킬
 // - 보스 도전 모드: 큰 보스를 운동 시간 동안 계속 공격
-import { anim, draw, frames, footPad, tintedSheet, sheet as atlasSheet } from './atlas.js';
+import { anim, draw, frames, footPad, drawGear, tierSrc, tintedSheet, sheet as atlasSheet } from './atlas.js';
 import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle, makeTrail } from './aura.js';
 import {
   CLASSES, TIER_AURA, MAPS, bandForLevel, monsterHp, heroDamage, SKILL_EVERY,
@@ -795,9 +795,11 @@ export function createField(canvas, hooks) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(hero.face, 1);
+    drawGear(ctx, st.tier, st.cls, name, lean, 0, hero.t, true);
     ctx.save(); ctx.scale(spread, 1);
-    draw(ctx, name, lean, 0);
+    draw(ctx, name, lean, 0, { src: tierSrc(st.tier, st.cls) });
     ctx.restore();
+    drawGear(ctx, st.tier, st.cls, name, lean, 0, hero.t, false);
     if (spread !== 1) ctx.translate((spread - 1) * 6, 0);
     // 무기
     const wpn = st.cos?.weapon || cls.weapons[st.tier];

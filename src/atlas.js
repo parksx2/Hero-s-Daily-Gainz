@@ -105,6 +105,74 @@ export function draw(ctx, name, x, y, opt = {}) {
   ctx.restore();
 }
 
+// 그림 위쪽 투명 여백(픽셀) — 머리 꼭대기 위치 (전직 장비 그릴 때)
+const topCache = {};
+export function topPad(name) {
+  if (topCache[name] != null) return topCache[name];
+  const f = frames[name]; const img = f && (f.img || sheet);
+  if (!f || !img || !img.complete) return 6;
+  try {
+    const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+    const g = c.getContext('2d'); g.drawImage(img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+    const d = g.getImageData(0, 0, f.w, f.h).data;
+    for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (d[(y * f.w + x) * 4 + 3] > 20) return (topCache[name] = y);
+  } catch {}
+  return (topCache[name] = 6);
+}
+
+// ── 전직 장비: 단계마다 겉모습이 달라짐 ──
+// 1차: 망토 · 2차: 어깨 갑옷 + 머리 장식 · 최종: 왕관 + 금테 망토
+// (x, y) = 발 위치, 오른쪽을 보는 기준. back=true면 몸 뒤(망토), false면 몸 앞
+const GEAR_COL = {
+  warrior: { cape: '#b13e53', dark: '#6e2134', trim: '#f7c548', plume: '#e43b44' },
+  archer: { cape: '#38b764', dark: '#1f6b3b', trim: '#f7c548', plume: '#a7f070' },
+  mage: { cape: '#7b3fbf', dark: '#43216b', trim: '#f7c548', plume: '#41a6f6' },
+  rogue: { cape: '#333c57', dark: '#1a1c2c', trim: '#c0cbdc', plume: '#b13e53' },
+};
+export function drawGear(g, tier, cls, body, x, y, t = 0, back = false) {
+  if (!tier) return;
+  const c = GEAR_COL[cls] || GEAR_COL.warrior;
+  const f = frames[body]; if (!f) return;
+  const head = y - f.h + topPad(body); // 머리 꼭대기
+  const px = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x + dx), Math.round(dy), w, h); };
+  if (back) {
+    // 망토: 등 뒤로 늘어지고 끝이 살랑거림 (몸 옆으로 삐져나오게)
+    const top = head + 8, len = 10 + (tier >= 3 ? 2 : 0);
+    const wave = Math.round(Math.sin(t * 4) * 1);
+    px(-8, top, 6, len - 2, c.cape);
+    px(-9 + wave, top + len - 3, 7, 3, c.cape);
+    px(-8, top, 1, len - 2, c.dark);
+    px(-9 + wave, top + len - 1, 7, 1, tier >= 3 ? c.trim : c.dark);
+    return;
+  }
+  if (tier >= 2) {
+    // 어깨 갑옷
+    px(-4, head + 8, 4, 2, tier >= 3 ? '#f7c548' : '#c0cbdc');
+    px(-4, head + 8, 4, 1, '#ffffff');
+  }
+  if (tier === 2) {
+    // 머리 장식(깃털)
+    px(-1, head - 2, 2, 3, c.plume); px(-2, head - 3, 2, 1, c.plume);
+  }
+  if (tier >= 3) {
+    // 왕관 (머리에 얹힘)
+    const cy = head - 1 + Math.round(Math.sin(t * 3) * 0.5);
+    px(-3, cy + 1, 7, 2, '#f7c548');
+    px(-3, cy - 1, 1, 2, '#f7c548'); px(0, cy - 2, 1, 3, '#f7c548'); px(3, cy - 1, 1, 2, '#f7c548');
+    px(0, cy + 1, 1, 1, '#e43b44'); px(-2, cy + 2, 5, 1, '#c28d2c');
+    if (Math.sin(t * 5) > 0.7) px(1, cy - 2, 1, 1, '#ffffff');
+  }
+}
+// 전직 단계별 몸 색 (2차: 은빛 · 최종: 직업별 변신 — 전사 황금 / 궁수 에메랄드 / 마법사 비전 / 도적 그림자)
+const SILVER = 'saturate(0.55) brightness(1.18) contrast(1.05)';
+const FINAL = {
+  warrior: 'sepia(1) saturate(3.2) hue-rotate(-8deg) brightness(1.12)',
+  archer: 'sepia(1) saturate(2.6) hue-rotate(70deg) brightness(1.05)',
+  mage: 'sepia(1) saturate(2.8) hue-rotate(215deg) brightness(1.1)',
+  rogue: 'grayscale(0.5) brightness(0.62) contrast(1.35)',
+};
+export function tierSrc(tier, cls = 'warrior') { const f = tier >= 3 ? FINAL[cls] || FINAL.warrior : tier === 2 ? SILVER : null; return f ? tintedSheet(f) : undefined; }
+
 // 그림 아래쪽 투명 여백(픽셀) — 큰 보스가 붕 떠 보이지 않게 발을 바닥에 붙일 때 씀
 const padCache = {};
 export function footPad(name) {
@@ -151,8 +219,12 @@ export function heroCanvas({ body, weapon, tier = 0, auraKey = null, cls = 'warr
   const pal = auraPalette(tier, auraKey, cls);
   if (pal) drawAuraBack(g, tier, fx, fy, t, pal, cls);
   const fr = anim(body, 'idle');
-  if (spread !== 1) { g.save(); g.translate(fx - 1, 0); g.scale(spread, 1); draw(g, fr[frame % fr.length], 0, fy); g.restore(); }
-  else draw(g, fr[frame % fr.length], fx - 1, fy);
+  const fname = fr[frame % fr.length];
+  drawGear(g, tier, cls, fname, fx - 1, fy, t, true);
+  const src = tierSrc(tier, cls);
+  if (spread !== 1) { g.save(); g.translate(fx - 1, 0); g.scale(spread, 1); draw(g, fname, 0, fy, { src }); g.restore(); }
+  else draw(g, fname, fx - 1, fy, { src });
+  drawGear(g, tier, cls, fname, fx - 1, fy, t, false);
   if (weapon) draw(g, weapon, fx + 7, fy - 2, { rot: 0.25, anchorY: 0.85 });
   if (pal) drawAuraFront(g, tier, fx, fy, t, pal, cls);
   if (pet) draw(g, `pet_${pet}_0`, fx - 14, fy + 1);
