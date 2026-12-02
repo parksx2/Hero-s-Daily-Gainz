@@ -431,3 +431,18 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .inv-sec { padding: 8px 10px; margin: 8px 0; }
 .inv-sec p { margin: 2px 0 6px; }
 .btn.kakao-btn { background: #fee500; color: #191919; width: 100%; }
+/* 보물상자 */
+.chest-pill { cursor: pointer; display: flex; align-items: center; gap: 4px; animation: chestBob 1.6s ease-in-out infinite; }
+@keyframes chestBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.chest-stage { display: inline-block; padding: 18px; margin: 6px auto; cursor: pointer; border-radius: 50%;
+  background: radial-gradient(circle, var(--glow, #d8b48a) 0%, transparent 65%); transition: background 0.2s; }
+.chest-stage canvas { display: block; }
+.chest-stage.shake { animation: chestShake 0.35s; }
+.chest-stage.up { animation: chestShake 0.35s, chestUp 0.5s; }
+.chest-stage.opened { animation: chestPop 0.45s ease-out; }
+.chest-stage.tier3 { background: radial-gradient(circle, var(--glow) 0%, rgba(200,107,255,0.35) 40%, transparent 70%); }
+@keyframes chestShake { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-9deg); } 40% { transform: rotate(8deg); } 60% { transform: rotate(-6deg); } 80% { transform: rotate(4deg); } }
+@keyframes chestUp { 0% { filter: brightness(3); } 100% { filter: brightness(1); } }
+@keyframes chestPop { 0% { transform: scale(1); filter: brightness(3); } 40% { transform: scale(1.25); } 100% { transform: scale(1); filter: brightness(1); } }
+.chest-name { font-weight: bold; font-size: 16px; margin: 2px 0; }
+.chest-rewards p { margin: 3px 0; }

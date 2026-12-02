@@ -38,6 +38,7 @@ import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import { vib, vibCombo } from './haptic.js';
 import { quip } from './quips.js';
+import { CHEST_TIERS, CHEST_DAILY_MAX, GRADE_NAME, oddsFor, grantChest, openChest, chestsToday, workoutStreak } from './chest.js';
 import {
   initProgress, markDay, markBy, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
   onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
@@ -289,7 +290,9 @@ export function runGame(root, onReset) {
   const heartEl = h('span');
   const stageEl = h('span');
   const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
-  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl);
+  const chestN = h('b', {});
+  const chestPill = h('div', { class: 'pill px-box chest-pill hidden', onclick: () => openChestsMenu() }, icon('chest_full_open_anim_f0', 2), chestN);
+  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl, chestPill);
 
   let lastPortraitKey = '';
   // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
@@ -329,6 +332,7 @@ export function runGame(root, onReset) {
   function updateHud() {
     const st = s();
     const cls = CLASSES[st.cls];
+    { const n = (st.chests || []).length; chestPill.classList.toggle('hidden', !n); setText(chestN, `×${n}`); }
     const ob = isObese();
     obeseCache = ob;
     cosCache = cosmetics();
@@ -456,6 +460,7 @@ export function runGame(root, onReset) {
             toast(`🎉 ${r.part} 루틴 완료! 수고했어요`, 'good'); sfx('levelup');
             field.celebrate?.(`${r.part} 루틴 완료!`, 1);
             vibCombo(); heroSay('routine');
+            { const c = grantChest('timer', `${r.part} 루틴 완료`); if (c) setTimeout(() => chestGot(c), 1800); }
             s().routine = null; store.save();
             w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; w.advance = false;
             cancelNotify([NOTI.REST, NOTI.WORK_END]); updateRest();
@@ -1176,6 +1181,80 @@ export function runGame(root, onReset) {
       await bossRewardModal(bossId, d);
       store.save();
     }
+    // 보물상자: 헬스장 위치로 확인된 운동·GPS 러닝은 '인증', 유산소(시간만)는 '타이머'
+    if (res.counted) {
+      const grade = cardioEx ? 'timer' : isRun ? ((res.km || 0) >= 0.3 ? 'verified' : 'timer') : 'verified';
+      const c = grantChest(grade, `${SPORTS[sport]?.name || ''} 보스 사냥`);
+      if (c) await chestGot(c);
+    }
+  }
+
+  // ── 보물상자 ──
+  function chestIcon(tier, scale = 4, open = 0) {
+    const c = icon(`chest_full_open_anim_f${open}`, scale);
+    c.style.filter = CHEST_TIERS[tier].filter;
+    return c;
+  }
+  async function chestGot(c) {
+    vib('success'); sfx('coin');
+    const go = await modal({ title: '🎁 보물상자 획득!', body: h('div', { class: 'center' },
+      h('div', { class: 'chest-stage' }, chestIcon(0, 5)),
+      h('p', {}, `${c.why} 보상이에요.`),
+      h('p', { class: 'small muted' }, `${GRADE_NAME[c.grade]}${c.streak > 1 ? ` · 🔥 ${c.streak}일 연속` : ''} · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개`)),
+      actions: [{ label: '지금 열기', value: true, kind: 'primary' }, { label: '나중에', value: false }] });
+    if (go) await openChestModal(c.id); else { toast('상자는 모험 화면 위 🎁에서 열 수 있어요'); updateHud(); }
+  }
+  // 탭할 때마다 상자가 흔들리며 등급이 올라감(뽑힌 등급까지) → 마지막에 펑!
+  async function openChestModal(id) {
+    const c = (s().chests || []).find((x) => x.id === id); if (!c) return;
+    const res = openChest(id); if (!res) return;
+    updateHud();
+    let shown = 0, opened = false;
+    const stage = h('div', { class: 'chest-stage' });
+    const label = h('p', { class: 'chest-name' });
+    const hint = h('p', { class: 'small muted' }, '상자를 탭하세요!');
+    const reward = h('div', {});
+    const paint = () => {
+      clear(stage); stage.append(chestIcon(shown, 6, opened ? 2 : 0));
+      stage.style.setProperty('--glow', CHEST_TIERS[shown].glow);
+      stage.className = `chest-stage tier${shown}${opened ? ' opened' : ''}`;
+      label.textContent = CHEST_TIERS[shown].name; label.style.color = CHEST_TIERS[shown].color;
+    };
+    const tap = () => {
+      if (opened) return;
+      stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
+      if (shown < res.tier) { shown++; vib(shown >= 2 ? 'heavy' : 'medium'); sfx(shown >= 2 ? 'levelup' : 'hit'); paint(); stage.classList.add('shake', 'up'); hint.textContent = shown === 3 ? '전설…?!' : '어? 상자가 바뀐다…!'; return; }
+      opened = true; paint();
+      vib(res.tier >= 2 ? 'level' : 'medium'); sfx(res.tier >= 2 ? 'levelup' : 'coin');
+      hint.textContent = '';
+      reward.append(h('div', { class: 'chest-rewards' },
+        h('p', { class: 'gold' }, `+${res.gold}G`),
+        res.hearts ? h('p', {}, `💗 +${res.hearts}`) : null,
+        ...res.potions.map((p) => h('p', { class: 'small' }, `${p.name} +1`)),
+        res.item ? h('div', { class: 'drop-box px-box' }, shopPreview(res.item), h('p', {}, h('b', { class: 'gold' }, res.item.name), ' 획득! (상점에서 장착)')) : null));
+      if (res.tier === 3) field.celebrate?.('전설 상자!', 3);
+      heroSay(res.tier >= 2 ? 'pr' : 'set');
+    };
+    stage.addEventListener('click', tap);
+    paint();
+    await modal({ title: '🎁 보물상자', wide: true, body: h('div', { class: 'center' }, stage, label, hint, reward,
+      h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); chestOddsModal(c.grade, c.streak); } }, '확률 보기')),
+      actions: [{ label: '확인', value: true, kind: 'primary' }] });
+    if (!opened) { /* 안 열고 닫아도 보상은 이미 들어감 */ toast(`${CHEST_TIERS[res.tier].name}: +${res.gold}G${res.item ? ` · ${res.item.name}` : ''}`, 'good'); }
+    updateHud(); refreshTab();
+  }
+  function chestOddsModal(grade, streak) {
+    const row = (g) => { const o = oddsFor(g, streak); return h('div', { class: 'rep-row' }, h('span', {}, GRADE_NAME[g]), h('b', { class: 'small' }, CHEST_TIERS.map((t, i) => `${t.name.replace(' 상자', '')} ${o[i]}%`).join(' · '))); };
+    return modal({ title: '상자 확률', body: h('div', {},
+      row('verified'), row('timer'),
+      h('p', { class: 'small muted' }, `🔥 연속 운동 ${streak}일 기준이에요. 매일 이어서 운동하면 1일마다 황금 +1%, 전설 +0.5% (최대 10일). 하루 최대 ${CHEST_DAILY_MAX}개.`),
+      h('p', { class: 'small muted' }, '인증된 운동: 헬스장 등 등록한 장소에서 위치로 확인된 보스 사냥, GPS로 300m 이상 달린 러닝. 타이머 운동: 루틴 완료, 헬스 유산소.'),
+      h('p', { class: 'small muted' }, '나무: 골드 · 강철: 골드+물약(가끔 장비) · 황금: 골드+큰 물약+💗+장비(70%) · 전설: 골드+💗3+한정 장비')) });
+  }
+  async function openChestsMenu() {
+    const list = s().chests || [];
+    if (!list.length) return toast('열 상자가 없어요. 운동을 끝내면 상자를 얻어요!');
+    await openChestModal(list[0].id);
   }
 
   // ── 운동 후 기록: 오늘 한 것 + (라켓 종목) 경기 결과 + 워치 기록 ──
@@ -2484,6 +2563,7 @@ export function runGame(root, onReset) {
           act('골드 +1000', () => { st.gold += 1000; }),
           act('💗 +100', () => { st.hearts = (st.hearts || 0) + 100; }),
           act('이번 주 목표 채우기', () => { const p = weekProgress(); const evs = []; for (const x of p.list) { let n = x.done; for (const d of p.days) { if (n >= x.need) break; if (!st.days[d]?.sp?.[x.id]) { evs.push(markDay(x.id, {}, d)); n++; } } } handleEvents(evs); }),
+          act('보물상자 받기 (인증)', () => { const st = s(); st.chestLog = {}; const c = grantChest('verified', '디버그'); if (c) chestGot(c); }),
           act('최고 기록 연출', () => { tab = 'field'; setTimeout(() => handleEvents([{ type: 'pr', ex: '테스트', gold: 0 }]), 300); }),
           act('보스 첫 처치 보상 보기', async () => { const pool = BOSS_DEX.filter((b) => !st.dex.bosses[b.id]); const b = pool[0] || BOSS_DEX[0]; const d = onBossCleared(b.id, {}, {}); await bossRewardModal(b.id, d); }),
           act('환생 직전 (Lv.100 최종 전직)', () => { st.lv = MAX_LV; st.xp = 0; st.tier = 3; st.dead = false; if (st.hp <= 0) st.hp = HP_MAX; }),
