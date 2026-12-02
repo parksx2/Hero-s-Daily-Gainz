@@ -1,7 +1,7 @@
 // 친구 · 레이드 화면과 진행
 // - '파티' 탭: 내 친구 코드, 친구 추가(코드 검색)·요청 수락, 레이드 만들기·초대·수락·시작·입장
 // - 레이드 진행: 참가자 운동 시간이 보스 HP를 깎고, 들어가 있는 동안 보스가 내 체력을 깎음 (인원이 적을수록 빨리)
-//   시간이 끝났을 때 보스 HP가 0이면 토벌 성공. 혼자서는 데미지가 모자라 반드시 실패하고, 버티지 못하면 쓰러짐
+//   시간이 끝났을 때 보스 HP가 0이면 토벌 성공. 혼자서는 데미지가 모자라 실패하기 쉽고, 버티지 못하면 쓰러짐
 import { h, clear, modal, toast } from './ui.js';
 import { store, pushLog, usePotion, addXp, dayKey } from './store.js';
 import { RAIDS, RAID_MAX, raidById, raidHp, raidDrainPerMin, raidReward, raidItemFor, RAID_MVP_BONUS, SHOP, CLASSES, HP_MAX } from './data.js';
@@ -98,7 +98,7 @@ export function createRaidUI(ctx) {
   function raidCard(raids, fr) {
     return h('div', { class: 'card px-box' },
       h('div', { class: 'card-head' }, h('b', {}, '⚔ 레이드'), h('button', { class: 'btn sm primary', onclick: () => openCreate(fr) }, '레이드 만들기')),
-      h('p', { class: 'small muted' }, '친구들과 함께 잡는 보스예요. 혼자서는 반드시 실패해요. 시간이 길수록 강하고 더 많은 인원이 필요해요 (최대 4명).'),
+      h('p', { class: 'small muted' }, '함께할 용사님들을 초대해서 강력한 보스를 무찔러 보세요! 인원이 모자라면 실패할 수도 있어요. 시간이 길수록 보스가 강해지고 더 많은 용사가 필요해요 (최대 4명).'),
       raids.length ? raids.map(raidRow) : h('p', { class: 'small muted' }, '참가 중인 레이드가 없어요.'));
   }
   function raidRow(r) {
@@ -126,7 +126,7 @@ export function createRaidUI(ctx) {
   // ── 레이드 만들기: 보스(시간) 고르고 친구 초대 ──
   async function openCreate(fr) {
     if (!fr?.friends.length) {
-      const go = await modal({ title: '레이드 만들기', body: '레이드는 친구와 함께해야 해요. 친구가 없으면 혼자 들어가게 되고, 혼자서는 반드시 실패해요.', actions: [{ label: '닫기', value: false }, { label: '그래도 만들기', value: true }] });
+      const go = await modal({ title: '레이드 만들기', body: '레이드는 함께할 용사님을 초대해서 무찌르는 보스예요. 아직 친구가 없어서 혼자 도전하게 되는데, 혼자서는 실패할 수도 있어요.', actions: [{ label: '닫기', value: false }, { label: '그래도 만들기', value: true }] });
       if (!go) return;
     }
     let pick = RAIDS[0];
@@ -146,7 +146,7 @@ export function createRaidUI(ctx) {
           if (inv.has(p.user_id)) inv.delete(p.user_id); else if (inv.size + 1 >= RAID_MAX) return toast(`최대 ${RAID_MAX}명이에요`); else inv.add(p.user_id);
           paint();
         } }, `${p.nickname} Lv.${p.lv}`))) : h('p', { class: 'small muted' }, '초대할 친구가 없어요.'),
-        inv.size + 1 < pick.need ? h('p', { class: 'small red' }, `⚠ ${pick.need}명이 필요해요. 인원이 모자라면 실패하고 쓰러질 수 있어요.`) : null);
+        inv.size + 1 < pick.need ? h('p', { class: 'small red' }, `⚠ 용사 ${pick.need}명이 함께하면 좋아요. 인원이 모자라면 실패할 수도 있어요.`) : null);
     };
     paint();
     const ok = await modal({ title: '⚔ 레이드 만들기', body, wide: true, actions: [{ label: '취소', value: false }, { label: '초대장 보내기', value: true, kind: 'primary' }] });
@@ -162,7 +162,7 @@ export function createRaidUI(ctx) {
   async function hostStart(r, def, joined) {
     const ok = await modal({ title: '토벌 시작', body: h('div', {},
       h('p', {}, `${def.name} · ${r.minutes}분`),
-      h('p', { class: joined < r.need ? 'red' : '' }, `참가 ${joined}/${r.need}명${joined < r.need ? ' — 인원이 모자라 실패할 거예요' : ''}`),
+      h('p', { class: joined < r.need ? 'red' : '' }, `참가 ${joined}/${r.need}명${joined < r.need ? ' — 인원이 모자라 실패할 수도 있어요' : ''}`),
       h('p', { class: 'small muted' }, '시작하면 모두에게 입장 버튼이 생겨요. 시작 시각부터 시간이 흘러요.')),
       actions: [{ label: '취소', value: false }, { label: '시작', value: true, kind: 'primary' }] });
     if (!ok) return;
