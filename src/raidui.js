@@ -154,7 +154,7 @@ export function createRaidUI(ctx) {
     const paint = () => {
       clear(body);
       const cand = (fr?.friends || []).filter((p) => !inRaid.has(p.user_id));
-      body.append(
+      body.append(...[
         fresh ? h('p', { class: 'small gold' }, '레이드를 만들었어요! 함께할 용사를 더 불러보세요.') : null,
         h('p', { class: 'small' }, `${def.name} · ${r.minutes}분 · ${r.need}명 필요 · 남은 자리 ${Math.max(0, room)}명`),
         host && h('div', { class: 'inv-sec px-box' },
@@ -176,7 +176,7 @@ export function createRaidUI(ctx) {
             h('button', { class: 'btn sm', onclick: () => run(shareOther) }, '다른 앱으로 공유'),
             h('button', { class: 'btn sm', onclick: () => run(copyLink, '초대 링크를 복사했어요') }, '링크 복사'))),
         noLink ? h('p', { class: 'small red' }, '카톡·링크 초대는 서버에 invite.sql을 실행한 뒤 새로 만든 레이드부터 쓸 수 있어요.') : null,
-        h('p', { class: 'small muted' }, '링크로 들어온 용사는 레이드에 참가하면서 방장과 자동으로 친구가 돼요.'));
+        h('p', { class: 'small muted' }, '링크로 들어온 용사는 레이드에 참가하면서 방장과 자동으로 친구가 돼요.')].filter(Boolean));
     };
     paint();
     await modal({ title: '✉ 용사 초대', body, wide: true, actions: [{ label: '닫기', value: true }] });
@@ -290,14 +290,20 @@ export function createRaidUI(ctx) {
   }
 
   // ── 입장 (경고) ──
+  let entering = false;
   async function enterRaid(r) {
+    if (entering) return;
+    entering = true;
+    try { await enterRaidInner(r); } finally { entering = false; }
+  }
+  async function enterRaidInner(r) {
     const st = s();
     if (st.boss) return toast('보스 사냥 중에는 레이드에 들어갈 수 없어요. 먼저 정산하세요', 'bad');
     if (st.dead) return toast('쓰러진 상태예요. 먼저 부활하세요', 'bad');
     if (st.raid && st.raid.id !== r.id) return toast('이미 다른 레이드에 들어가 있어요', 'bad');
     const def = raidById(r.boss) || RAIDS[0];
     const inCount = r.members.filter((m) => ['accepted', 'in'].includes(m.status)).length;
-    const drain = raidDrainPerMin(r, Math.max(1, inCount));
+    const drain = raidDrainPerMin({ min: r.minutes, need: r.need }, Math.max(1, inCount));
     const surviveMin = Math.floor(st.hp / drain);
     const ok = await modal({ title: '⚠ 레이드 입장', body: h('div', {},
       h('p', {}, h('b', {}, `${def.name}`), ` · ${r.minutes}분 · ${r.need}명 필요`),
@@ -521,7 +527,8 @@ export function createRaidUI(ctx) {
           actions: [{ label: '나중에', value: null }, { label: '거절', value: false }, { label: '수락', value: true, kind: 'primary' }] });
         if (v === true || v === false) await respond(r, v);
       }
-      if (r.status === 'active' && r.myStatus === 'accepted' && !s().raid && !seen[`a${r.id}`]) {
+      // 시작 알림은 초대받은 사람에게만 (방장은 시작 누르면서 바로 입장 창이 떠요)
+      if (r.status === 'active' && r.myStatus === 'accepted' && r.host !== r.me && !s().raid && !entering && !seen[`a${r.id}`]) {
         seen[`a${r.id}`] = 1; store.save();
         const go = await modal({ title: '⚔ 레이드가 시작됐어요!', body: `${nameOf(host)}님이 ${def.name} 토벌을 시작했어요. 입장할까요?`, actions: [{ label: '나중에', value: false }, { label: '입장', value: true, kind: 'primary' }] });
         if (go) enterRaid(r);

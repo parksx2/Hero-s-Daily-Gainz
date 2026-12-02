@@ -132,8 +132,8 @@ export function pickPlace(sportId, current) {
         status,
         list, selBox,
         h('div', { class: 'modal-actions' },
-          h('button', { class: 'btn', onclick: () => done(null) }, '취소'),
           h('button', { class: 'btn primary', onclick: () => selected ? done(selected) : toast('장소를 먼저 선택해주세요') }, '이 장소로 등록'),
+          h('button', { class: 'btn', onclick: () => done(null) }, '취소'),
         ),
       ),
     );

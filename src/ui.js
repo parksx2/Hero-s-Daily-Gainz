@@ -24,13 +24,19 @@ export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild);
 let zTop = 50;
 export const nextZ = () => ++zTop;
 
+// 버튼 순서: 확인(주요) → 그 밖의 선택 → 취소·닫기·나중에 (한국 앱에서 익숙한 '확인 · 취소' 순서)
+const NEG = /^(취소|닫기|나중에|다음에|아니요|계속 싸우기|건너뛰기)$/;
+function orderActions(list) {
+  const rank = (a) => (a.kind === 'primary' || a.kind === 'danger' ? 0 : (a.value == null || NEG.test(a.label)) ? 2 : 1);
+  return [...list].map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([a]) => a);
+}
 export function modal({ title, body, actions = [{ label: '확인', value: true, kind: 'primary' }], icon, dismissable = true, wide = false }) {
   return new Promise((resolve) => {
     const close = (v) => { root.remove(); resolve(v); };
     const box = h('div', { class: `modal px-box ${wide ? 'wide' : ''}` },
       title && h('div', { class: 'modal-title' }, icon || null, h('span', {}, title)),
       h('div', { class: 'modal-body' }, typeof body === 'string' ? h('p', { html: body }) : body),
-      h('div', { class: 'modal-actions' }, actions.map((a) =>
+      h('div', { class: 'modal-actions' }, orderActions(actions).map((a) =>
         h('button', { class: `btn ${a.kind || ''}`, onclick: () => close(a.value) }, a.label))),
     );
     const root = h('div', { class: 'modal-wrap', onclick: (e) => { if (dismissable && e.target === root) close(undefined); } }, box);

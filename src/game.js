@@ -2187,14 +2187,21 @@ export function runGame(root, onReset) {
         } }, '헬스 커넥트 연결하기'));
   }
   function soundCard() {
-    const onoff = (key) => h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) =>
-      h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { sound[key] = v; saveSound(); refreshTab(); } }, l)));
-    const vol = (key) => h('div', { class: 'chips' }, VOLS.map(([v, l]) =>
-      h('button', { class: `chip ${sound[key] === v ? 'on' : ''}`, onclick: () => { const ch = sound[key] !== v; sound[key] = v; saveSound(); if (ch) onVolumeChange(sound, VOLS[VOLS.length - 1][0]); if (key === 'sfxVol') sfx(`${s().cls}_skill`); refreshTab(); } }, l)));
+    // 끄기 · 작게 · 보통 · 크게 한 줄로 (켜기/끄기와 크기를 따로 고르지 않게)
+    const level = (key, volKey) => h('div', { class: 'chips' }, [['off', '끄기'], ...VOLS].map(([v, l]) => {
+      const on = v === 'off' ? !sound[key] : sound[key] && sound[volKey] === v;
+      return h('button', { class: `chip ${on ? 'on' : ''}`, onclick: () => {
+        if (on) return;
+        if (v === 'off') sound[key] = false; else { sound[key] = true; sound[volKey] = v; }
+        saveSound(); onVolumeChange(sound, VOLS[VOLS.length - 1][0]);
+        if (key === 'sfx' && v !== 'off') sfx(`${s().cls}_skill`);
+        refreshTab();
+      } }, l);
+    }));
     return h('div', { class: 'card px-box' },
       h('div', { class: 'card-head' }, icon('wall_fountain_top_1', 2), h('b', {}, '소리')),
-      h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), onoff('bgm'), sound.bgm && vol('bgmVol'),
-      h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), onoff('sfx'), sound.sfx && vol('sfxVol'),
+      h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), level('bgm', 'bgmVol'),
+      h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), level('sfx', 'sfxVol'),
       h('div', { class: 'small' }, '알림음 (휴식 타이머 종료·식단·보스 알림)'),
       h('div', { class: 'chips' }, [['pixel', '도트 알림음'], ['default', '폰 기본음'], ['silent', '무음']].map(([v, l]) =>
         h('button', { class: `chip ${sound.noti === v ? 'on' : ''}`, onclick: async () => {
