@@ -74,7 +74,10 @@ export async function removeFriend(userId) {
 // ── 레이드 ──
 export async function createRaid(raid, inviteIds) {
   const u = await getUser();
-  const r = must(await sb.from('raids').insert({ host: u.id, boss: raid.id, minutes: raid.min, need: raid.need }).select().single());
+  // id를 여기서 만들어 넣음: insert 후 바로 select하면 아직 멤버 행이 없어 읽기 정책(in_raid)에 막혀요
+  const row = { id: crypto.randomUUID(), host: u.id, boss: raid.id, minutes: raid.min, need: raid.need, status: 'recruit' };
+  must(await sb.from('raids').insert(row));
+  const r = { ...row, created_at: new Date().toISOString(), start_at: null };
   const rows = [{ raid_id: r.id, user_id: u.id, status: 'accepted' }, ...inviteIds.map((id) => ({ raid_id: r.id, user_id: id, status: 'invited' }))];
   must(await sb.from('raid_members').insert(rows));
   return r;

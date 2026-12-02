@@ -81,7 +81,7 @@ drop policy if exists "raids_read" on public.raids;
 drop policy if exists "raids_insert" on public.raids;
 drop policy if exists "raids_update" on public.raids;
 drop policy if exists "raids_delete" on public.raids;
-create policy "raids_read" on public.raids for select to authenticated using (public.in_raid(id));
+create policy "raids_read" on public.raids for select to authenticated using ((select auth.uid()) = host or public.in_raid(id));
 create policy "raids_insert" on public.raids for insert to authenticated with check ((select auth.uid()) = host);
 create policy "raids_update" on public.raids for update to authenticated using ((select auth.uid()) = host);
 create policy "raids_delete" on public.raids for delete to authenticated using ((select auth.uid()) = host);

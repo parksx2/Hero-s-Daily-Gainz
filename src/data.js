@@ -277,6 +277,10 @@ export function addCustomEx(store, sport, group, name) {
   for (const k of Object.keys(store)) if (k.startsWith(`${sport}@`) && k !== key) store[k] = store[k].filter((n) => n !== name);
   store[key] = [...new Set([...(store[key] || []), name])];
 }
+export const isCustomEx = (sport, name) => !EXERCISES[sport]?.includes(name) && groupList(sport).some((g) => customList(sport, g).includes(name));
+export function removeCustomEx(store, sport, name) {
+  for (const k of Object.keys(store)) if (k.startsWith(`${sport}@`)) store[k] = store[k].filter((n) => n !== name);
+}
 // 승패가 있는 종목 (운동 후 경기 결과를 남김)
 export const MATCH_SPORTS = ['tennis', 'badminton'];
 export const isCardioEx = (sport, name) => sport === 'gym' && (GYM_PARTS.유산소.includes(name) || customList('gym', '유산소').includes(name));

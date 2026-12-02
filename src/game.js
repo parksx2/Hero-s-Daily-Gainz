@@ -41,7 +41,7 @@ import {
   onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
-import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, exGroups, allExOf, groupOf, groupList, addCustomEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
+import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, exGroups, allExOf, groupOf, groupList, addCustomEx, isCustomEx, removeCustomEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
 
@@ -725,7 +725,7 @@ export function runGame(root, onReset) {
       if (ids.length > 1) body.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
       if (sport !== 'gym') {
         body.append(
-          groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } }),
+          groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, onRemoved: (n) => { if (chosen?.name === n) chosen = null; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } }),
           customAdder(sport, { group: chosen?.sport === sport ? groupOf(sport, chosen.name) : '기타', onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
@@ -735,7 +735,8 @@ export function runGame(root, onReset) {
       if (part === '유산소') {
         body.append(
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
-          h('div', { class: 'chips' }, exOf(part).map((name) => h('button', { class: `chip ${cardio === name ? 'on' : ''}`, onclick: () => { cardio = name; paint(); } }, name))),
+          exHint('gym'),
+          h('div', { class: 'chips' }, exOf(part).map((name) => exChip('gym', name, { on: cardio === name, onPick: () => { cardio = name; paint(); }, onRemoved: (n) => { if (cardio === n) cardio = null; paint(); } }))),
           adder(),
           !!cardio && h('div', {},
             h('label', {}, `${cardio} 시간 = 보스를 잡을 시간`),
@@ -750,13 +751,14 @@ export function runGame(root, onReset) {
         h('label', {}, `${part} 루틴`),
         routineEditor(),
         h('label', {}, `${part} 운동 (누르면 루틴에 추가/빼기)`),
+        exHint('gym'),
         h('div', { class: 'chips' }, exOf(part).map((name) => {
           const n = setsToday('gym', name).length;
-          return h('button', { class: `chip ${inRoutine.has(name) ? 'on' : ''}`, onclick: () => {
+          return exChip('gym', name, { on: inRoutine.has(name), badge: n ? ` (${n})` : '', onPick: () => {
             const items = draft(part); const i = items.findIndex((x) => x.name === name);
             if (i >= 0) items.splice(i, 1); else items.push({ name, v: defV(name), sets: 3 });
             paint();
-          } }, name, n ? ` (${n})` : '');
+          }, onRemoved: (nm) => { const items = draft(part); const i = items.findIndex((x) => x.name === nm); if (i >= 0) items.splice(i, 1); paint(); } });
         })),
         adder(),
       );
@@ -1043,11 +1045,35 @@ export function runGame(root, onReset) {
   }
 
   // ── 분류별 운동 칩 + 직접 추가 (모든 종목 공통) ──
-  function groupedChips(sport, { isOn, onPick, badge } = {}) {
+  // 직접 추가한 운동은 점선 칩 · 꾹 누르면 삭제 (지난 기록은 그대로 남아요)
+  function exChip(sport, name, { on, onPick, badge, onRemoved }) {
+    const custom = isCustomEx(sport, name);
+    let timer = null, fired = false;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    const btn = h('button', { class: `chip ${on ? 'on' : ''} ${custom ? 'custom' : ''}`, onclick: () => { if (fired) { fired = false; return; } onPick?.(name); } }, name, badge || '');
+    if (custom) {
+      btn.addEventListener('pointerdown', () => { fired = false; cancel(); timer = setTimeout(async () => {
+        fired = true; timer = null; navigator.vibrate?.(30);
+        const ok = await modal({ title: '운동 삭제', body: h('div', {}, h('p', {}, h('b', {}, name), ' 을(를) 목록에서 뺄까요?'), h('p', { class: 'small muted' }, '이미 남긴 기록은 지워지지 않아요.')),
+          actions: [{ label: '취소', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
+        if (!ok) return;
+        removeCustomEx(s().customEx, sport, name);
+        if (sport === 'gym') for (const p of Object.keys(s().routines || {})) s().routines[p] = (s().routines[p] || []).filter((x) => x.name !== name);
+        store.save(); toast(`${name} 삭제했어요`);
+        onRemoved?.(name);
+      }, 550); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, cancel);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    return btn;
+  }
+  const exHint = (sport) => Object.values(exGroups(sport)).flat().some((n) => isCustomEx(sport, n))
+    ? h('p', { class: 'small muted ex-hint' }, '점선 칸은 직접 추가한 운동이에요 · 꾹 누르면 삭제') : null;
+  function groupedChips(sport, { isOn, onPick, badge, onRemoved } = {}) {
     const groups = exGroups(sport);
-    return h('div', { class: 'ex-groups' }, Object.entries(groups).filter(([, list]) => list.length).map(([g, list]) => h('div', { class: 'ex-group' },
+    return h('div', { class: 'ex-groups' }, exHint(sport), Object.entries(groups).filter(([, list]) => list.length).map(([g, list]) => h('div', { class: 'ex-group' },
       h('div', { class: 'small muted ex-g' }, g),
-      h('div', { class: 'chips' }, list.map((name) => h('button', { class: `chip ${isOn?.(name) ? 'on' : ''}`, onclick: () => onPick?.(name) }, name, badge?.(name) || ''))))));
+      h('div', { class: 'chips' }, list.map((name) => exChip(sport, name, { on: isOn?.(name), onPick, badge: badge?.(name), onRemoved }))))));
   }
   function customAdder(sport, { group, onAdded, fixedGroup = false } = {}) {
     const gs = groupList(sport).filter((g) => !(sport === 'gym' && g === '유산소' && !fixedGroup));
@@ -1176,7 +1202,7 @@ export function runGame(root, onReset) {
         isSwim && stepper({ value: swimM, step: 25, unit: 'm', onchange: (v) => { swimM = v; swimTouched = true; } }),
         isSwim && h('p', { class: 'small muted' }, hc?.found && hc.km ? '워치 기록으로 채웠어요. 다르면 고쳐도 돼요.' : '워치 기록이 없으면 대략 몇 m 했는지 적어주세요. (25m 레인 4번 = 100m)'),
         h('label', {}, '오늘 한 것 (여러 개 골라도 돼요)'),
-        groupedChips(sport, { isOn: (n) => picked.has(n), onPick: (n) => { picked.has(n) ? picked.delete(n) : picked.add(n); paint(); } }),
+        groupedChips(sport, { isOn: (n) => picked.has(n), onPick: (n) => { picked.has(n) ? picked.delete(n) : picked.add(n); paint(); }, onRemoved: (n) => { picked.delete(n); paint(); } }),
         customAdder(sport, { onAdded: (v) => { picked.add(v); paint(); } }),
       );
       if (isMatch) {
@@ -1839,7 +1865,7 @@ export function runGame(root, onReset) {
         h('label', {}, '종목'),
         h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; vals = {}; paint(); } }, SPORTS[id].name))),
         h('label', {}, '운동'),
-        groupedChips(sport, { isOn: (n) => ex === n, onPick: (n) => { ex = n; vals = {}; paint(); } }),
+        groupedChips(sport, { isOn: (n) => ex === n, onPick: (n) => { ex = n; vals = {}; paint(); }, onRemoved: () => { vals = {}; paint(); } }),
         customAdder(sport, { group: groupOf(sport, ex), onAdded: (v) => { ex = v; vals = {}; paint(); } }),
         h('label', {}, '날짜'),
         h('div', { class: 'chips' }, [0, 1, 2, 3, 4, 5, 6].map((b) => h('button', { class: `chip ${back === b ? 'on' : ''}`, onclick: () => { back = b; paint(); } }, b === 0 ? '오늘' : `${b}일 전`))),
