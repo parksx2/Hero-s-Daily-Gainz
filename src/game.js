@@ -13,7 +13,7 @@ import {
   SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
   REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
-  MAX_LV, rebirthGold, SHOP, SHOP_TABS, shopItem, bossGold,
+  MAX_LV, rebirthGold, rebirthGems, SHOP, SHOP_TABS, shopItem, bossGold,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
@@ -2213,7 +2213,7 @@ export function runGame(root, onReset) {
           !ok && h('p', { class: 'small muted' }, '재료가 모자라요. 💗는 유산소 운동, 💎는 득근 챌린지 성공과 황금·전설 상자에서 모을 수 있어요.'),
           advBtn(ok));
       })(),
-      canRebirth() && h('button', { class: 'btn primary big glow', onclick: doRebirth }, `✦ 환생하기 (+${rebirthGold(st.rebirths)}G)`),
+      canRebirth() && h('button', { class: 'btn primary big glow', onclick: doRebirth }, `✦ 환생하기 (+${rebirthGold(st.rebirths)}G · 💎${rebirthGems(st.rebirths)})`),
       h('div', { class: 'card px-box' },
         h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, '꾸미기 · 펫'), h('button', { class: 'btn sm primary', onclick: () => openTab('shop') }, '상점 가기')),
         h('div', { class: 'small' }, `펫: ${cosCache.pet?.name || '없음'} · 무기: ${shopItem(st.inv.equip.weapon)?.name || '기본'} · 오라 색: ${shopItem(st.inv.equip.aura)?.name || '기본'} · 발자국: ${shopItem(st.inv.equip.trail)?.name || '없음'}`)),
@@ -2246,7 +2246,7 @@ export function runGame(root, onReset) {
     const ok = await modal({
       title: '✦ 환생 ✦',
       body: h('div', {},
-        h('p', {}, `Lv.1 견습으로 돌아가 새 직업으로 다시 시작해요. 환생 보상으로 `, h('b', { class: 'gold' }, `${rebirthGold(st.rebirths)}G`), '를 받아요.'),
+        h('p', {}, `Lv.1 견습으로 돌아가 새 직업으로 다시 시작해요. 환생 보상으로 `, h('b', { class: 'gold' }, `${rebirthGold(st.rebirths)}G · 💎${rebirthGems(st.rebirths)}`), '를 받아요.'),
         h('p', { class: 'small muted' }, '골드·상점 아이템·펫·기록은 그대로 남고, 이름 옆에 환생 별(★)이 붙어요.'),
         h('label', {}, '다음 직업'), opts),
       actions: [{ label: '취소', value: false }, { label: '환생하기', value: true, kind: 'primary' }],
@@ -2257,7 +2257,7 @@ export function runGame(root, onReset) {
     if (!r) return;
     lastPortraitKey = ''; updateHud(); closeSheet();
     field.celebrate(`✦ 환생 ${r.n}회차 · ${CLASSES[pick].name} ✦`, 3, { purge: true });
-    toast(`환생 보상 +${r.gold}G`, 'good');
+    toast(`환생 보상 +${r.gold}G · 💎${r.gems}`, 'good');
   }
 
   // ── 상점 ────────────────────────────────────────────
@@ -2299,7 +2299,7 @@ export function runGame(root, onReset) {
       const on = st.inv.equip[it.kind] === it.id;
       return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
     };
-    const list = shopCat === 'heart' ? SHOP.filter((it) => it.hearts) : shopCat === 'gem' ? SHOP.filter((it) => it.gems)
+    const list = shopCat === 'heart' ? SHOP.filter((it) => it.hearts).sort((a, b) => ['pet', 'aura', 'trail', 'weapon'].indexOf(a.kind) - ['pet', 'aura', 'trail', 'weapon'].indexOf(b.kind) || a.hearts - b.hearts) : shopCat === 'gem' ? SHOP.filter((it) => it.gems).sort((a, b) => ['pet', 'aura', 'trail', 'weapon'].indexOf(a.kind) - ['pet', 'aura', 'trail', 'weapon'].indexOf(b.kind) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0) || a.gems - b.gems)
       : SHOP.filter((it) => it.kind === shopCat && !it.hearts && !it.gems).sort((a, b) => (!!a.drop - !!b.drop) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
     return h('div', { class: 'tab', onclick: () => onShopClick() },
       h('div', { class: 'tab-head' }, h('h3', {}, '상점'),

@@ -2,7 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel, jobCost,
-  bindCustomEx, HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, shopItem, CLASSES,
+  bindCustomEx, HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, rebirthGems, shopItem, CLASSES,
 } from './data.js';
 
 export const SAVE_KEY = 'fitquest.save.v1';
@@ -620,13 +620,14 @@ export function rebirth(cls) {
   const s = store.s;
   if (!canRebirth() || !CLASSES[cls]) return null;
   const gold = rebirthGold(s.rebirths);
+  const gems = rebirthGems(s.rebirths);
   const from = CLASSES[s.cls].titles[3];
   s.rebirths += 1;
-  s.gold += gold;
+  s.gold += gold; s.gems = (s.gems || 0) + gems;
   s.cls = cls; s.lv = 1; s.xp = 0; s.tier = 0; s.hp = HP_MAX;
-  pushLog(`${from} → 환생 ${s.rebirths}회차 ${CLASSES[cls].name} (+${gold}G)`);
+  pushLog(`${from} → 환생 ${s.rebirths}회차 ${CLASSES[cls].name} (+${gold}G · 💎${gems})`);
   store.save();
-  return { gold, n: s.rebirths };
+  return { gold, gems, n: s.rebirths };
 }
 
 // ── 상점 · 인벤토리 ──────────────────────────────────────────

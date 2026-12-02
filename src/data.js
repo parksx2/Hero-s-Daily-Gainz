@@ -384,6 +384,7 @@ export function bodyEval(b) {
 export const MAX_LV = 100;
 // 환생 보상 골드: 1000 + 환생 횟수마다 500 추가
 export const rebirthGold = (n) => 1000 + 500 * n; // n = 이번이 몇 번째 환생인지 (0부터)
+export const rebirthGems = (n) => Math.min(300, 100 + 50 * n); // 환생 보석: 100 → 150 → … 최대 300
 
 // ── 상점 ──────────────────────────────────────────────────
 // kind: weapon(무기 외형) / aura(오라 색) / trail(이동 효과) / pet(같이 싸우는 펫) / potion(소모품)
@@ -497,6 +498,35 @@ SHOP.push(
   { id: 'g_trail_coin', kind: 'trail', trail: 'coin', name: '황금 동전 발자국', gems: 50, desc: '💎 전용 · 지나간 자리에 동전이 튀어요' },
   { id: 'g_trail_bolt', kind: 'trail', trail: 'bolt', name: '번개 발자국', gems: 60, desc: '💎 전용 · 찌릿찌릿' },
   { id: 'g_trail_snow', kind: 'trail', trail: 'snow', name: '눈송이 발자국', gems: 40, desc: '💎 전용 · 사락사락 눈이 내려요' },
+);
+// ── 상점 재배치: 골드는 기본 꾸미기만, 화려한 건 💎 보석 / 💗 유산소로 ──
+const MOVE_GEMS = {
+  pet_bat: 45, pet_flam: 60, pet_panda: 70, pet_dragon: 140,
+  aura_white: 55, aura_black: 80,
+  trail_fire: 25, trail_rainbow: 45,
+  w_lavish: 65, w_golden: 100, w_frost_sword: 60, w_flame_sword: 60, w_venom_sword: 60, w_shadow_sword: 80,
+  w_frost_katana: 65, w_blood_katana: 65, w_frost_bow: 60, w_flame_bow: 60, w_shadow_bow: 80,
+  w_frost_staff: 60, w_arcane_staff: 60, w_gold_staff: 100,
+};
+const MOVE_HEARTS = { pet_lion: 50 };
+for (const it of SHOP) {
+  if (MOVE_GEMS[it.id]) { delete it.price; it.gems = MOVE_GEMS[it.id]; it.desc = `💎 전용${it.desc ? ` · ${it.desc}` : ''}`; }
+  if (MOVE_HEARTS[it.id]) { delete it.price; it.hearts = MOVE_HEARTS[it.id]; it.desc = `유산소 전용${it.desc ? ` · ${it.desc}` : ''}`; }
+}
+SHOP.push(
+  // 💎 보석 전용 펫
+  { id: 'g_pet_axolot', kind: 'pet', pet: 'axolot', name: '아홀로틀', gems: 60, atk: 'dash', power: 1.3, desc: '💎 전용 · 말랑말랑 박치기' },
+  { id: 'g_pet_butterfly', kind: 'pet', pet: 'butterfly', name: '나비 요정', gems: 50, atk: 'shot', shot: '#ff9ef2', fly: true, desc: '💎 전용 · 꽃가루를 날려요' },
+  { id: 'g_pet_owl', kind: 'pet', pet: 'owl', name: '현자 부엉이', gems: 70, atk: 'shot', shot: '#c8fff0', fly: true, power: 1.4, desc: '💎 전용 · 지혜의 깃털' },
+  { id: 'g_pet_flam2', kind: 'pet', pet: 'flam2', name: '푸른 불꽃 정령', gems: 80, atk: 'shot', shot: '#7ff0ff', fly: true, power: 1.5, desc: '💎 전용 · 차가운 불꽃' },
+  { id: 'g_pet_panda', kind: 'pet', pet: 'panda', name: '쿵푸 판다', gems: 90, atk: 'dash', power: 1.6, desc: '💎 전용 · 대나무 수련 완료' },
+  { id: 'g_pet_spirit2', kind: 'pet', pet: 'spirit2', name: '보라 망령', gems: 90, atk: 'shot', shot: '#d6a8ff', fly: true, power: 1.6, desc: '💎 전용' },
+  { id: 'g_pet_gold_racoon', kind: 'pet', pet: 'gold_racoon', name: '황금 너구리', gems: 120, atk: 'dash', power: 1.7, desc: '💎 전용 · 반짝반짝 행운' },
+  { id: 'g_pet_dragon_gold', kind: 'pet', pet: 'dragon_gold', name: '황금 용', gems: 200, atk: 'shot', shot: '#fff27a', power: 2.0, desc: '💎 전용 · 전설 중의 전설' },
+  // 💗 유산소 전용 펫
+  { id: 'h_pet_pig', kind: 'pet', pet: 'pig', name: '뛰는 꿀꿀이', hearts: 25, atk: 'dash', desc: '유산소 전용 · 다이어트 중' },
+  { id: 'h_pet_monkey', kind: 'pet', pet: 'monkey', name: '날쌘 원숭이', hearts: 40, atk: 'dash', power: 1.2, desc: '유산소 전용' },
+  { id: 'h_pet_parrot', kind: 'pet', pet: 'parrot', name: '응원 앵무새', hearts: 70, atk: 'shot', shot: '#ff6b3d', fly: true, power: 1.3, desc: '유산소 전용 · "힘내! 힘내!"' },
 );
 // 레벨이 올라가야 열리는 상점 물건 (새 보상이 계속 열리게)
 export const SHOP_UNLOCK = {
