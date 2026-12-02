@@ -3,6 +3,7 @@
 // - 일정 거리 이동/처치 수 → 다음 맵(테마)으로 전환
 // - 직업별 일반 공격 모션 2종 + 스킬
 // - 보스 도전 모드: 큰 보스를 운동 시간 동안 계속 공격
+import { vib } from './haptic.js';
 import { anim, draw, frames, footPad, drawGear, tierSrc, tintedSheet, sheet as atlasSheet } from './atlas.js';
 import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle, makeTrail } from './aura.js';
 import {
@@ -23,7 +24,8 @@ export function createField(canvas, hooks) {
   let W = 130, H = 280, scale = 3;
   let raf = 0, last = 0, running = true;
   let cam = 0;                 // 카메라 x (월드 좌표)
-  let shake = 0;
+  let shake = 0, shakeAmp = 1.5;
+  let hitStop = 0; // 타격 순간 아주 잠깐 멈춤 (손맛)
   let fade = 0, fadeDir = 0, banner = null;
   let mapIdx = getState().map % MAPS.length;
   let metersAcc = getState().meters || 0;
@@ -98,19 +100,27 @@ export function createField(canvas, hooks) {
     for (let i = 0; i < n; i++) parts.push({ x, y, vx: rng(-sp, sp), vy: rng(-sp * 1.3, -5), life: rng(0.3, 0.7), color });
   }
   function ring(x, y, color, r = 30) { rings.push({ x, y, r: 2, max: r, life: 0.35, color }); }
+  function kick(dur, amp) { shake = Math.max(shake, dur); shakeAmp = Math.max(shake > 0 ? shakeAmp : 0, amp); }
 
   function damage(m, dmg, color = '#ffffff', noKnock = false) {
     if (!m || m.dying) return;
     m.hp -= dmg;
     m.flash = 0.12;
     if (!noKnock) m.x += 3 * hero.face;
-    addFloat(String(Math.max(1, Math.round(dmg))), m.x + rng(-3, 3), m.y - (frames[mobFrame(m)]?.h || 16) - 2, color);
+    const killing = !m.isBoss && m.hp <= 0;
+    floats.push({ text: String(Math.max(1, Math.round(dmg))), x: m.x + rng(-3, 3), y: m.y - (frames[mobFrame(m)]?.h || 16) - 2, life: 1, color: killing ? '#ffd23d' : color, pop: killing ? 2 : 1.4, t: 0 });
     burst(m.x, m.y - 8, '#ffffff', 3, 25);
     sfx('hit');
     if (m.isBoss) return;
     if (m.hp <= 0) {
       m.dying = 0.001;
-      burst(m.x, m.y - 8, m.elite ? '#f7c548' : '#c9c9c9', m.elite ? 18 : 10);
+      m.kvx = 70 * hero.face; m.kvy = -60; // 맞고 날아감
+      burst(m.x, m.y - 8, m.elite ? '#f7c548' : '#c9c9c9', m.elite ? 26 : 14, 55);
+      burst(m.x, m.y - 8, '#ffffff', 6, 70);
+      ring(m.x, m.y - 6, m.elite ? '#f7c548' : '#ffffff', m.elite ? 30 : 16);
+      hitStop = Math.max(hitStop, m.elite ? 0.12 : 0.05);
+      kick(m.elite ? 0.3 : 0.12, m.elite ? 3 : 2);
+      if (m.elite) vib('medium');
       sfx('kill');
       const r = onKill(m.elite, m.name);
       if (r) {
@@ -311,6 +321,22 @@ export function createField(canvas, hooks) {
   let heroLabel = null; // 캐릭터 위 상태 글자 (맨 위에 그림)
   let lastLv = null;
   let screenFlash = 0; // 화면 전체 번쩍임
+  let bubble = null; // 용사 말풍선
+  function drawBubble() {
+    ctx.save();
+    ctx.font = '8px Galmuri7, monospace';
+    const w = Math.round(ctx.measureText(bubble.text).width) + 8, hgt = 13;
+    const pop = Math.min(1, (3.2 - bubble.life) * 8);
+    const bx = Math.round(Math.max(cam + 2, Math.min(cam + W - w - 2, hero.x - w / 2)));
+    const by = Math.round(hero.y - 44 - (1 - pop) * 4);
+    ctx.globalAlpha = Math.min(1, bubble.life * 2);
+    ctx.fillStyle = '#1a0f14'; ctx.fillRect(bx - 1, by - 1, w + 2, hgt + 2);
+    ctx.fillStyle = '#fff6e0'; ctx.fillRect(bx, by, w, hgt);
+    const tx = Math.round(Math.max(bx + 3, Math.min(bx + w - 6, hero.x - 2)));
+    ctx.fillStyle = '#1a0f14'; ctx.fillRect(tx - 1, by + hgt + 1, 5, 2); ctx.fillStyle = '#fff6e0'; ctx.fillRect(tx, by + hgt, 3, 2); ctx.fillRect(tx + 1, by + hgt + 2, 1, 1);
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha = Math.min(1, bubble.life * 2); pxText(bubble.text, bx + w / 2, by + 10, '#1a0f14', null); ctx.restore();
+  }
   function step(dt) {
     // 레벨이 크게 내려가면(환생·강등) 이미 나와 있던 몬스터도 새 레벨에 맞게 약해지게
     if (lastLv != null && st.lv < lastLv) {
@@ -335,6 +361,7 @@ export function createField(canvas, hooks) {
 
     if (pillar) { pillar.life -= dt; if (pillar.life <= 0) pillar = null; }
     if (screenFlash > 0) screenFlash -= dt;
+    if (bubble) { bubble.life -= dt; if (bubble.life <= 0) bubble = null; }
     if (hero.jump) { hero.jump.t += dt; if (hero.jump.t >= hero.jump.dur) hero.jump = null; }
     if (hero.dash) {
       const d = hero.dash; d.t += dt;
@@ -378,7 +405,7 @@ export function createField(canvas, hooks) {
       m.t += dt;
       if (m.flash > 0) m.flash -= dt;
       if (m.lunge > 0) m.lunge -= dt;
-      if (m.dying) { m.dying += dt; if (m.dying > 0.35) m.gone = true; continue; }
+      if (m.dying) { m.dying += dt; if (m.kvx) { m.x += m.kvx * dt; m.y += m.kvy * dt; m.kvy += 260 * dt; } if (m.dying > 0.35) m.gone = true; continue; }
       if (m.slow > 0) m.slow -= dt;
       if (m.dot) { m.dot.t -= dt; if (m.dot.t <= 0) { m.dot.t = 0.5; m.dot.left -= 1; damage(m, m.dot.dmg, m.dot.color, true); if (m.dot.left <= 0) m.dot = null; } if (m.dying) continue; }
       const d = dist(m, hero);
@@ -502,7 +529,7 @@ export function createField(canvas, hooks) {
     if (parts.length > 300) parts.splice(0, parts.length - 300);
     for (const r of rings) { r.life -= dt; r.r += (r.max - r.r) * dt * 10; }
     rings = rings.filter((r) => r.life > 0);
-    for (const f of floats) { f.life -= dt; f.y -= 16 * dt; }
+    for (const f of floats) { f.life -= dt; f.y -= 16 * dt; if (f.pop) f.t = (f.t || 0) + dt; }
     floats = floats.filter((f) => f.life > 0);
     if (floats.length > 30) floats.splice(0, floats.length - 30);
     for (const c of coins) { c.t += dt; c.life -= dt; c.y += c.vy * dt; c.vy += 200 * dt; if (c.y > c.gy) { c.y = c.gy; c.vy *= -0.4; } }
@@ -533,7 +560,8 @@ export function createField(canvas, hooks) {
     const cls = CLASSES[st.cls];
     const theme = MAPS[mapIdx];
     const src = tintedSheet(theme.kind === 'dungeon' ? theme.filter : theme.propFilter);
-    const sx = shake > 0 ? rng(-1.5, 1.5) : 0, sy = shake > 0 ? rng(-1.5, 1.5) : 0;
+    const sx = shake > 0 ? rng(-shakeAmp, shakeAmp) : 0, sy = shake > 0 ? rng(-shakeAmp, shakeAmp) : 0;
+    if (shake <= 0) shakeAmp = 1.5;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, W, H);
@@ -675,7 +703,11 @@ export function createField(canvas, hooks) {
     ctx.globalAlpha = 1;
     for (const f of floats) {
       ctx.globalAlpha = Math.min(1, f.life * 2);
-      pxText(f.text, f.x, f.y, f.color);
+      if (f.pop) {
+        // 숫자가 '퍽' 하고 커졌다가 제자리로
+        const k = Math.max(1, f.pop - (f.t || 0) * 8);
+        ctx.save(); ctx.translate(Math.round(f.x), Math.round(f.y)); ctx.scale(k, k); pxText(f.text, 0, 0, f.color); ctx.restore();
+      } else pxText(f.text, f.x, f.y, f.color);
     }
     ctx.globalAlpha = 1;
     if (pillar) {
@@ -686,6 +718,7 @@ export function createField(canvas, hooks) {
       ctx.globalAlpha = 1;
     }
     if (heroLabel) pxText(heroLabel.label, heroLabel.x, heroLabel.ty, '#ffffff');
+    if (bubble) drawBubble();
     if (screenFlash > 0) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = Math.min(0.85, screenFlash * 1.4); ctx.fillStyle = '#fffbe8'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); }
     ctx.globalAlpha = 1;
 
@@ -898,6 +931,7 @@ export function createField(canvas, hooks) {
     const dt = Math.min(0.05, (ts - (last || ts)) / 1000);
     last = ts;
     st = getState();          // 프레임당 한 번만 상태 조회
+    if (hitStop > 0) { hitStop -= dt; if (shake > 0) shake -= dt; render(); return; } // 타격 정지
     step(dt);
     render();
   }
@@ -915,6 +949,25 @@ export function createField(canvas, hooks) {
     destroy() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     forceMapChange(idx = null) { changeMap(idx); },
     celebrate,
+    say(text, sec = 3.2) { bubble = { text, life: sec }; },
+    // 세트 완료 = 용사의 강타: 가장 가까운 몬스터(또는 보스)를 크게 한 방
+    strike(label = '세트 완료!', power = 1) {
+      const t = (boss && !boss.defeated) ? boss : aliveMobs().sort((a, b) => dist(a, hero) - dist(b, hero))[0];
+      hero.anim = 'slash'; hero.animT = 0; hero.animDur = 0.3;
+      addFloat(label, hero.x, hero.y - 34, '#7cf0ff');
+      hitStop = 0.14; kick(0.45, 3.5); screenFlash = Math.max(screenFlash, 0.25);
+      vib(power > 1 ? 'heavy' : 'medium');
+      sfx(`${st.cls}_skill`);
+      if (!t) { ring(hero.x, hero.y - 6, '#ffffff', 40); burst(hero.x + 12 * hero.face, hero.y - 10, '#ffd23d', 24, 70); return; }
+      ring(t.x, t.y - 8, '#ffffff', 60); ring(t.x, t.y - 8, '#ffd23d', 40);
+      burst(t.x, t.y - 10, '#ffd23d', 30, 90); burst(t.x, t.y - 10, '#ffffff', 16, 60);
+      if (t.isBoss) { // 보스 HP는 운동 시간으로 줄어서, 강타는 연출만
+        t.flash = 0.2;
+        floats.push({ text: String(Math.round(heroDamage(st.lv, st.tier, CLASSES[st.cls].dmg) * 6 * power)), x: t.x, y: t.y - 40, life: 1.2, color: '#ffd23d', pop: 2.4, t: 0 });
+        return;
+      }
+      damage(t, t.hp + 1, '#ffd23d');
+    },
     // 짧은 알림 연출 (최고 기록·업적 등)
     notice(text, color = '#f7c548') { banner = { text, life: 2.4 }; burst(hero.x, hero.y - 14, color, 26, 60); for (let i = 0; i < 10; i++) parts.push({ x: hero.x + rng(-12, 12), y: hero.y - rng(4, 30), vx: 0, vy: -rng(10, 24), life: rng(0.6, 1.1), color, nograv: true, shape: 'star' }); },
     // 디버그: 스킬 바로 쓰기

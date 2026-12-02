@@ -28,6 +28,13 @@ begin
   if not found then raise exception 'invalid invite'; end if;
   if r.status not in ('recruit', 'active') then raise exception 'raid closed'; end if;
   if r.status = 'active' and r.start_at + make_interval(mins => r.minutes) < now() then raise exception 'raid ended'; end if;
+  -- 레이드는 한 번에 하나만: 다른 진행 중인 레이드에 방장이거나 참가 중이면 거절
+  if exists (
+    select 1 from public.raids x
+    where x.id <> p_raid and x.status in ('recruit', 'active')
+      and (x.start_at is null or x.start_at + make_interval(mins => x.minutes) > now())
+      and (x.host = me or exists (select 1 from public.raid_members m where m.raid_id = x.id and m.user_id = me and m.status in ('accepted', 'in', 'left')))
+  ) then raise exception 'busy'; end if;
   select status into cur from public.raid_members where raid_id = p_raid and user_id = me;
   if cur is null or cur in ('invited', 'declined') then
     select count(*) into n from public.raid_members where raid_id = p_raid and status in ('accepted', 'in', 'left', 'dead', 'done');

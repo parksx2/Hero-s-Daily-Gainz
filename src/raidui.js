@@ -100,7 +100,8 @@ export function createRaidUI(ctx) {
   }
   function raidCard(raids, fr) {
     return h('div', { class: 'card px-box' },
-      h('div', { class: 'card-head' }, h('b', {}, '⚔ 레이드'), h('button', { class: 'btn sm primary', onclick: () => openCreate(fr) }, '레이드 만들기')),
+      h('div', { class: 'card-head' }, h('b', {}, '⚔ 레이드'), busyRaid(raids) ? null : h('button', { class: 'btn sm primary', onclick: () => openCreate(fr) }, '레이드 만들기')),
+      busyRaid(raids) ? h('p', { class: 'small gold' }, '레이드는 한 번에 하나만 할 수 있어요. 지금 레이드가 끝나면 새로 만들 수 있어요.') : null,
       h('p', { class: 'small muted' }, '함께할 용사님들을 초대해서 강력한 보스를 무찔러 보세요! 인원이 모자라면 실패할 수도 있어요. 시간이 길수록 보스가 강해지고 더 많은 용사가 필요해요 (최대 4명).'),
       raids.length ? raids.map((r) => raidRow(r, fr)) : h('p', { class: 'small muted' }, '참가 중인 레이드가 없어요.'));
   }
@@ -137,6 +138,21 @@ export function createRaidUI(ctx) {
     if (ended && ctx.getTab?.() === 'party') ctx.refreshTab();
   }, 1000);
 
+  // 한 번에 레이드 하나만: 내가 방장이거나 참가 중인(끝나지 않은) 레이드
+  function busyRaid(raids, exceptId) {
+    return (raids || []).find((r) => {
+      if (r.id === exceptId || !['recruit', 'active'].includes(r.status)) return false;
+      if (r.status === 'active' && Date.now() >= new Date(r.start_at).getTime() + r.minutes * 60000) return false;
+      return r.host === r.me || ['accepted', 'in', 'left'].includes(r.myStatus);
+    });
+  }
+  async function busyCheck(exceptId) {
+    let raids = cache.raids;
+    try { raids = await myRaids(); cache.raids = raids; } catch {}
+    const b = busyRaid(raids, exceptId);
+    if (b) toast(`이미 참가 중인 레이드가 있어요 (${(raidById(b.boss) || RAIDS[0]).name}). 끝나거나 나간 뒤에 할 수 있어요`, 'bad');
+    return !!b;
+  }
   // ── 용사 초대: ① 앱 친구 ② 카카오톡 ③ 다른 앱·링크 ──
   async function inviteSheet(r, fr, fresh = false) {
     const def = raidById(r.boss) || RAIDS[0];
@@ -224,6 +240,7 @@ export function createRaidUI(ctx) {
         h('p', { class: 'small muted' }, info.status === 'active' ? '이미 토벌이 시작됐어요. 참가하면 바로 입장할 수 있어요.' : '참가하면 방장이 시작할 때 입장할 수 있어요. 방장과 자동으로 친구가 돼요.')),
         actions: [{ label: '다음에', value: false }, { label: '참가하기', value: true, kind: 'primary' }] });
       if (!yes) return;
+      if (await busyCheck(inv.r)) return;
       await ensureProfile().catch(() => {});
       await joinRaidByLink(inv.r, inv.t);
       toast(`${def.name} 레이드에 참가했어요!`, 'good');
@@ -240,6 +257,7 @@ export function createRaidUI(ctx) {
 
   // ── 레이드 만들기: 보스(시간) 고르고 친구 초대 ──
   async function openCreate(fr) {
+    if (await busyCheck()) return;
     if (!fr?.friends.length) {
       const go = await modal({ title: '레이드 만들기', body: '레이드는 함께할 용사님을 초대해서 무찌르는 보스예요. 아직 친구가 없어서 혼자 도전하게 되는데, 혼자서는 실패할 수도 있어요.', actions: [{ label: '닫기', value: false }, { label: '그래도 만들기', value: true }] });
       if (!go) return;
@@ -274,6 +292,7 @@ export function createRaidUI(ctx) {
     if (inv.size + 1 < RAID_MAX) inviteSheet({ ...r, members: [{ user_id: r.host, status: 'accepted' }, ...[...inv].map((id) => ({ user_id: id, status: 'invited' }))], me: r.host, myStatus: 'accepted' }, fr, true);
   }
   async function respond(r, yes) {
+    if (yes && await busyCheck(r.id)) return;
     try { await setMyRaid(r.id, { status: yes ? 'accepted' : 'declined' }); toast(yes ? '참가하기로 했어요! 방장이 시작하면 입장하세요' : '거절했어요'); }
     catch (e) { toast(e.message, 'bad'); }
     refreshTab();

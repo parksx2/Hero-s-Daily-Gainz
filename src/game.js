@@ -36,6 +36,8 @@ import { initPush, onPushOpen } from './push.js';
 import { getUser, userLabel, signOut, push, pushIfNeeded, lastSyncAt, fetchRemote, deleteAccount } from './cloud.js';
 import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
+import { vib, vibCombo } from './haptic.js';
+import { quip } from './quips.js';
 import {
   initProgress, markDay, markBy, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
   onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
@@ -379,7 +381,7 @@ export function runGame(root, onReset) {
   let advNotified = s().tier;
   function afterXp(r) {
     if (r?.levelUps) {
-      toast(`레벨 업! Lv.${s().lv}`); sfx('levelup');
+      toast(`레벨 업! Lv.${s().lv}`); sfx('levelup'); vib('level'); setTimeout(() => heroSay('levelup'), 900);
       if (canAdvance() && advNotified < tierForLevel(s().lv)) {
         advNotified = tierForLevel(s().lv);
         setTimeout(() => modal({
@@ -441,6 +443,8 @@ export function runGame(root, onReset) {
       for (const f of fieldsFor(cur.sport, cur.name)) { if (f.k === 'm') v.m = Math.max(1, Math.round(secs / 60)); if (f.k === 's') v.s = secs; }
       const e = logSet(cur.sport, cur.name, v);
       handleEvents(onSetLogged(e, { workSec: secs }));
+      field.strike?.('세트 완료!'); // 운동 한 세트 = 용사의 강타
+      heroSay('set');
       // 루틴 진행: 정한 세트를 다 하면 휴식 뒤 다음 운동으로 (마지막 운동이면 루틴 끝)
       const ri = routineItem();
       if (ri) {
@@ -451,6 +455,7 @@ export function runGame(root, onReset) {
           else {
             toast(`🎉 ${r.part} 루틴 완료! 수고했어요`, 'good'); sfx('levelup');
             field.celebrate?.(`${r.part} 루틴 완료!`, 1);
+            vibCombo(); heroSay('routine');
             s().routine = null; store.save();
             w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; w.advance = false;
             cancelNotify([NOTI.REST, NOTI.WORK_END]); updateRest();
@@ -500,7 +505,7 @@ export function runGame(root, onReset) {
     // 시간이 다 된 단계 넘기기 (앱이 꺼져 있던 동안 포함)
     if (w.phase === 'work' && w.workEnd && nowT >= w.workEnd) { if (nowT - w.workEnd < 5000) beep(); completeSet(w.workEnd); return; }
     if (w.phase === 'rest' && nowT >= w.restEnd) {
-      if (nowT - w.restEnd < 5000) beep(); // 앱을 다시 열었을 때 한참 지난 건 조용히 넘김
+      if (nowT - w.restEnd < 5000) { beep(); vib('medium'); heroSay('rest'); } // 앱을 다시 열었을 때 한참 지난 건 조용히 넘김
       if (w.advance) { w.advance = false; advanceRoutine(); }
       // 휴식이 끝난 지 10분이 넘었으면(앱을 오래 내려둔 경우) 세트를 자동으로 시작하지 않고 멈춤
       if (nowT - w.restEnd > 10 * 60000) { w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; store.save(); toast('휴식이 끝난 지 오래돼서 타이머를 멈췄어요'); return; }
@@ -781,7 +786,7 @@ export function runGame(root, onReset) {
       bossStartCardio(cardio, cardioMin);
       scheduleEndNotice();
       syncBgm(); store.save(); updateHud(); updateRest();
-      toast(`${cardio} ${cardioMin}분 · 유산소 보스 사냥 시작!`, 'good');
+      toast(`${cardio} ${cardioMin}분 · 유산소 보스 사냥 시작!`, 'good'); heroSay('bossStart'); vib('medium');
       return;
     }
     if (isGym()) {
@@ -992,7 +997,7 @@ export function runGame(root, onReset) {
       syncBgm();
       await startTracking();
       closeSheet(); updateHud();
-      toast('보스 사냥 시작! 달려요!', 'good');
+      toast('보스 사냥 시작! 달려요!', 'good'); heroSay('bossStart'); vib('medium');
       return;
     }
     const sp = st.sports[sel];
@@ -1009,7 +1014,7 @@ export function runGame(root, onReset) {
     await startTracking();
     closeSheet();
     updateHud();
-    toast('보스 사냥 시작! 운동 화이팅!', 'good');
+    toast('보스 사냥 시작! 운동 화이팅!', 'good'); heroSay('bossStart'); vib('medium');
   }
 
   const cardioHearts = (min) => Math.max(1, Math.min(HEART.perWorkoutMax, Math.floor(min / 10) * HEART.perTenMin));
@@ -1041,7 +1046,7 @@ export function runGame(root, onReset) {
     bossStart(id, dur, r);
     syncBgm(); scheduleEndNotice(); await startTracking();
     tab = 'field'; refreshTab(); updateHud();
-    toast(`${SPORTS[id].name} 보스 사냥 시작! 끝나고 떠나면 자동 정산`, 'good');
+    toast(`${SPORTS[id].name} 보스 사냥 시작! 끝나고 떠나면 자동 정산`, 'good'); heroSay('bossStart'); vib('medium');
   }
 
   // ── 분류별 운동 칩 + 직접 추가 (모든 종목 공통) ──
@@ -1166,6 +1171,7 @@ export function runGame(root, onReset) {
     // 운동 후 기록: 수영·테니스·배드민턴·러닝 (헬스는 세트로 이미 기록됨)
     if (res.counted && sport !== 'gym') await workoutRecap(sport, { startAt, endAt, min: res.counted, km: res.km, placeName });
     if (res.counted && res.cleared) {
+      heroSay('bossWin'); vib('level');
       const d = onBossCleared(bossId, res, { run: isRun });
       await bossRewardModal(bossId, d);
       store.save();
@@ -1320,11 +1326,18 @@ export function runGame(root, onReset) {
   }
 
 
+  // 용사의 한마디 (모험 화면 말풍선)
+  let lastSay = 0;
+  function heroSay(kind, force = true) {
+    if (!force && Date.now() - lastSay < 90000) return;
+    lastSay = Date.now();
+    field.say?.(quip(kind));
+  }
   // ── 진행 이벤트 연출 (최고 기록 · 주간 목표 · 업적) ─────────
   function handleEvents(evs) {
     for (const e of (evs || []).filter(Boolean)) {
       if (e.type === 'pr') {
-        field.notice('★ NEW RECORD! ★', '#ffd23d'); sfx('levelup');
+        field.notice('★ NEW RECORD! ★', '#ffd23d'); sfx('levelup'); vib('heavy'); setTimeout(() => heroSay('pr'), 1200);
         toast(`최고 기록 경신! ${e.ex}${e.gold ? ` +${e.gold}G` : ''}`, 'good');
       } else if (e.type === 'week') {
         field.notice(`주간 목표 달성! ${e.weeks}주 연속`, '#7cf0a0'); sfx('levelup');
@@ -1348,7 +1361,7 @@ export function runGame(root, onReset) {
       achShowing = true;
       const a = achQueue.shift();
       if (tab === 'field') field.notice(`🏆 ${a.hidden ? '숨은 업적! ' : ''}${a.name}`, '#f7c548');
-      sfx('levelup');
+      sfx('levelup'); vib('success');
       toast(`🏆 업적 달성: ${a.name}${a.gold ? ` +${a.gold}G` : ''} · 칭호 「${a.title}」`, 'good');
       setTimeout(() => { achShowing = false; }, 2600);
     }
@@ -1357,6 +1370,17 @@ export function runGame(root, onReset) {
   // 친구·레이드
   initPush();
   onPushOpen(() => { tab = 'party'; refreshTab(); });
+  // 앱을 열면 인사, 모험 화면에 가만히 있으면 가끔 한마디
+  setTimeout(() => {
+    const st = s(); if (!st) return;
+    const gap = st.lastWorkoutDay ? _dayIndex(dayKey()) - _dayIndex(st.lastWorkoutDay) : 0;
+    const kind = st.dead ? 'dead' : gap >= 3 ? 'comeback' : (new Date().getHours() >= 20 && st.lastWorkoutDay !== dayKey()) ? 'night' : 'hello';
+    heroSay(kind);
+  }, 1800);
+  setInterval(() => {
+    if (document.hidden || tab !== 'field' || s()?.boss || ws().phase !== 'idle') return;
+    if (Math.random() < 0.5) heroSay(new Date().getHours() >= 20 && s().lastWorkoutDay !== dayKey() ? 'night' : 'idle', false);
+  }, 120000);
   const raidUI = createRaidUI({ bossFace, afterXp, updateHud, refreshTab: () => refreshTab(), getTab: () => tab, sfx, field, openField: () => { tab = 'field'; refreshTab(); }, openParty: () => { tab = 'party'; refreshTab(); } });
   raidSlot.append(raidUI.panel);
 
@@ -2202,6 +2226,8 @@ export function runGame(root, onReset) {
       h('div', { class: 'card-head' }, icon('wall_fountain_top_1', 2), h('b', {}, '소리')),
       h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), level('bgm', 'bgmVol'),
       h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), level('sfx', 'sfxVol'),
+      h('div', { class: 'small' }, '진동 (세트 완료·강한 몬스터·레벨 업)'),
+      h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${(sound.vib !== false) === v ? 'on' : ''}`, onclick: () => { sound.vib = v; saveSound(); if (v) vib('medium'); refreshTab(); } }, l))),
       h('div', { class: 'small' }, '알림음 (휴식 타이머 종료·식단·보스 알림)'),
       h('div', { class: 'chips' }, [['pixel', '도트 알림음'], ['default', '폰 기본음'], ['silent', '무음']].map(([v, l]) =>
         h('button', { class: `chip ${sound.noti === v ? 'on' : ''}`, onclick: async () => {

@@ -129,7 +129,7 @@ export async function joinRaidByLink(raidId, token) {
   const { error } = await sb.rpc('join_raid_by_link', { p_raid: raidId, p_token: token });
   if (error) {
     const m = error.message || '';
-    throw new Error(/full/.test(m) ? '레이드 인원이 꽉 찼어요 (최대 4명)' : /ended|closed/.test(m) ? '이미 끝난 레이드예요' : /invalid/.test(m) ? '초대 링크가 올바르지 않아요' : /function|does not exist|schema cache/i.test(m) ? '서버에 초대 링크 기능(invite.sql)이 아직 없어요' : m);
+    throw new Error(/busy/.test(m) ? '이미 참가 중인 레이드가 있어요. 끝나거나 나간 뒤에 참가할 수 있어요' : /full/.test(m) ? '레이드 인원이 꽉 찼어요 (최대 4명)' : /ended|closed/.test(m) ? '이미 끝난 레이드예요' : /invalid/.test(m) ? '초대 링크가 올바르지 않아요' : /function|does not exist|schema cache/i.test(m) ? '서버에 초대 링크 기능(invite.sql)이 아직 없어요' : m);
   }
 }
 // 방장이 이미 만든 레이드에 앱 친구를 더 초대
