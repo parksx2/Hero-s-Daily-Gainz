@@ -477,27 +477,27 @@ SHOP.push(
   { id: 'd_trail_sakura', kind: 'trail', trail: 'sakura', name: '벚꽃잎 발자국', drop: true, desc: '보스 상자 전용' },
   { id: 'd_trail_sparkle', kind: 'trail', trail: 'sparkle', name: '반짝이 발자국', drop: true, desc: '보스 상자 전용' },
 
-  { id: 'h_pet_hamster', kind: 'pet', pet: 'hamster', name: '쳇바퀴 햄스터', hearts: 30, atk: 'dash', desc: '유산소 전용 · 쉬지 않고 달려요' },
-  { id: 'h_pet_dog_yellow', kind: 'pet', pet: 'dog_yellow', name: '러닝 메이트 시바', hearts: 60, atk: 'dash', power: 1.3, desc: '유산소 전용 · 같이 달리는 친구' },
-  { id: 'h_pet_hyena', kind: 'pet', pet: 'hyena', name: '질주 하이에나', hearts: 100, atk: 'dash', power: 1.5, desc: '유산소 전용' },
-  { id: 'h_pet_boar', kind: 'pet', pet: 'boar', name: '돌진 멧돼지', hearts: 150, atk: 'dash', power: 1.8, desc: '유산소 전용 · 묵직한 돌진' },
-  { id: 'h_trail_speed', kind: 'trail', trail: 'speed', name: '스피드 라인', hearts: 20, desc: '유산소 전용 · 바람을 가르는 선' },
-  { id: 'h_trail_comet', kind: 'trail', trail: 'comet', name: '혜성 꼬리', hearts: 50, desc: '유산소 전용' },
-  { id: 'h_aura_neon', kind: 'aura', aura: 'neon', name: '네온 오라', hearts: 40, desc: '유산소 전용' },
-  { id: 'h_aura_sunrise', kind: 'aura', aura: 'sunrise', name: '일출 오라', hearts: 80, desc: '유산소 전용' },
-  { id: 'h_w_comet', kind: 'weapon', weapon: 'wx_comet_sword', name: '혜성 검', hearts: 60, for: 'melee', desc: '유산소 전용' },
-  { id: 'h_w_wind', kind: 'weapon', weapon: 'wx_wind_bow', name: '바람의 활', hearts: 60, for: 'arrow', desc: '유산소 전용' },
-  { id: 'h_w_sunrise', kind: 'weapon', weapon: 'wx_sunrise_staff', name: '여명의 지팡이', hearts: 60, for: 'magic', desc: '유산소 전용' },
+  { id: 'h_pet_hamster', kind: 'pet', pet: 'hamster', name: '쳇바퀴 햄스터', hearts: 30, atk: 'dash', desc: '쉬지 않고 달려요' },
+  { id: 'h_pet_dog_yellow', kind: 'pet', pet: 'dog_yellow', name: '러닝 메이트 시바', hearts: 60, atk: 'dash', power: 1.3, desc: '같이 달리는 친구' },
+  { id: 'h_pet_hyena', kind: 'pet', pet: 'hyena', name: '질주 하이에나', hearts: 100, atk: 'dash', power: 1.5, desc: '' },
+  { id: 'h_pet_boar', kind: 'pet', pet: 'boar', name: '돌진 멧돼지', hearts: 150, atk: 'dash', power: 1.8, desc: '묵직한 돌진' },
+  { id: 'h_trail_speed', kind: 'trail', trail: 'speed', name: '스피드 라인', hearts: 20, desc: '바람을 가르는 선' },
+  { id: 'h_trail_comet', kind: 'trail', trail: 'comet', name: '혜성 꼬리', hearts: 50, desc: '' },
+  { id: 'h_aura_neon', kind: 'aura', aura: 'neon', name: '네온 오라', hearts: 40, desc: '' },
+  { id: 'h_aura_sunrise', kind: 'aura', aura: 'sunrise', name: '일출 오라', hearts: 80, desc: '' },
+  { id: 'h_w_comet', kind: 'weapon', weapon: 'wx_comet_sword', name: '혜성 검', hearts: 60, for: 'melee', desc: '' },
+  { id: 'h_w_wind', kind: 'weapon', weapon: 'wx_wind_bow', name: '바람의 활', hearts: 60, for: 'arrow', desc: '' },
+  { id: 'h_w_sunrise', kind: 'weapon', weapon: 'wx_sunrise_staff', name: '여명의 지팡이', hearts: 60, for: 'magic', desc: '' },
   // 💎 보석 전용 (챌린지 보상·상자로 모으거나, 출시 후 구매)
-  { id: 'g_aura_galaxy', kind: 'aura', aura: 'galaxy', name: '은하수 오라', gems: 60, desc: '💎 전용 · 밤하늘 빛' },
-  { id: 'g_aura_aurora', kind: 'aura', aura: 'aurora', name: '오로라 오라', gems: 80, desc: '💎 전용 · 초록과 보라가 일렁여요' },
-  { id: 'g_aura_diamond', kind: 'aura', aura: 'diamond', name: '다이아몬드 오라', gems: 120, desc: '💎 전용 · 차갑게 빛나는 결정' },
-  { id: 'g_aura_phoenix', kind: 'aura', aura: 'phoenix', name: '불사조 오라', gems: 150, desc: '💎 전용 · 황금빛 불꽃' },
-  { id: 'g_aura_rosegold', kind: 'aura', aura: 'rosegold', name: '로즈골드 오라', gems: 100, desc: '💎 전용' },
-  { id: 'g_trail_galaxy', kind: 'trail', trail: 'galaxy', name: '은하수 발자국', gems: 40, desc: '💎 전용 · 별빛이 흩날려요' },
-  { id: 'g_trail_coin', kind: 'trail', trail: 'coin', name: '황금 동전 발자국', gems: 50, desc: '💎 전용 · 지나간 자리에 동전이 튀어요' },
-  { id: 'g_trail_bolt', kind: 'trail', trail: 'bolt', name: '번개 발자국', gems: 60, desc: '💎 전용 · 찌릿찌릿' },
-  { id: 'g_trail_snow', kind: 'trail', trail: 'snow', name: '눈송이 발자국', gems: 40, desc: '💎 전용 · 사락사락 눈이 내려요' },
+  { id: 'g_aura_galaxy', kind: 'aura', aura: 'galaxy', name: '은하수 오라', gems: 60, desc: '밤하늘 빛' },
+  { id: 'g_aura_aurora', kind: 'aura', aura: 'aurora', name: '오로라 오라', gems: 80, desc: '초록과 보라가 일렁여요' },
+  { id: 'g_aura_diamond', kind: 'aura', aura: 'diamond', name: '다이아몬드 오라', gems: 120, desc: '차갑게 빛나는 결정' },
+  { id: 'g_aura_phoenix', kind: 'aura', aura: 'phoenix', name: '불사조 오라', gems: 150, desc: '황금빛 불꽃' },
+  { id: 'g_aura_rosegold', kind: 'aura', aura: 'rosegold', name: '로즈골드 오라', gems: 100, desc: '' },
+  { id: 'g_trail_galaxy', kind: 'trail', trail: 'galaxy', name: '은하수 발자국', gems: 40, desc: '별빛이 흩날려요' },
+  { id: 'g_trail_coin', kind: 'trail', trail: 'coin', name: '황금 동전 발자국', gems: 50, desc: '지나간 자리에 동전이 튀어요' },
+  { id: 'g_trail_bolt', kind: 'trail', trail: 'bolt', name: '번개 발자국', gems: 60, desc: '찌릿찌릿' },
+  { id: 'g_trail_snow', kind: 'trail', trail: 'snow', name: '눈송이 발자국', gems: 40, desc: '사락사락 눈이 내려요' },
 );
 // ── 상점 재배치: 골드는 기본 꾸미기만, 화려한 건 💎 보석 / 💗 유산소로 ──
 const MOVE_GEMS = {
@@ -510,23 +510,23 @@ const MOVE_GEMS = {
 };
 const MOVE_HEARTS = { pet_lion: 50 };
 for (const it of SHOP) {
-  if (MOVE_GEMS[it.id]) { delete it.price; it.gems = MOVE_GEMS[it.id]; it.desc = `💎 전용${it.desc ? ` · ${it.desc}` : ''}`; }
-  if (MOVE_HEARTS[it.id]) { delete it.price; it.hearts = MOVE_HEARTS[it.id]; it.desc = `유산소 전용${it.desc ? ` · ${it.desc}` : ''}`; }
+  if (MOVE_GEMS[it.id]) { delete it.price; it.gems = MOVE_GEMS[it.id];  }
+  if (MOVE_HEARTS[it.id]) { delete it.price; it.hearts = MOVE_HEARTS[it.id];  }
 }
 SHOP.push(
   // 💎 보석 전용 펫
-  { id: 'g_pet_axolot', kind: 'pet', pet: 'axolot', name: '아홀로틀', gems: 60, atk: 'dash', power: 1.3, desc: '💎 전용 · 말랑말랑 박치기' },
-  { id: 'g_pet_butterfly', kind: 'pet', pet: 'butterfly', name: '나비 요정', gems: 50, atk: 'shot', shot: '#ff9ef2', fly: true, desc: '💎 전용 · 꽃가루를 날려요' },
-  { id: 'g_pet_owl', kind: 'pet', pet: 'owl', name: '현자 부엉이', gems: 70, atk: 'shot', shot: '#c8fff0', fly: true, power: 1.4, desc: '💎 전용 · 지혜의 깃털' },
-  { id: 'g_pet_flam2', kind: 'pet', pet: 'flam2', name: '푸른 불꽃 정령', gems: 80, atk: 'shot', shot: '#7ff0ff', fly: true, power: 1.5, desc: '💎 전용 · 차가운 불꽃' },
-  { id: 'g_pet_panda', kind: 'pet', pet: 'panda', name: '쿵푸 판다', gems: 90, atk: 'dash', power: 1.6, desc: '💎 전용 · 대나무 수련 완료' },
-  { id: 'g_pet_spirit2', kind: 'pet', pet: 'spirit2', name: '보라 망령', gems: 90, atk: 'shot', shot: '#d6a8ff', fly: true, power: 1.6, desc: '💎 전용' },
-  { id: 'g_pet_gold_racoon', kind: 'pet', pet: 'gold_racoon', name: '황금 너구리', gems: 120, atk: 'dash', power: 1.7, desc: '💎 전용 · 반짝반짝 행운' },
-  { id: 'g_pet_dragon_gold', kind: 'pet', pet: 'dragon_gold', name: '황금 용', gems: 200, atk: 'shot', shot: '#fff27a', power: 2.0, desc: '💎 전용 · 전설 중의 전설' },
+  { id: 'g_pet_axolot', kind: 'pet', pet: 'axolot', name: '아홀로틀', gems: 60, atk: 'dash', power: 1.3, desc: '말랑말랑 박치기' },
+  { id: 'g_pet_butterfly', kind: 'pet', pet: 'butterfly', name: '나비 요정', gems: 50, atk: 'shot', shot: '#ff9ef2', fly: true, desc: '꽃가루를 날려요' },
+  { id: 'g_pet_owl', kind: 'pet', pet: 'owl', name: '현자 부엉이', gems: 70, atk: 'shot', shot: '#c8fff0', fly: true, power: 1.4, desc: '지혜의 깃털' },
+  { id: 'g_pet_flam2', kind: 'pet', pet: 'flam2', name: '푸른 불꽃 정령', gems: 80, atk: 'shot', shot: '#7ff0ff', fly: true, power: 1.5, desc: '차가운 불꽃' },
+  { id: 'g_pet_panda', kind: 'pet', pet: 'panda', name: '쿵푸 판다', gems: 90, atk: 'dash', power: 1.6, desc: '대나무 수련 완료' },
+  { id: 'g_pet_spirit2', kind: 'pet', pet: 'spirit2', name: '보라 망령', gems: 90, atk: 'shot', shot: '#d6a8ff', fly: true, power: 1.6, desc: '' },
+  { id: 'g_pet_gold_racoon', kind: 'pet', pet: 'gold_racoon', name: '황금 너구리', gems: 120, atk: 'dash', power: 1.7, desc: '반짝반짝 행운' },
+  { id: 'g_pet_dragon_gold', kind: 'pet', pet: 'dragon_gold', name: '황금 용', gems: 200, atk: 'shot', shot: '#fff27a', power: 2.0, desc: '전설 중의 전설' },
   // 💗 유산소 전용 펫
-  { id: 'h_pet_pig', kind: 'pet', pet: 'pig', name: '뛰는 꿀꿀이', hearts: 25, atk: 'dash', desc: '유산소 전용 · 다이어트 중' },
-  { id: 'h_pet_monkey', kind: 'pet', pet: 'monkey', name: '날쌘 원숭이', hearts: 40, atk: 'dash', power: 1.2, desc: '유산소 전용' },
-  { id: 'h_pet_parrot', kind: 'pet', pet: 'parrot', name: '응원 앵무새', hearts: 70, atk: 'shot', shot: '#ff6b3d', fly: true, power: 1.3, desc: '유산소 전용 · "힘내! 힘내!"' },
+  { id: 'h_pet_pig', kind: 'pet', pet: 'pig', name: '뛰는 꿀꿀이', hearts: 25, atk: 'dash', desc: '다이어트 중' },
+  { id: 'h_pet_monkey', kind: 'pet', pet: 'monkey', name: '날쌘 원숭이', hearts: 40, atk: 'dash', power: 1.2, desc: '' },
+  { id: 'h_pet_parrot', kind: 'pet', pet: 'parrot', name: '응원 앵무새', hearts: 70, atk: 'shot', shot: '#ff6b3d', fly: true, power: 1.3, desc: '"힘내! 힘내!"' },
 );
 // 레벨이 올라가야 열리는 상점 물건 (새 보상이 계속 열리게)
 export const SHOP_UNLOCK = {
