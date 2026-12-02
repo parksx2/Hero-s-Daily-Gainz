@@ -21,6 +21,12 @@ export const AURA_PALETTES = {
   ocean: { main: '#2f8fd4', light: '#b8f0ff', deep: '#0d2f6b' },
   neon: { main: '#3dffd8', light: '#ff5af0', deep: '#2a1a6b' },
   sunrise: { main: '#ffb02e', light: '#fff2c4', deep: '#e04a3a' },
+  // 💎 전용
+  galaxy: { main: '#6b5bff', light: '#ffd6ff', deep: '#120a3a' },
+  aurora: { main: '#3dffa0', light: '#d6a8ff', deep: '#1a3a6b' },
+  diamond: { main: '#bfefff', light: '#ffffff', deep: '#4a8ac8' },
+  phoenix: { main: '#ffb02e', light: '#fff6c4', deep: '#d42a1a' },
+  rosegold: { main: '#f4a6a0', light: '#fff0e8', deep: '#b5655a' },
   // 레이드 전용
   infernal: { main: '#ff3d2e', light: '#ffd27a', deep: '#4a0606' },
   kraken: { main: '#3a6bff', light: '#7dffe8', deep: '#1a0a4a' },
@@ -246,6 +252,10 @@ export function makeTrail(kind, fx, fy, t, face = 1, rnd = Math.random) {
   if (kind === 'sparkle' && rnd() < 0.45) return [{ x: fx + r(-6, 6), y: fy - r(0, 18), vx: 0, vy: 0, life: 0.5, color: pickOf(['#ffffff', '#fff6a8', '#ffd6f2', '#c8fff0'], rnd), nograv: true, shape: 'star' }];
   if (kind === 'speed') return rnd() < 0.5 ? [{ x: fx - 2, y: fy - r(3, 18), vx: -face * 90, vy: 0, life: 0.18, color: pickOf(['#ffffff', '#c8fff0'], rnd), nograv: true, shape: 'line' }] : [];
   if (kind === 'comet') return [{ x: fx + r(-1, 1), y: fy - 8 + r(-2, 2), vx: -face * 10, vy: 0, life: 0.45, color: pickOf(['#7ff0ff', '#ffffff', '#3a8cff'], rnd), nograv: true, sz: 2 }];
+  if (kind === 'galaxy' && rnd() < 0.5) return [{ x: fx + r(-5, 5), y: fy - r(0, 16), vx: r(-3, 3), vy: -r(2, 6), life: 0.8, color: pickOf(['#b9a8ff', '#ffffff', '#ff9ef2', '#6b8bff'], rnd), nograv: true, shape: rnd() < 0.4 ? 'star' : undefined, sz: 1 }];
+  if (kind === 'coin' && rnd() < 0.18) return [{ x: fx, y: fy - 4, vx: r(-20, 5) * face, vy: -r(30, 50), life: 0.7, color: pickOf(['#ffd23d', '#f7c548', '#fff2a8'], rnd), sz: 2 }];
+  if (kind === 'bolt' && rnd() < 0.25) return [{ x: fx + r(-2, 2), y: fy - r(4, 18), vx: 0, vy: 0, life: 0.15, color: pickOf(['#fff27a', '#7ff0ff', '#ffffff'], rnd), nograv: true, shape: 'line' }, { x: fx, y: fy - 2, vx: r(-15, 15), vy: -r(10, 20), life: 0.25, color: '#fff27a', sz: 1 }];
+  if (kind === 'snow' && rnd() < 0.3) return [{ x: fx + r(-6, 6), y: fy - r(14, 22), vx: r(-3, 3), vy: r(6, 10), life: 1.1, color: pickOf(['#ffffff', '#dff4ff'], rnd), nograv: true, sz: 1 }];
   if (kind === 'rainbow') return [{ x: fx, y: fy - 2 - r(0, 3), vx: 0, vy: 0, life: 0.55, color: RAINBOW[Math.floor(t * 14) % RAINBOW.length], nograv: true, sz: 2 }];
   return [];
 }

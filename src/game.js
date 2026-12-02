@@ -17,7 +17,7 @@ import {
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
-  goalLockLeftMs, revive, advance, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, isRestDay, totalFreq,
+  goalLockLeftMs, revive, advance, advanceCost, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, isRestDay, totalFreq,
   dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
   statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossStartCardio, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
@@ -1234,6 +1234,7 @@ export function runGame(root, onReset) {
       reward.append(h('div', { class: 'chest-rewards' },
         h('p', { class: 'gold' }, `+${res.gold}G`),
         res.hearts ? h('p', {}, `💗 +${res.hearts}`) : null,
+        res.gems ? h('p', {}, `💎 +${res.gems}`) : null,
         ...res.potions.map((p) => h('p', { class: 'small' }, `${p.name} +1`)),
         res.item ? h('div', { class: 'drop-box px-box' }, shopPreview(res.item), h('p', {}, h('b', { class: 'gold' }, res.item.name), ' 획득! (상점에서 장착)')) : null));
       if (res.tier === 3) field.celebrate?.('전설 상자!', 3);
@@ -1253,7 +1254,7 @@ export function runGame(root, onReset) {
       row('verified'), row('timer'),
       h('p', { class: 'small muted' }, `🔥 연속 운동 ${streak}일 기준이에요. 매일 이어서 운동하면 1일마다 황금 +1%, 전설 +0.5% (최대 10일). 하루 최대 ${CHEST_DAILY_MAX}개.`),
       h('p', { class: 'small muted' }, '인증된 운동: 헬스장 등 등록한 장소에서 위치로 확인된 보스 사냥, GPS로 300m 이상 달린 러닝. 타이머 운동: 루틴 완료, 헬스 유산소.'),
-      h('p', { class: 'small muted' }, '나무: 골드 · 강철: 골드+물약(가끔 장비) · 황금: 골드+큰 물약+💗+장비(70%) · 전설: 골드+💗3+한정 장비')) });
+      h('p', { class: 'small muted' }, '나무: 골드 · 강철: 골드+물약(가끔 장비) · 황금: 골드+큰 물약+💗+💎2+장비(70%) · 전설: 골드+💗3+💎8+한정 장비')) });
   }
   async function openChestsMenu() {
     const list = s().chests || [];
@@ -1635,6 +1636,24 @@ export function runGame(root, onReset) {
   }
 
   // ── 목표 탭 ─────────────────────────────────────────
+  // 전직 버튼 (재료가 모자라면 눌러도 안내만)
+  function advBtn(ok) {
+    const st = s(); const c = CLASSES[st.cls];
+    return h('button', { class: `btn ${ok ? 'primary glow' : ''} big`, onclick: async () => {
+      if (!ok) return toast('전직 재료가 모자라요', 'bad');
+      const to = c.titles[st.tier + 1];
+      const cost = advanceCost();
+      const yes = await modal({ title: `★ ${to}(으)로 전직`, body: h('p', {}, '재료 ', h('b', { class: 'gold' }, `${cost.gold.toLocaleString()}G · 💗${cost.hearts} · 💎${cost.gems}`), '를 써서 전직할까요?'), actions: [{ label: '전직', value: true, kind: 'primary' }, { label: '취소', value: false }] });
+      if (!yes || !advance()) return;
+      lastPortraitKey = ''; updateHud();
+      closeSheet(); vibCombo();
+      field.celebrate(`★ 전직: ${to} ★`, st.tier);
+      await new Promise((r) => setTimeout(r, 2000));
+      const cos = cosmetics();
+      await modal({ title: '★ 전직 완료 ★', body: h('div', { class: 'center' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cos.weapon, tier: st.tier, auraKey: cos.aura, cls: st.cls, scale: 4 }), h('p', {}, h('b', { class: 'gold' }, to), '(이)가 되었어요!'), h('p', { class: 'small muted' }, AURA_DESC[st.cls][st.tier], ' 공격력도 강해졌어요. 망토·갑옷 등 겉모습도 바뀌었어요!')) });
+      heroSay('levelup');
+    } }, `★ ${c.titles[st.tier + 1]}(으)로 전직하기`);
+  }
   // ── 득근 챌린지 ──
   let chPick = { weeks: 4, target: 3 };
   const rewardText = (r) => `💎${r.gems} · ${r.gold.toLocaleString()}G · ${r.chests.map((t) => (t === 3 ? '전설' : '황금')).join('+')} 상자`;
@@ -2183,19 +2202,17 @@ export function runGame(root, onReset) {
           h('p', { class: 'small muted' }, next ? `다음 전직: Lv.${next}` : st.lv >= MAX_LV ? '환생할 수 있어요!' : `최종 전직 완료! Lv.${MAX_LV}에 환생할 수 있어요`),
         ),
       ),
-      canAdvance() && h('button', {
-        class: 'btn primary big glow', onclick: async () => {
-          const to = c.titles[st.tier + 1];
-          if (advance()) {
-            lastPortraitKey = ''; updateHud();
-            closeSheet();
-            field.celebrate(`★ 전직: ${to} ★`, st.tier);
-            await new Promise((r) => setTimeout(r, 2000));
-            const cos = cosmetics();
-            await modal({ title: '★ 전직 완료 ★', body: h('div', { class: 'center' }, heroCanvas({ body: `${c.body}_${st.gender}`, weapon: cos.weapon, tier: st.tier, auraKey: cos.aura, cls: st.cls, scale: 4 }), h('p', {}, h('b', { class: 'gold' }, to), '(이)가 되었어요!'), h('p', { class: 'small muted' }, AURA_DESC[st.cls][st.tier], ' 공격력도 강해졌어요.')) });
-          }
-        },
-      }, `★ ${c.titles[st.tier + 1]}(으)로 전직하기`),
+      canAdvance() && (() => {
+        const cost = advanceCost();
+        const have = { gold: st.gold, hearts: st.hearts || 0, gems: st.gems || 0 };
+        const ok = !cost || (have.gold >= cost.gold && have.hearts >= cost.hearts && have.gems >= cost.gems);
+        const line = (k, ic, how) => h('div', { class: 'rep-row' }, h('span', {}, `${ic} ${how}`), h('b', { class: have[k] >= cost[k] ? 'gold' : 'red' }, `${have[k].toLocaleString()} / ${cost[k].toLocaleString()}`));
+        return h('div', { class: 'card px-box' },
+          h('b', {}, `★ ${c.titles[st.tier + 1]} 전직 재료`),
+          cost && line('gold', '🪙', '골드'), cost && line('hearts', '💗', '유산소(헬스 커넥트·유산소 보스)'), cost && line('gems', '💎', '보석(챌린지·상자)'),
+          !ok && h('p', { class: 'small muted' }, '재료가 모자라요. 💗는 유산소 운동, 💎는 득근 챌린지 성공과 황금·전설 상자에서 모을 수 있어요.'),
+          advBtn(ok));
+      })(),
       canRebirth() && h('button', { class: 'btn primary big glow', onclick: doRebirth }, `✦ 환생하기 (+${rebirthGold(st.rebirths)}G)`),
       h('div', { class: 'card px-box' },
         h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, '꾸미기 · 펫'), h('button', { class: 'btn sm primary', onclick: () => openTab('shop') }, '상점 가기')),
@@ -2258,7 +2275,7 @@ export function runGame(root, onReset) {
     const st = s();
     const cls = CLASSES[st.cls];
     const lockLv = (it) => { const l = SHOP_UNLOCK[it.id]; return l && st.lv < l && !st.rebirths ? l : 0; };
-    const price = (it) => (it.hearts ? `💗${it.hearts}` : `${it.price}G`);
+    const price = (it) => (it.gems ? `💎${it.gems}` : it.hearts ? `💗${it.hearts}` : `${it.price}G`);
     const action = (it) => {
       if (it.kind === 'potion') {
         const n = st.inv.potions[it.id] || 0;
@@ -2271,32 +2288,33 @@ export function runGame(root, onReset) {
         if (it.drop) return h('span', { class: 'small muted' }, it.raid ? '⚔ 레이드' : '🎁 보스 상자');
         const l = lockLv(it);
         if (l) return h('span', { class: 'small muted' }, `🔒 Lv.${l}`);
-        const can = it.hearts ? (st.hearts || 0) >= it.hearts : st.gold >= it.price;
+        const can = it.gems ? (st.gems || 0) >= it.gems : it.hearts ? (st.hearts || 0) >= it.hearts : st.gold >= it.price;
         return h('button', { class: `btn sm ${can ? 'primary' : ''}`, onclick: async () => {
           const ok = await modal({ title: '구매할까요?', body: h('p', {}, `${it.name} — `, h('b', { class: 'gold' }, price(it))), actions: [{ label: '취소', value: false }, { label: '구매', value: true, kind: 'primary' }] });
           if (!ok) return;
-          const r = buyItem(it.id); if (r.ok && !it.hearts) onSpend(it.price);
+          const r = buyItem(it.id); if (r.ok && !it.hearts && !it.gems) onSpend(it.price);
           toast(r.ok ? `${it.name} 장착!` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
         } }, price(it));
       }
       const on = st.inv.equip[it.kind] === it.id;
       return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
     };
-    const list = shopCat === 'heart' ? SHOP.filter((it) => it.hearts)
-      : SHOP.filter((it) => it.kind === shopCat && !it.hearts).sort((a, b) => (!!a.drop - !!b.drop) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
+    const list = shopCat === 'heart' ? SHOP.filter((it) => it.hearts) : shopCat === 'gem' ? SHOP.filter((it) => it.gems)
+      : SHOP.filter((it) => it.kind === shopCat && !it.hearts && !it.gems).sort((a, b) => (!!a.drop - !!b.drop) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
     return h('div', { class: 'tab', onclick: () => onShopClick() },
       h('div', { class: 'tab-head' }, h('h3', {}, '상점'),
-        h('div', { class: 'row' }, h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold)), h('div', { class: 'pill px-box' }, h('span', {}, `💗 ${st.hearts || 0}`)))),
-      h('div', { class: 'chips' }, [...SHOP_TABS, ['heart', '💗 유산소']].map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
+        h('div', { class: 'row' }, h('div', { class: 'pill px-box' }, icon('coin_anim_f0', 2), h('span', {}, st.gold)), h('div', { class: 'pill px-box' }, h('span', {}, `💗 ${st.hearts || 0}`)), h('div', { class: 'pill px-box' }, h('span', {}, `💎 ${st.gems || 0}`)))),
+      h('div', { class: 'chips' }, [...SHOP_TABS, ['heart', '💗 유산소'], ['gem', '💎 보석']].map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
       h('div', { class: 'small muted' }, {
         pet: '펫은 옆에서 같이 싸워요. 펫이 잡아도 골드를 받고, 사냥 경험치 하루 한도는 그대로예요.',
         weapon: `무기 겉모습만 바뀌어요 (공격력은 전직 단계로 정해져요). ${cls.name}용 무기가 위에 있어요.`,
         aura: `오라 색만 바뀌어요. 모양은 직업(${cls.name}: ${AURA_THEME[st.cls]})과 전직 단계로 정해져요${st.tier ? '' : ' — 미리보기는 1차 전직 모습, 실제로는 1차 전직부터 보여요'}.`,
         trail: '달릴 때 발밑에 효과가 생겨요. 미리보기처럼 보여요.',
         potion: '체력이 줄었을 때 회복해요. 쓰러진 뒤엔 부활(100G)이 필요해요.',
+        gem: '💎 보석은 득근 챌린지 성공과 황금·전설 보물상자에서 모여요. 보석 전용 꾸미기와 전직 재료로 써요. (출시 후에는 구매도 가능)',
         heart: '💗는 헬스 커넥트로 확인된 유산소 운동(러닝·걷기·자전거·수영 등)과 걸음 수로만 모여요. 골드로는 살 수 없는 물건들이에요. (설정 → 헬스 커넥트)',
       }[shopCat]),
-      shopCat !== 'heart' && shopCat !== 'potion' && h('div', { class: 'small muted' }, '🎁 표시는 보스를 처치할 때 나오는 상자에서만 얻을 수 있어요. 🔒는 레벨이 오르면 열려요.'),
+      shopCat !== 'heart' && shopCat !== 'gem' && shopCat !== 'potion' && h('div', { class: 'small muted' }, '🎁 표시는 보스를 처치할 때 나오는 상자에서만 얻을 수 있어요. 🔒는 레벨이 오르면 열려요.'),
       h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },
         h('div', { class: 'shop-prev' }, shopPreview(it)),
         h('div', { class: 'shop-info' }, h('b', {}, it.name), it.desc && h('span', { class: 'small muted' }, it.desc)),

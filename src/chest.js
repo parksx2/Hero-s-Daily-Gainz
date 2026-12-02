@@ -75,7 +75,7 @@ export function openChest(chestId) {
   let r = Math.random() * 100, tier = 0;
   for (let k = 0; k < odds.length; k++) { if (r < odds[k]) { tier = k; break; } r -= odds[k]; tier = k; }
   if (c.fixedTier != null) tier = c.fixedTier; // 챌린지 보상 상자는 등급 확정
-  const out = { tier, gold: 0, hearts: 0, potions: [], item: null };
+  const out = { tier, gold: 0, hearts: 0, gems: 0, potions: [], item: null };
   const potion = (id) => { st.inv.potions[id] = (st.inv.potions[id] || 0) + 1; out.potions.push(shopItem(id)); };
   if (tier === 0) { out.gold = rnd(20, 45); if (Math.random() < 0.3) potion('potion_s'); }
   if (tier === 1) {
@@ -93,7 +93,9 @@ export function openChest(chestId) {
     if (!p.length) p = unownedItems((x) => (x.price || 0) >= 900);
     if (p.length) out.item = pickOne(p); else out.gold += 800;
   }
-  st.gold += out.gold;
+  if (tier === 2) out.gems = 2;
+  if (tier === 3) out.gems = 8;
+  st.gold += out.gold; st.gems = (st.gems || 0) + out.gems;
   if (out.item) { st.inv.owned.push(out.item.id); st.stats.drops = (st.stats.drops || 0) + 1; }
   if (out.hearts) addHearts(out.hearts, `${CHEST_TIERS[tier].name}`);
   st.stats.chests = (st.stats.chests || 0) + 1;

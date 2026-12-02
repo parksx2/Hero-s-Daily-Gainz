@@ -65,8 +65,30 @@ export const START_GOLD = 50;
 export const JOB_LEVELS = [1, 20, 60, 100]; // 기본, 1차, 2차, 최종 전직
 
 // 레벨 L → L+1 에 필요한 경험치 (레벨이 오를수록 증가)
+// 기준: 주 4회 · 1시간 운동(+매일 접속)이면 Lv.20 ≈ 2.5주, Lv.60 ≈ 4.5달, Lv.100 ≈ 1년
 export function xpToNext(lv) {
-  return Math.round(20 + 6 * lv + 0.25 * lv * lv);
+  return Math.round(30 + 8.5 * lv);
+}
+
+// ── 전직 비용: 골드 + 💗(유산소) + 💎(보석) ──
+// 단계마다 구성이 달라요: 1차는 골드 위주, 2차는 💗 비중↑, 최종은 💎 비중↑
+export const JOB_COST = [null,
+  { gold: 1000, hearts: 10, gems: 10 },
+  { gold: 5000, hearts: 60, gems: 60 },
+  { gold: 15000, hearts: 200, gems: 200 },
+];
+// 직업마다 비율이 달라요: 전사는 골드, 궁수는 💗, 마법사는 💎를 더 많이 (도적은 고르게)
+export const JOB_COST_RATIO = {
+  warrior: { gold: 1.3, hearts: 0.8, gems: 0.9 },
+  archer: { gold: 0.9, hearts: 1.5, gems: 0.8 },
+  mage: { gold: 0.9, hearts: 0.8, gems: 1.4 },
+  rogue: { gold: 1.1, hearts: 1.0, gems: 1.0 },
+};
+export function jobCost(cls, tier) {
+  const b = JOB_COST[tier]; if (!b) return null;
+  const r = JOB_COST_RATIO[cls] || JOB_COST_RATIO.rogue;
+  const round = (v, step) => Math.round(v / step) * step;
+  return { gold: round(b.gold * r.gold, 50), hearts: Math.max(1, Math.round(b.hearts * r.hearts)), gems: Math.max(1, Math.round(b.gems * r.gems)) };
 }
 
 // 주간 운동 빈도 → 체력이 줄기 시작하기까지 유예일
@@ -465,6 +487,16 @@ SHOP.push(
   { id: 'h_w_comet', kind: 'weapon', weapon: 'wx_comet_sword', name: '혜성 검', hearts: 60, for: 'melee', desc: '유산소 전용' },
   { id: 'h_w_wind', kind: 'weapon', weapon: 'wx_wind_bow', name: '바람의 활', hearts: 60, for: 'arrow', desc: '유산소 전용' },
   { id: 'h_w_sunrise', kind: 'weapon', weapon: 'wx_sunrise_staff', name: '여명의 지팡이', hearts: 60, for: 'magic', desc: '유산소 전용' },
+  // 💎 보석 전용 (챌린지 보상·상자로 모으거나, 출시 후 구매)
+  { id: 'g_aura_galaxy', kind: 'aura', aura: 'galaxy', name: '은하수 오라', gems: 60, desc: '💎 전용 · 밤하늘 빛' },
+  { id: 'g_aura_aurora', kind: 'aura', aura: 'aurora', name: '오로라 오라', gems: 80, desc: '💎 전용 · 초록과 보라가 일렁여요' },
+  { id: 'g_aura_diamond', kind: 'aura', aura: 'diamond', name: '다이아몬드 오라', gems: 120, desc: '💎 전용 · 차갑게 빛나는 결정' },
+  { id: 'g_aura_phoenix', kind: 'aura', aura: 'phoenix', name: '불사조 오라', gems: 150, desc: '💎 전용 · 황금빛 불꽃' },
+  { id: 'g_aura_rosegold', kind: 'aura', aura: 'rosegold', name: '로즈골드 오라', gems: 100, desc: '💎 전용' },
+  { id: 'g_trail_galaxy', kind: 'trail', trail: 'galaxy', name: '은하수 발자국', gems: 40, desc: '💎 전용 · 별빛이 흩날려요' },
+  { id: 'g_trail_coin', kind: 'trail', trail: 'coin', name: '황금 동전 발자국', gems: 50, desc: '💎 전용 · 지나간 자리에 동전이 튀어요' },
+  { id: 'g_trail_bolt', kind: 'trail', trail: 'bolt', name: '번개 발자국', gems: 60, desc: '💎 전용 · 찌릿찌릿' },
+  { id: 'g_trail_snow', kind: 'trail', trail: 'snow', name: '눈송이 발자국', gems: 40, desc: '💎 전용 · 사락사락 눈이 내려요' },
 );
 // 레벨이 올라가야 열리는 상점 물건 (새 보상이 계속 열리게)
 export const SHOP_UNLOCK = {

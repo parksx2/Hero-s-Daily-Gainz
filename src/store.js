@@ -1,7 +1,7 @@
 // 저장/불러오기 + 게임 규칙(경험치, 체력, 사망, 일일 초기화)
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
-  REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel,
+  REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel, jobCost,
   bindCustomEx, HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, shopItem, CLASSES,
 } from './data.js';
 
@@ -137,9 +137,13 @@ export function canAdvance() {
   const s = store.s;
   return tierForLevel(s.lv) > s.tier;
 }
+export function advanceCost() { const s = store.s; return jobCost(s.cls, s.tier + 1); }
 export function advance() {
   const s = store.s;
   if (!canAdvance()) return false;
+  const c = jobCost(s.cls, s.tier + 1);
+  if (c && ((s.gold || 0) < c.gold || (s.hearts || 0) < c.hearts || (s.gems || 0) < c.gems)) return false;
+  if (c) { s.gold -= c.gold; s.hearts -= c.hearts; s.gems = (s.gems || 0) - c.gems; }
   s.tier += 1;
   pushLog(`전직 완료! ${s.tier}차 전직`);
   store.save();
@@ -634,7 +638,10 @@ export function buyItem(id) {
   if (it.drop) return { ok: false, msg: '보스 상자에서만 나와요' };
   const lock = SHOP_UNLOCK[id];
   if (lock && s.lv < lock && !s.rebirths) return { ok: false, msg: `Lv.${lock}에 열려요` };
-  if (it.hearts) {
+  if (it.gems) {
+    if ((s.gems || 0) < it.gems) return { ok: false, msg: `💎가 ${it.gems - (s.gems || 0)}개 부족해요 (챌린지 성공·상자로 모아요)` };
+    s.gems -= it.gems;
+  } else if (it.hearts) {
     if ((s.hearts || 0) < it.hearts) return { ok: false, msg: `💗가 ${it.hearts - (s.hearts || 0)}개 부족해요 (헬스 커넥트 유산소로 모아요)` };
     s.hearts -= it.hearts;
   } else {
@@ -644,7 +651,7 @@ export function buyItem(id) {
   bump('bought');
   if (it.kind === 'potion') s.inv.potions[id] = (s.inv.potions[id] || 0) + 1;
   else { s.inv.owned.push(id); s.inv.equip[it.kind] = id; }
-  pushLog(`상점: ${it.name} 구매 (-${it.hearts ? `💗${it.hearts}` : `${it.price}G`})`);
+  pushLog(`상점: ${it.name} 구매 (-${it.gems ? `💎${it.gems}` : it.hearts ? `💗${it.hearts}` : `${it.price}G`})`);
   store.save();
   return { ok: true, it };
 }
