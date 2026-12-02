@@ -38,6 +38,8 @@ import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import { vib, vibCombo } from './haptic.js';
 import { quip } from './quips.js';
+import { CH_WEEKS, CH_TARGETS, chReward, challenge, chStatus, startChallenge, giveUpChallenge, checkChallenge, reviveWeek, failPending, claimChallenge, clearFailed, blockCount } from './challenge.js';
+import { showRewardedAd } from './ads.js';
 import { CHEST_TIERS, CHEST_DAILY_MAX, GRADE_NAME, oddsFor, grantChest, openChest, chestsToday, workoutStreak } from './chest.js';
 import {
   initProgress, markDay, markBy, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
@@ -291,8 +293,9 @@ export function runGame(root, onReset) {
   const stageEl = h('span');
   const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
   const chestN = h('b', {});
+  const gemEl = h('span', { class: 'gem-n hidden' });
   const chestPill = h('div', { class: 'pill px-box chest-pill hidden', onclick: () => openChestsMenu() }, icon('chest_full_open_anim_f0', 2), chestN);
-  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl, chestPill);
+  topRight.append(h('div', { class: 'pill px-box gold-pill', onclick: () => { onShopClick(); openTab('shop'); } }, icon('coin_anim_f0', 2), goldEl, h('span', { class: 'heart-n' }, heartEl), gemEl, h('span', { class: 'shop-tag' }, '상점')), h('div', { class: 'pill px-box small' }, stageEl), huntEl, chestPill);
 
   let lastPortraitKey = '';
   // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
@@ -333,6 +336,7 @@ export function runGame(root, onReset) {
     const st = s();
     const cls = CLASSES[st.cls];
     { const n = (st.chests || []).length; chestPill.classList.toggle('hidden', !n); setText(chestN, `×${n}`); }
+    { const g = st.gems || 0; gemEl.classList.toggle('hidden', !g); setText(gemEl, `💎${g}`); }
     const ob = isObese();
     obeseCache = ob;
     cosCache = cosmetics();
@@ -1631,10 +1635,97 @@ export function runGame(root, onReset) {
   }
 
   // ── 목표 탭 ─────────────────────────────────────────
+  // ── 득근 챌린지 ──
+  let chPick = { weeks: 4, target: 3 };
+  const rewardText = (r) => `💎${r.gems} · ${r.gold.toLocaleString()}G · ${r.chests.map((t) => (t === 3 ? '전설' : '황금')).join('+')} 상자`;
+  function challengeCard() {
+    const c = challenge();
+    if (!c) {
+      const r = chReward(chPick.weeks, chPick.target);
+      return h('div', { class: 'card px-box ch-card' },
+        h('div', { class: 'card-head' }, h('b', {}, '🔥 득근 챌린지')),
+        h('p', { class: 'small' }, '기간과 주간 운동 횟수를 정하고 끝까지 지키면 큰 보상! 한 주라도 못 채우면 실패예요 (광고 보고 한 번은 다시 기회).'),
+        h('label', {}, '기간'),
+        h('div', { class: 'chips' }, CH_WEEKS.map((w) => h('button', { class: `chip ${chPick.weeks === w ? 'on' : ''}`, onclick: () => { chPick.weeks = w; refreshTab(); } }, w === 12 ? '3개월' : `${w}주`))),
+        h('label', {}, '일주일에'),
+        h('div', { class: 'chips' }, CH_TARGETS.map((n) => h('button', { class: `chip ${chPick.target === n ? 'on' : ''}`, onclick: () => { chPick.target = n; refreshTab(); } }, `${n}회`))),
+        h('p', { class: 'small gold' }, `성공 보상: ${rewardText(r)}`),
+        h('button', { class: 'btn primary', onclick: async () => {
+          const ok = await modal({ title: '🔥 챌린지 시작', body: h('div', {},
+            h('p', {}, h('b', {}, `${chPick.weeks === 12 ? '3개월' : `${chPick.weeks}주`} 동안 일주일에 ${chPick.target}번`), ' 운동해요.'),
+            h('p', { class: 'small muted' }, '오늘부터 7일씩 한 주로 세요. 운동 기록이 있는 날이 하루로 세져요.'),
+            h('p', { class: 'small muted' }, '한 주라도 못 채우면 실패예요. 단, 챌린지마다 한 번은 광고를 보고 그 주를 살릴 수 있어요.'),
+            h('p', { class: 'small gold' }, `성공 보상: ${rewardText(r)}`)),
+            actions: [{ label: '시작', value: true, kind: 'primary' }, { label: '취소', value: false }] });
+          if (!ok) return;
+          startChallenge(chPick.weeks, chPick.target); heroSay('bossStart'); vib('medium'); refreshTab();
+        } }, '도전 시작'),
+        (s().chHistory || []).length ? h('p', { class: 'small muted' }, `지난 챌린지: 성공 ${(s().stats.ch_success || 0)}번 · 실패 ${(s().stats.ch_fail || 0)}번`) : null);
+    }
+    if (c.state === 'success') return h('div', { class: 'card px-box ch-card done' },
+      h('div', { class: 'card-head' }, h('b', { class: 'gold' }, '🏆 챌린지 성공!')),
+      h('p', {}, `${c.weeks === 12 ? '3개월' : `${c.weeks}주`} · 주 ${c.target}회를 끝까지 해냈어요!`),
+      h('button', { class: 'btn primary', onclick: () => claimFlow() }, '보상 받기'));
+    if (c.state === 'fail') return h('div', { class: 'card px-box ch-card' },
+      h('div', { class: 'card-head' }, h('b', { class: 'red' }, '💀 챌린지 실패')),
+      h('p', { class: 'small' }, '이번엔 아쉽게 놓쳤어요. 다시 도전해 볼까요?'),
+      h('button', { class: 'btn primary', onclick: () => { clearFailed(); refreshTab(); } }, '새 챌린지'));
+    const stt = chStatus(c);
+    const r = chReward(c.weeks, c.target);
+    const dots = h('div', { class: 'ch-dots' }, Array.from({ length: c.target }, (_, i) => h('span', { class: `ch-dot ${i < stt.count ? 'on' : ''}` })));
+    const leftInWeek = 7 - stt.dayInBlock;
+    const need = Math.max(0, c.target - stt.count);
+    return h('div', { class: 'card px-box ch-card' },
+      h('div', { class: 'card-head' }, h('b', {}, '🔥 득근 챌린지'), h('span', { class: 'small' }, `${stt.cur + 1}/${c.weeks}주차`)),
+      h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(((stt.cur + stt.dayInBlock / 7) / c.weeks) * 100)}%` } })),
+      h('p', { class: 'small' }, `이번 주 ${stt.count}/${c.target}회`), dots,
+      need ? h('p', { class: need > leftInWeek ? 'small red' : 'small' }, `${leftInWeek}일 안에 ${need}번 더! ${need > leftInWeek ? '(이번 주는 위험해요)' : ''}`) : h('p', { class: 'small gold' }, '이번 주 목표 달성! 💪'),
+      h('p', { class: 'small muted' }, `다시 기회: ${c.revived ? '사용함' : '1번 남음'} · 남은 기간 ${stt.daysLeft}일`),
+      h('p', { class: 'small gold' }, `성공 보상: ${rewardText(r)}`),
+      h('button', { class: 'btn sm', onclick: async () => {
+        const ok = await modal({ title: '챌린지 포기', body: '지금 포기하면 보상을 받을 수 없어요. 포기할까요?', actions: [{ label: '포기', value: true, kind: 'danger' }, { label: '취소', value: false }] });
+        if (ok) { giveUpChallenge(); refreshTab(); }
+      } }, '포기하기'));
+  }
+  // 앱을 열 때·날짜가 바뀔 때 끝난 주를 검사
+  let chBusy = false;
+  async function runChallengeCheck() {
+    if (chBusy) return; chBusy = true;
+    try {
+      const r = checkChallenge();
+      if (r.type === 'pending') {
+        const c = challenge();
+        const yes = await modal({ title: '😱 이번 주 목표를 못 채웠어요', body: h('div', {},
+          h('p', {}, `${r.week + 1}주차에 ${r.count ?? blockCount(c, r.week)}/${c.target}회 했어요.`),
+          h('p', {}, '광고를 보면 이 주를 살려서 챌린지를 이어갈 수 있어요. (챌린지마다 한 번)'),
+          h('p', { class: 'small muted' }, '안 보면 챌린지는 실패로 끝나요.')),
+          actions: [{ label: '광고 보고 다시 기회', value: true, kind: 'primary' }, { label: '실패로 끝내기', value: false }], dismissable: false });
+        if (yes && await showRewardedAd('챌린지 다시 기회')) { reviveWeek(); toast('챌린지를 이어가요! 이번엔 꼭 채워봐요 🔥', 'good'); heroSay('comeback'); chBusy = false; return runChallengeCheck(); }
+        if (yes) { toast('광고를 끝까지 봐야 기회를 받을 수 있어요'); chBusy = false; return; }
+        failPending(); toast('챌린지 실패… 다음엔 꼭!', 'bad'); heroSay('dead'); vib('heavy');
+      } else if (r.type === 'fail') { toast('챌린지 실패… 다음엔 꼭!', 'bad'); heroSay('dead'); }
+      else if (r.type === 'success') { await claimFlow(); }
+    } finally { chBusy = false; refreshTab(); }
+  }
+  async function claimFlow() {
+    const c = challenge(); if (!c || c.state !== 'success') return;
+    vibCombo(); sfx('levelup'); field.celebrate?.('챌린지 성공!', 3); heroSay('routine');
+    const r = claimChallenge(); if (!r) return;
+    await modal({ title: '🏆 득근 챌린지 성공!', body: h('div', { class: 'center' },
+      h('p', {}, `${c.weeks === 12 ? '3개월' : `${c.weeks}주`} 동안 주 ${c.target}회, 끝까지 해냈어요!`),
+      h('p', { class: 'gold' }, `💎 +${r.gems} · +${r.gold.toLocaleString()}G`),
+      h('p', {}, `${r.chests.map((t) => (t === 3 ? '전설' : '황금')).join(' + ')} 상자를 받았어요. 모험 화면 위 🎁에서 열어보세요!`),
+      h('p', { class: 'small muted' }, '💎는 출시 후 상점에서 꾸미기 아이템에 쓸 수 있어요.')) });
+    updateHud(); refreshTab();
+  }
+  setTimeout(() => runChallengeCheck(), 4000);
+  setInterval(() => { if (!document.hidden) runChallengeCheck(); }, 10 * 60000);
+
   function goalTab() {
     const st = s();
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '목표')),
+      challengeCard(),
       h('p', { class: 'small muted' }, `목표 달성 = 평소 운동의 ${REWARD.goalMultiplier}배(${GOAL_XP}XP) + ${REWARD.goalGold}G. 새로 정한 목표는 ${GOAL_LOCK_DAYS}일 동안 바꾸거나 달성할 수 없어요.`),
       bodyGoalCard(),
       Object.entries(st.sports).map(([id, sp]) => h('div', { class: 'card px-box' },
@@ -2563,6 +2654,7 @@ export function runGame(root, onReset) {
           act('골드 +1000', () => { st.gold += 1000; }),
           act('💗 +100', () => { st.hearts = (st.hearts || 0) + 100; }),
           act('이번 주 목표 채우기', () => { const p = weekProgress(); const evs = []; for (const x of p.list) { let n = x.done; for (const d of p.days) { if (n >= x.need) break; if (!st.days[d]?.sp?.[x.id]) { evs.push(markDay(x.id, {}, d)); n++; } } } handleEvents(evs); }),
+          act('챌린지 1주 앞당기기', () => { const c = s().challenge; if (!c) return toast('챌린지가 없어요'); const d = new Date(c.start); d.setDate(d.getDate() - 7); c.start = d.toISOString().slice(0, 10); store.save(); runChallengeCheck(); }),
           act('보물상자 받기 (인증)', () => { const st = s(); st.chestLog = {}; const c = grantChest('verified', '디버그'); if (c) chestGot(c); }),
           act('최고 기록 연출', () => { tab = 'field'; setTimeout(() => handleEvents([{ type: 'pr', ex: '테스트', gold: 0 }]), 300); }),
           act('보스 첫 처치 보상 보기', async () => { const pool = BOSS_DEX.filter((b) => !st.dex.bosses[b.id]); const b = pool[0] || BOSS_DEX[0]; const d = onBossCleared(b.id, {}, {}); await bossRewardModal(b.id, d); }),

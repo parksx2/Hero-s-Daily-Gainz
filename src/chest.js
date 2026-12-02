@@ -74,6 +74,7 @@ export function openChest(chestId) {
   const odds = oddsFor(c.grade, c.streak);
   let r = Math.random() * 100, tier = 0;
   for (let k = 0; k < odds.length; k++) { if (r < odds[k]) { tier = k; break; } r -= odds[k]; tier = k; }
+  if (c.fixedTier != null) tier = c.fixedTier; // 챌린지 보상 상자는 등급 확정
   const out = { tier, gold: 0, hearts: 0, potions: [], item: null };
   const potion = (id) => { st.inv.potions[id] = (st.inv.potions[id] || 0) + 1; out.potions.push(shopItem(id)); };
   if (tier === 0) { out.gold = rnd(20, 45); if (Math.random() < 0.3) potion('potion_s'); }
