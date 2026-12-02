@@ -4,6 +4,8 @@ android {
     namespace = "com.herosdailygainz.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
+        // 레이드 초대 앱 링크 주소 (CI가 Firebase 프로젝트 ID로 채움: <id>.web.app)
+        manifestPlaceholders = [inviteHost: System.getenv('INVITE_HOST') ?: 'invite.invalid']
         applicationId "com.herosdailygainz.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion

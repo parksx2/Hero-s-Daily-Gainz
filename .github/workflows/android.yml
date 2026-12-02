@@ -34,6 +34,11 @@ jobs:
         run: |
           # 푸시 알림(FCM): Secret GOOGLE_SERVICES_JSON(파일 내용 그대로)이 있으면 넣고 앱에서 푸시를 켬
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; export VITE_FCM_ENABLED=1; echo "푸시 알림 켬"; else echo "::notice::GOOGLE_SERVICES_JSON Secret이 없어 푸시 알림 없이 빌드"; fi
+          # 레이드 초대 주소: Firebase 프로젝트 ID로 <id>.web.app (Firebase Hosting)
+          if [ -f android/app/google-services.json ]; then
+            PID=$(node -e "console.log(require('./android/app/google-services.json').project_info.project_id)")
+            export VITE_INVITE_HOST="$PID.web.app"; echo "INVITE_HOST=$PID.web.app" >> "$GITHUB_ENV"; echo "초대 주소: $PID.web.app"
+          fi
           npm ci
           npm run build
           npx cap sync android

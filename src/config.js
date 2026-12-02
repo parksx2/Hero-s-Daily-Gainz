@@ -25,6 +25,9 @@ export function setKeys(k) {
   try { localStorage.setItem('fitquest.keys', JSON.stringify(k)); } catch {}
 }
 
-// 레이드 초대 링크가 여는 웹 페이지 (GitHub Pages의 docs/raid.html)
-export const INVITE_PAGE = 'https://parksx2.github.io/Hero-s-Daily-Gainz/raid.html';
-export const INVITE_IMAGE = 'https://parksx2.github.io/Hero-s-Daily-Gainz/logo.png';
+// 레이드 초대 링크가 여는 웹 페이지 (Firebase Hosting의 hosting/public/raid.html)
+// 안드로이드 앱 링크로 등록돼 있어서, 앱이 깔려 있으면 이 주소를 누르면 앱이 바로 열려요
+// 빌드할 때 CI가 Firebase 프로젝트 ID로 채워요(VITE_INVITE_HOST = <id>.web.app). 없으면 GitHub Pages 페이지 사용
+export const INVITE_HOST = import.meta.env.VITE_INVITE_HOST || '';
+export const INVITE_PAGE = INVITE_HOST ? `https://${INVITE_HOST}/raid` : 'https://parksx2.github.io/Hero-s-Daily-Gainz/raid.html';
+export const INVITE_IMAGE = INVITE_HOST ? `https://${INVITE_HOST}/logo.png` : 'https://parksx2.github.io/Hero-s-Daily-Gainz/logo.png';

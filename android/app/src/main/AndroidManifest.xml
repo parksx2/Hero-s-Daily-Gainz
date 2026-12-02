@@ -38,6 +38,14 @@
                 <data android:scheme="herosdailygainz" android:host="raid" />
             </intent-filter>
 
+            <!-- 레이드 초대 링크(앱 링크): https://초대주소/raid?… 를 누르면 앱이 바로 열림 -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${inviteHost}" android:pathPrefix="/raid" />
+            </intent-filter>
+
         </activity>
 
         <provider

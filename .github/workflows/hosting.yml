@@ -1,0 +1,48 @@
+name: 초대 페이지 배포 (Firebase Hosting)
+
+# hosting/ 폴더가 바뀌면 자동, 또는 수동 실행
+on:
+  push:
+    branches: [main]
+    paths: ['hosting/**', '.github/workflows/hosting.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 안드로이드 앱 링크: 이 사이트의 /raid 링크를 우리 앱이 바로 열도록 서명 키 지문을 공개
+      - name: assetlinks.json 만들기 (Secret DEBUG_KEYSTORE_B64의 지문)
+        env:
+          KEY_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p hosting/public/.well-known
+          FPS=""
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > /tmp/k.keystore
+            FP=$(keytool -list -v -keystore /tmp/k.keystore -alias androiddebugkey -storepass android 2>/dev/null | grep -m1 'SHA256:' | awk '{print $2}')
+            [ -n "$FP" ] && FPS="\"$FP\""
+            rm -f /tmp/k.keystore
+          fi
+          # 출시용 서명 키가 생기면 Secret RELEASE_SHA256 에 지문을 넣으면 같이 들어가요
+          if [ -n "${{ secrets.RELEASE_SHA256 }}" ]; then FPS="${FPS:+$FPS,}\"${{ secrets.RELEASE_SHA256 }}\""; fi
+          cat > hosting/public/.well-known/assetlinks.json <<JSON
+          [{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.herosdailygainz.app","sha256_cert_fingerprints":[${FPS}]}}]
+          JSON
+          cat hosting/public/.well-known/assetlinks.json
+
+      - name: 프로젝트 ID (서비스 계정 JSON에서)
+        id: pid
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: echo "id=$(printf '%s' "$SA" | jq -r .project_id)" >> "$GITHUB_OUTPUT"
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ steps.pid.outputs.id }}
+          channelId: live
+          entryPoint: hosting

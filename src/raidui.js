@@ -10,6 +10,7 @@ import { chooseLogin } from './cloudui.js';
 import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid, raidInviteInfo, joinRaidByLink, inviteToRaid } from './social.js';
 import { shareKakao, shareOther, copyLink } from './share.js';
 import { App } from '@capacitor/app';
+import { INVITE_HOST } from './config.js';
 import { setFlag, addHearts } from './progress.js';
 
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -185,7 +186,8 @@ export function createRaidUI(ctx) {
   const PENDING = 'fitquest.pendingInvite';
   const seenLinks = new Set();
   function onInviteUrl(url) {
-    if (!url || !url.startsWith('herosdailygainz://raid')) return;
+    // herosdailygainz://raid?… (초대 페이지에서) 또는 https://초대주소/raid?… (앱 링크로 바로)
+    if (!url || !(url.startsWith('herosdailygainz://raid') || (INVITE_HOST && url.startsWith(`https://${INVITE_HOST}/raid`)))) return;
     if (seenLinks.has(url)) return; seenLinks.add(url);
     try {
       const q = new URL(url.replace('herosdailygainz://', 'https://x/')).searchParams;
