@@ -428,3 +428,6 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .chip.custom { box-shadow: none; outline: 2px dashed var(--line); outline-offset: 0; }
 .chip.custom.on { outline-color: var(--gold); }
 .ex-hint { margin: 2px 0 4px; }
+.inv-sec { padding: 8px 10px; margin: 8px 0; }
+.inv-sec p { margin: 2px 0 6px; }
+.btn.kakao-btn { background: #fee500; color: #191919; width: 100%; }

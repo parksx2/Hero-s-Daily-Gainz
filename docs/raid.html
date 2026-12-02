@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>레이드 초대 · 용사는 오늘도 득근 중</title>
+<meta property="og:title" content="⚔ 레이드 초대장">
+<meta property="og:description" content="함께할 용사를 찾고 있어요! 눌러서 레이드에 참가하세요.">
+<meta property="og:image" content="https://parksx2.github.io/Hero-s-Daily-Gainz/logo.png">
+<style>
+  body { margin: 0; background: #1a0f14; color: #f4e9d8; font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+  .box { max-width: 360px; padding: 28px 22px; text-align: center; }
+  img { width: 96px; height: 96px; image-rendering: pixelated; }
+  h1 { font-size: 20px; margin: 14px 0 6px; color: #f5c542; }
+  p { font-size: 14px; line-height: 1.6; color: #cbb8a6; }
+  a.btn { display: block; margin: 12px 0; padding: 14px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 16px; }
+  .primary { background: #f5c542; color: #1a0f14; }
+  .sub { background: #2c1d25; color: #f4e9d8; border: 1px solid #5a4250; }
+  small { color: #8d7a6c; }
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="logo.png" alt="">
+  <h1>⚔ 레이드 초대장</h1>
+  <p>함께할 용사를 찾고 있어요!<br>앱에서 열면 레이드에 바로 참가할 수 있어요.</p>
+  <a class="btn primary" id="open" href="#">앱에서 레이드 참가하기</a>
+  <a class="btn sub" id="install" href="https://github.com/parksx2/Hero-s-Daily-Gainz/releases/download/latest/heros-daily-gainz-debug.apk">앱 설치하기 (안드로이드)</a>
+  <p><small>앱이 열리지 않으면 먼저 설치한 뒤, 이 초대 메시지를 다시 눌러주세요.</small></p>
+</div>
+<script>
+  // 레이드 id(r)와 초대 토큰(t)을 앱 주소 herosdailygainz://raid?r=…&t=… 로 넘겨요
+  var q = new URLSearchParams(location.search);
+  var r = q.get('r') || '', t = q.get('t') || '';
+  var ok = /^[0-9a-f-]{36}$/i.test(r) && /^[0-9a-f-]{36}$/i.test(t);
+  var path = 'raid?r=' + encodeURIComponent(r) + '&t=' + encodeURIComponent(t);
+  var isAndroid = /android/i.test(navigator.userAgent);
+  var href = isAndroid
+    ? 'intent://' + path + '#Intent;scheme=herosdailygainz;package=com.herosdailygainz.app;end'
+    : 'herosdailygainz://' + path;
+  var open = document.getElementById('open');
+  if (!ok) { open.style.display = 'none'; document.querySelector('p').textContent = '초대 링크가 올바르지 않아요.'; }
+  else {
+    open.href = href;
+    setTimeout(function () { location.href = href; }, 300); // 자동으로 한 번 시도
+  }
+</script>
+</body>
+</html>

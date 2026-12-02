@@ -75,8 +75,10 @@ export async function removeFriend(userId) {
 export async function createRaid(raid, inviteIds) {
   const u = await getUser();
   // id를 여기서 만들어 넣음: insert 후 바로 select하면 아직 멤버 행이 없어 읽기 정책(in_raid)에 막혀요
-  const row = { id: crypto.randomUUID(), host: u.id, boss: raid.id, minutes: raid.min, need: raid.need, status: 'recruit' };
-  must(await sb.from('raids').insert(row));
+  const row = { id: crypto.randomUUID(), invite_token: crypto.randomUUID(), host: u.id, boss: raid.id, minutes: raid.min, need: raid.need, status: 'recruit' };
+  let res = await sb.from('raids').insert(row);
+  if (res.error && /invite_token/.test(res.error.message)) { delete row.invite_token; res = await sb.from('raids').insert(row); } // invite.sql 실행 전
+  must(res);
   const r = { ...row, created_at: new Date().toISOString(), start_at: null };
   const rows = [{ raid_id: r.id, user_id: u.id, status: 'accepted' }, ...inviteIds.map((id) => ({ raid_id: r.id, user_id: id, status: 'invited' }))];
   must(await sb.from('raid_members').insert(rows));
@@ -115,4 +117,23 @@ export async function startRaid(raidId) {
   must(await sb.from('raids').update({ status: 'active', start_at: new Date().toISOString() }).eq('id', raidId));
   // 참가자 줄을 한 번 건드려서, 앱을 켜둔 친구에게 '시작' 신호가 바로 가게 (실시간)
   await sb.from('raid_members').update({ updated_at: new Date().toISOString() }).eq('raid_id', raidId);
+}
+
+// ── 초대 링크 ──
+export async function raidInviteInfo(raidId, token) {
+  const { data, error } = await sb.rpc('raid_invite_info', { p_raid: raidId, p_token: token });
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function joinRaidByLink(raidId, token) {
+  const { error } = await sb.rpc('join_raid_by_link', { p_raid: raidId, p_token: token });
+  if (error) {
+    const m = error.message || '';
+    throw new Error(/full/.test(m) ? '레이드 인원이 꽉 찼어요 (최대 4명)' : /ended|closed/.test(m) ? '이미 끝난 레이드예요' : /invalid/.test(m) ? '초대 링크가 올바르지 않아요' : /function|does not exist|schema cache/i.test(m) ? '서버에 초대 링크 기능(invite.sql)이 아직 없어요' : m);
+  }
+}
+// 방장이 이미 만든 레이드에 앱 친구를 더 초대
+export async function inviteToRaid(raidId, ids) {
+  if (!ids.length) return;
+  must(await sb.from('raid_members').upsert(ids.map((id) => ({ raid_id: raidId, user_id: id, status: 'invited' })), { onConflict: 'raid_id,user_id', ignoreDuplicates: true }));
 }

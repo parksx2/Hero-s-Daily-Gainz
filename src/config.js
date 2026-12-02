@@ -24,3 +24,7 @@ export function getKeys() {
 export function setKeys(k) {
   try { localStorage.setItem('fitquest.keys', JSON.stringify(k)); } catch {}
 }
+
+// 레이드 초대 링크가 여는 웹 페이지 (GitHub Pages의 docs/raid.html)
+export const INVITE_PAGE = 'https://parksx2.github.io/Hero-s-Daily-Gainz/raid.html';
+export const INVITE_IMAGE = 'https://parksx2.github.io/Hero-s-Daily-Gainz/logo.png';

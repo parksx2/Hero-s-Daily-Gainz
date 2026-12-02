@@ -7,7 +7,9 @@ import { store, pushLog, usePotion, addXp, dayKey } from './store.js';
 import { RAIDS, RAID_MAX, raidById, raidHp, raidDrainPerMin, raidReward, raidItemFor, RAID_MVP_BONUS, SHOP, CLASSES, HP_MAX } from './data.js';
 import { getUser, sb } from './cloud.js';
 import { chooseLogin } from './cloudui.js';
-import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid } from './social.js';
+import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid, raidInviteInfo, joinRaidByLink, inviteToRaid } from './social.js';
+import { shareKakao, shareOther, copyLink } from './share.js';
+import { App } from '@capacitor/app';
 import { setFlag, addHearts } from './progress.js';
 
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -99,9 +101,9 @@ export function createRaidUI(ctx) {
     return h('div', { class: 'card px-box' },
       h('div', { class: 'card-head' }, h('b', {}, '⚔ 레이드'), h('button', { class: 'btn sm primary', onclick: () => openCreate(fr) }, '레이드 만들기')),
       h('p', { class: 'small muted' }, '함께할 용사님들을 초대해서 강력한 보스를 무찔러 보세요! 인원이 모자라면 실패할 수도 있어요. 시간이 길수록 보스가 강해지고 더 많은 용사가 필요해요 (최대 4명).'),
-      raids.length ? raids.map(raidRow) : h('p', { class: 'small muted' }, '참가 중인 레이드가 없어요.'));
+      raids.length ? raids.map((r) => raidRow(r, fr)) : h('p', { class: 'small muted' }, '참가 중인 레이드가 없어요.'));
   }
-  function raidRow(r) {
+  function raidRow(r, fr0) {
     const def = raidById(r.boss) || RAIDS[0];
     const host = r.host === r.me;
     const joined = r.members.filter((m) => ['accepted', 'in', 'left', 'dead', 'done'].includes(m.status)).length;
@@ -115,6 +117,9 @@ export function createRaidUI(ctx) {
     }
     if (active && ['accepted', 'in', 'left'].includes(r.myStatus) && s().raid?.id !== r.id && Date.now() < end) acts.push(h('button', { class: 'btn sm primary', onclick: () => enterRaid(r) }, r.myStatus === 'left' ? '재입장' : '입장'));
     if (s().raid?.id === r.id) acts.push(h('span', { class: 'small gold' }, '전투 중 (모험 화면)'));
+    const ended = active && Date.now() >= end;
+    if (!ended && ['recruit', 'active'].includes(r.status) && (host || ['accepted', 'in', 'left'].includes(r.myStatus)) && joined < RAID_MAX)
+      acts.push(h('button', { class: 'btn sm', onclick: () => inviteSheet(r, fr0) }, '✉ 용사 초대'));
     return h('div', { class: 'raid-row px-box' },
       h('div', { class: 'row' }, h('div', { class: 'boss-face sm' }, bossFace(def.boss, 1)),
         h('div', { class: 'grow' },
@@ -130,6 +135,106 @@ export function createRaidUI(ctx) {
     for (const el of els) { const ms = Number(el.dataset.end) - Date.now(); const txt = mmss(Math.max(0, ms)); if (el.textContent !== txt) el.textContent = txt; if (ms <= 0 && !el.dataset.done) { el.dataset.done = '1'; ended = true; } }
     if (ended && ctx.getTab?.() === 'party') ctx.refreshTab();
   }, 1000);
+
+  // ── 용사 초대: ① 앱 친구 ② 카카오톡 ③ 다른 앱·링크 ──
+  async function inviteSheet(r, fr, fresh = false) {
+    const def = raidById(r.boss) || RAIDS[0];
+    const host = r.host === r.me;
+    const hostName = host ? cachedProfile()?.nickname : nameOf(r.members.find((m) => m.user_id === r.host));
+    const inRaid = new Set(r.members.filter((m) => m.status !== 'declined').map((m) => m.user_id));
+    const room = RAID_MAX - r.members.filter((m) => ['accepted', 'in', 'left', 'dead', 'done', 'invited'].includes(m.status)).length;
+    const pick = new Set();
+    const body = h('div', {});
+    const noLink = !r.invite_token;
+    const run = async (fn, okMsg) => {
+      if (noLink) return toast('서버에 초대 링크 기능(invite.sql)이 아직 없어요', 'bad');
+      try { await fn(r, def.name, hostName); if (okMsg) toast(okMsg, 'good'); } catch (e) { if (!/cancel/i.test(e?.message || '')) toast(e.message || String(e), 'bad'); }
+    };
+    const paint = () => {
+      clear(body);
+      const cand = (fr?.friends || []).filter((p) => !inRaid.has(p.user_id));
+      body.append(
+        fresh ? h('p', { class: 'small gold' }, '레이드를 만들었어요! 함께할 용사를 더 불러보세요.') : null,
+        h('p', { class: 'small' }, `${def.name} · ${r.minutes}분 · ${r.need}명 필요 · 남은 자리 ${Math.max(0, room)}명`),
+        host && h('div', { class: 'inv-sec px-box' },
+          h('b', {}, '👥 앱 친구 초대'), h('p', { class: 'small muted' }, '앱 알림으로 초대장이 가요.'),
+          cand.length ? h('div', { class: 'chips' }, cand.map((p) => h('button', { class: `chip ${pick.has(p.user_id) ? 'on' : ''}`, onclick: () => {
+            if (pick.has(p.user_id)) pick.delete(p.user_id); else if (pick.size >= room) return toast(`최대 ${RAID_MAX}명이에요`); else pick.add(p.user_id);
+            paint();
+          } }, `${p.nickname} Lv.${p.lv}`))) : h('p', { class: 'small muted' }, '초대할 수 있는 앱 친구가 없어요.'),
+          pick.size ? h('button', { class: 'btn sm primary', onclick: async () => {
+            try { await inviteToRaid(r.id, [...pick]); toast(`${pick.size}명에게 초대장을 보냈어요`, 'good'); for (const id of pick) inRaid.add(id); pick.clear(); paint(); refreshTab(); }
+            catch (e) { toast(e.message, 'bad'); }
+          } }, `${pick.size}명 초대하기`) : null),
+        h('div', { class: 'inv-sec px-box' },
+          h('b', {}, '💬 카카오톡으로 초대'), h('p', { class: 'small muted' }, '카톡 친구나 단톡방을 골라 초대장을 보내요. 받은 사람은 앱 친구가 아니어도, 구글·게스트 계정이어도 눌러서 바로 참가해요.'),
+          h('button', { class: 'btn kakao-btn', onclick: () => run(shareKakao) }, '카카오톡으로 보내기')),
+        h('div', { class: 'inv-sec px-box' },
+          h('b', {}, '🔗 다른 앱 · 링크'), h('p', { class: 'small muted' }, '문자, 인스타 DM 등으로 초대 링크를 보내요.'),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn sm', onclick: () => run(shareOther) }, '다른 앱으로 공유'),
+            h('button', { class: 'btn sm', onclick: () => run(copyLink, '초대 링크를 복사했어요') }, '링크 복사'))),
+        noLink ? h('p', { class: 'small red' }, '카톡·링크 초대는 서버에 invite.sql을 실행한 뒤 새로 만든 레이드부터 쓸 수 있어요.') : null,
+        h('p', { class: 'small muted' }, '링크로 들어온 용사는 레이드에 참가하면서 방장과 자동으로 친구가 돼요.'));
+    };
+    paint();
+    await modal({ title: '✉ 용사 초대', body, wide: true, actions: [{ label: '닫기', value: true }] });
+  }
+
+  // ── 초대 링크로 앱이 열렸을 때: herosdailygainz://raid?r=…&t=… ──
+  const PENDING = 'fitquest.pendingInvite';
+  const seenLinks = new Set();
+  function onInviteUrl(url) {
+    if (!url || !url.startsWith('herosdailygainz://raid')) return;
+    if (seenLinks.has(url)) return; seenLinks.add(url);
+    try {
+      const q = new URL(url.replace('herosdailygainz://', 'https://x/')).searchParams;
+      const inv = { r: q.get('r'), t: q.get('t') };
+      if (!inv.r || !inv.t) return;
+      localStorage.setItem(PENDING, JSON.stringify(inv));
+      handlePendingInvite(true);
+    } catch {}
+  }
+  let inviteBusy = false;
+  async function handlePendingInvite(fromLink = false) {
+    let inv; try { inv = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch {}
+    if (!inv || inviteBusy) return;
+    inviteBusy = true;
+    try {
+      const u = await getUser();
+      if (!u) {
+        if (fromLink) {
+          toast('레이드에 참가하려면 먼저 계정을 연결해 주세요. 연결하면 초대창이 다시 떠요');
+          chooseLogin({ guest: true });
+        }
+        return;
+      }
+      const info = await raidInviteInfo(inv.r, inv.t).catch((e) => { throw new Error(/function|schema cache/i.test(e.message) ? '서버에 초대 링크 기능이 아직 없어요' : e.message); });
+      localStorage.removeItem(PENDING);
+      if (!info) return toast('초대 링크가 올바르지 않거나 레이드가 없어졌어요', 'bad');
+      const def = raidById(info.boss) || RAIDS[0];
+      const end = info.start_at ? new Date(info.start_at).getTime() + info.minutes * 60000 : 0;
+      if (!['recruit', 'active'].includes(info.status) || (end && Date.now() >= end)) return toast('이미 끝난 레이드예요', 'bad');
+      if (info.host === u.id) { ctx.openParty?.(); return toast('내가 만든 레이드예요'); }
+      const yes = await modal({ title: '✉ 레이드 초대장', icon: h('div', { class: 'boss-face sm' }, bossFace(def.boss, 1)), body: h('div', {},
+        h('p', {}, h('b', {}, `${info.host_name || '용사'}`), '님이 함께할 용사를 찾고 있어요!'),
+        h('p', {}, h('b', { class: 'gold' }, def.name), ` · ${info.minutes}분 · ${info.need}명 필요 · 지금 ${info.count}명`),
+        h('p', { class: 'small muted' }, info.status === 'active' ? '이미 토벌이 시작됐어요. 참가하면 바로 입장할 수 있어요.' : '참가하면 방장이 시작할 때 입장할 수 있어요. 방장과 자동으로 친구가 돼요.')),
+        actions: [{ label: '다음에', value: false }, { label: '참가하기', value: true, kind: 'primary' }] });
+      if (!yes) return;
+      await ensureProfile().catch(() => {});
+      await joinRaidByLink(inv.r, inv.t);
+      toast(`${def.name} 레이드에 참가했어요!`, 'good');
+      cache = { ...cache, friends: null };
+      ctx.openParty?.();
+      if (info.status === 'active') { const st = await raidState(inv.r); if (st) await enterRaid({ ...st, me: u.id }); }
+    } catch (e) { toast(e.message || String(e), 'bad'); }
+    finally { inviteBusy = false; }
+  }
+  App.addListener('appUrlOpen', ({ url }) => onInviteUrl(url)).catch?.(() => {});
+  App.getLaunchUrl?.().then((r) => onInviteUrl(r?.url)).catch(() => {});
+  sb?.auth?.onAuthStateChange?.((ev) => { if (ev === 'SIGNED_IN') setTimeout(() => handlePendingInvite(), 800); });
+  setTimeout(() => handlePendingInvite(), 3000);
 
   // ── 레이드 만들기: 보스(시간) 고르고 친구 초대 ──
   async function openCreate(fr) {
@@ -149,7 +254,8 @@ export function createRaidUI(ctx) {
           h('div', { class: 'boss-face sm' }, bossFace(r.boss, 1)), h('b', {}, r.name), h('span', { class: 'small' }, `${r.min}분 · ${r.need}명 필요`)))),
         h('p', { class: 'small' }, pick.desc),
         h('p', { class: 'small gold' }, `토벌하면 각자 +${rw.xp}XP · +${rw.gold}G · 💗+${rw.hearts}`),
-        h('label', {}, `친구 초대 (나 포함 최대 ${RAID_MAX}명 · ${inv.size + 1}/${pick.need}명)`),
+        h('label', {}, `앱 친구 초대 (나 포함 최대 ${RAID_MAX}명 · ${inv.size + 1}/${pick.need}명)`),
+        h('p', { class: 'small muted' }, '앱 친구가 아니어도 괜찮아요. 만든 다음에 카카오톡이나 링크로 초대할 수 있어요.'),
         fr?.friends.length ? h('div', { class: 'chips' }, fr.friends.map((p) => h('button', { class: `chip ${inv.has(p.user_id) ? 'on' : ''}`, onclick: () => {
           if (inv.has(p.user_id)) inv.delete(p.user_id); else if (inv.size + 1 >= RAID_MAX) return toast(`최대 ${RAID_MAX}명이에요`); else inv.add(p.user_id);
           paint();
@@ -157,10 +263,13 @@ export function createRaidUI(ctx) {
         inv.size + 1 < pick.need ? h('p', { class: 'small red' }, `⚠ 용사 ${pick.need}명이 함께하면 좋아요. 인원이 모자라면 실패할 수도 있어요.`) : null);
     };
     paint();
-    const ok = await modal({ title: '⚔ 레이드 만들기', body, wide: true, actions: [{ label: '취소', value: false }, { label: '초대장 보내기', value: true, kind: 'primary' }] });
+    const ok = await modal({ title: '⚔ 레이드 만들기', body, wide: true, actions: [{ label: '취소', value: false }, { label: '레이드 만들기', value: true, kind: 'primary' }] });
     if (!ok) return;
-    try { await createRaid(pick, [...inv]); toast(inv.size ? '초대장을 보냈어요! 친구가 수락하면 토벌을 시작하세요' : '레이드를 만들었어요', 'good'); refreshTab(); }
-    catch (e) { toast(`레이드를 만들지 못했어요: ${e.message}`, 'bad'); }
+    let r;
+    try { r = await createRaid(pick, [...inv]); toast(inv.size ? '초대장을 보냈어요! 친구가 수락하면 토벌을 시작하세요' : '레이드를 만들었어요', 'good'); refreshTab(); }
+    catch (e) { toast(`레이드를 만들지 못했어요: ${e.message}`, 'bad'); return; }
+    // 카톡·링크로도 더 부를 수 있게 바로 초대 창
+    if (inv.size + 1 < RAID_MAX) inviteSheet({ ...r, members: [{ user_id: r.host, status: 'accepted' }, ...[...inv].map((id) => ({ user_id: id, status: 'invited' }))], me: r.host, myStatus: 'accepted' }, fr, true);
   }
   async function respond(r, yes) {
     try { await setMyRaid(r.id, { status: yes ? 'accepted' : 'declined' }); toast(yes ? '참가하기로 했어요! 방장이 시작하면 입장하세요' : '거절했어요'); }

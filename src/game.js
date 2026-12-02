@@ -1357,7 +1357,7 @@ export function runGame(root, onReset) {
   // 친구·레이드
   initPush();
   onPushOpen(() => { tab = 'party'; refreshTab(); });
-  const raidUI = createRaidUI({ bossFace, afterXp, updateHud, refreshTab: () => refreshTab(), getTab: () => tab, sfx, field, openField: () => { tab = 'field'; refreshTab(); } });
+  const raidUI = createRaidUI({ bossFace, afterXp, updateHud, refreshTab: () => refreshTab(), getTab: () => tab, sfx, field, openField: () => { tab = 'field'; refreshTab(); }, openParty: () => { tab = 'party'; refreshTab(); } });
   raidSlot.append(raidUI.panel);
 
   // 보스 첫 처치 · 상자 보상

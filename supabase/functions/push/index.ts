@@ -54,12 +54,17 @@ Deno.serve(async (req) => {
       const { data: r } = await sb.from('raids').select('*').eq('id', record.raid_id).single();
       if (r) sent = await sendTo([record.user_id], '✉ 레이드 초대장', `${await nick(r.host)}님이 「${RAID_NAMES[r.boss] || '레이드 보스'}」(${r.minutes}분 · ${r.need}명) 토벌에 초대했어요`, { kind: 'raid', raid: r.id });
     }
+    // 초대 링크로 참가 → 방장에게 알림 (방장 자신의 행은 제외)
+    if (table === 'raid_members' && type === 'INSERT' && record.status === 'accepted') {
+      const { data: r } = await sb.from('raids').select('*').eq('id', record.raid_id).single();
+      if (r && r.host !== record.user_id) sent = await sendTo([r.host], '⚔ 레이드 합류', `${await nick(record.user_id)}님이 초대 링크로 「${RAID_NAMES[r.boss] || '레이드 보스'}」에 합류했어요`, { kind: 'raid', raid: r.id });
+    }
     if (table === 'raids' && type === 'UPDATE' && record.status === 'active' && old_record?.status !== 'active') {
       const { data: ms } = await sb.from('raid_members').select('user_id, status').eq('raid_id', record.id);
       const ids = (ms || []).filter((m) => m.status === 'accepted' && m.user_id !== record.host).map((m) => m.user_id);
       sent = await sendTo(ids, '⚔ 레이드 시작!', `${await nick(record.host)}님이 「${RAID_NAMES[record.boss] || '레이드 보스'}」 토벌을 시작했어요. 지금 입장하세요!`, { kind: 'raid', raid: record.id });
     }
-    if (table === 'friendships' && type === 'INSERT') {
+    if (table === 'friendships' && type === 'INSERT' && record.status !== 'accepted') { // 링크 참가로 바로 친구가 된 경우는 위 합류 알림으로 충분
       sent = await sendTo([record.addressee], '👥 친구 요청', `${await nick(record.requester)}님이 친구 요청을 보냈어요`, { kind: 'friend' });
     }
     if (table === 'friendships' && type === 'UPDATE' && record.status === 'accepted' && old_record?.status !== 'accepted') {
