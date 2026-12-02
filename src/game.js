@@ -38,6 +38,7 @@ import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
 import { vib, vibCombo } from './haptic.js';
 import { quip } from './quips.js';
+import { trainingCanvas } from './preview.js';
 import { CH_WEEKS, CH_TARGETS, chReward, challenge, chStatus, startChallenge, giveUpChallenge, checkChallenge, reviveWeek, failPending, claimChallenge, clearFailed, blockCount } from './challenge.js';
 import { showRewardedAd } from './ads.js';
 import { CHEST_TIERS, CHEST_DAILY_MAX, GRADE_NAME, oddsFor, grantChest, openChest, chestsToday, workoutStreak } from './chest.js';
@@ -1368,7 +1369,7 @@ export function runGame(root, onReset) {
     for (const t of TABS) {
       const ic = t.id === 'char' ? icon(anim(`${CLASSES[s().cls].body}_${s().gender}`, 'idle')[0], 2) : icon(t.icon, 2);
       const badge = (t.id === 'mission' && pendingMissions() > 0) || (t.id === 'char' && canAdvance()) || (t.id === 'goal' && clearableGoals() > 0);
-      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') || (t.id === 'char' && (tab === 'shop' || tab === 'ach' || tab === 'dex')) ? 'on' : ''}`, onclick: () => openTab(t.id) },
+      nav.append(h('button', { class: `nav-btn ${tab === t.id || (t.id === 'settings' && tab === 'debug') || (t.id === 'char' && (tab === 'shop' || tab === 'ach' || tab === 'dex' || tab === 'equip')) ? 'on' : ''}`, onclick: () => openTab(t.id) },
         ic, h('span', {}, t.label), badge && h('i', { class: 'badge' })));
     }
   }
@@ -1387,6 +1388,7 @@ export function runGame(root, onReset) {
     if (tab === 'settings') sheet.append(settingsTab());
     if (tab === 'debug') sheet.append(debugTab());
     if (tab === 'shop') sheet.append(shopTab());
+    if (tab === 'equip') sheet.append(equipTab());
     if (tab === 'ach') sheet.append(achTab());
     if (tab === 'dex') sheet.append(dexTab());
     if (tab === 'party') sheet.append(raidUI.partyTab());
@@ -2214,9 +2216,7 @@ export function runGame(root, onReset) {
           advBtn(ok));
       })(),
       canRebirth() && h('button', { class: 'btn primary big glow', onclick: doRebirth }, `✦ 환생하기 (+${rebirthGold(st.rebirths)}G · 💎${rebirthGems(st.rebirths)})`),
-      h('div', { class: 'card px-box' },
-        h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, '꾸미기 · 펫'), h('button', { class: 'btn sm primary', onclick: () => openTab('shop') }, '상점 가기')),
-        h('div', { class: 'small' }, `펫: ${cosCache.pet?.name || '없음'} · 무기: ${shopItem(st.inv.equip.weapon)?.name || '기본'} · 오라 색: ${shopItem(st.inv.equip.aura)?.name || '기본'} · 발자국: ${shopItem(st.inv.equip.trail)?.name || '없음'}`)),
+      equipSummary(true),
       h('div', { class: 'row', style: { gap: '6px' } },
         h('button', { class: 'btn', style: { flex: 1 }, onclick: () => openTab('ach') }, `🏆 업적 ${Object.keys(st.ach.got).length}/${ACH.length}`),
         h('button', { class: 'btn', style: { flex: 1 }, onclick: () => openTab('dex') }, `📖 도감 ${Object.keys(st.dex.bosses).length}/${BOSS_DEX.length}`)),
@@ -2263,6 +2263,56 @@ export function runGame(root, onReset) {
   // ── 상점 ────────────────────────────────────────────
   let shopCat = 'pet';
   // 상점 물건 미리보기 (상점·보스 상자 창 공용)
+  // 미리보기: 이미지(🔍)를 누르면 훈련장에서 실제로 어떻게 보이는지
+  function previewThumb(it) {
+    if (it.kind === 'potion') return h('div', { class: 'shop-prev' }, shopPreview(it));
+    return h('div', { class: 'shop-prev zoomable', onclick: (e) => { e.stopPropagation(); openPreview(it); } }, shopPreview(it), h('span', { class: 'zoom-ic' }, '🔍'));
+  }
+  async function openPreview(it) {
+    const st = s();
+    const equip = { weapon: shopItem(st.inv.equip.weapon), aura: shopItem(st.inv.equip.aura), trail: shopItem(st.inv.equip.trail), pet: shopItem(st.inv.equip.pet) };
+    const wrongCls = it.kind === 'weapon' && it.for !== CLASSES[st.cls].attack;
+    if (!wrongCls) equip[it.kind] = it;
+    const canvas = trainingCanvas({ cls: st.cls, gender: st.gender, tier: st.tier, equip, focus: it.kind });
+    await modal({ title: `🔍 ${it.name}`, wide: true, body: h('div', { class: 'center' }, canvas,
+      it.desc ? h('p', { class: 'small' }, it.desc) : null,
+      wrongCls ? h('p', { class: 'small red' }, `${{ melee: '전사·도적', arrow: '궁수', magic: '마법사' }[it.for]} 전용 무기라 지금 직업으로는 들 수 없어요.`) : null,
+      h('p', { class: 'small muted' }, it.kind === 'aura' && !st.tier ? '오라는 1차 전직부터 보여요. (미리보기는 1차 전직 모습)' : it.kind === 'trail' ? '달릴 때 발밑에 나타나요.' : '다른 장비는 지금 장착한 그대로 보여요.')),
+      actions: [{ label: '닫기', value: true }] });
+  }
+  // ── 장비 설정: 보유한 꾸미기 장착·해제 ──
+  let equipCat = 'all';
+  const EQUIP_CATS = [['all', '전체'], ['pet', '펫'], ['weapon', '무기'], ['aura', '오라'], ['trail', '발자국']];
+  function equipTab() {
+    const st = s(); const cls = CLASSES[st.cls];
+    const owned = st.inv.owned.map(shopItem).filter((it) => it && it.kind !== 'potion' && (equipCat === 'all' || it.kind === equipCat));
+    const order = ['pet', 'weapon', 'aura', 'trail'];
+    owned.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (st.inv.equip[b.kind] === b.id) - (st.inv.equip[a.kind] === a.id));
+    const act = (it) => {
+      if (it.kind === 'weapon' && it.for !== cls.attack) return h('span', { class: 'small muted' }, '이 직업은 못 들어요');
+      const on = st.inv.equip[it.kind] === it.id;
+      return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
+    };
+    return h('div', { class: 'tab' },
+      h('div', { class: 'tab-head' }, h('h3', {}, '장비 설정'), h('button', { class: 'btn sm', onclick: () => openTab('char') }, '← 캐릭터')),
+      equipSummary(false),
+      h('div', { class: 'chips' }, EQUIP_CATS.map(([k, l]) => h('button', { class: `chip ${equipCat === k ? 'on' : ''}`, onclick: () => { equipCat = k; refreshTab(); } }, l))),
+      h('p', { class: 'small muted' }, '이미지를 누르면 🔍 미리보기로 실제 모습을 볼 수 있어요.'),
+      owned.length ? h('div', { class: 'shop-list' }, owned.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''}` },
+        previewThumb(it),
+        h('div', { class: 'shop-info' }, h('b', {}, it.name), h('span', { class: 'small muted' }, { pet: '펫', weapon: '무기', aura: '오라', trail: '발자국' }[it.kind])),
+        h('div', { class: 'shop-act' }, act(it)))))
+        : h('div', { class: 'card px-box center' }, h('p', { class: 'small muted' }, '아직 가진 장비가 없어요.'), h('button', { class: 'btn sm primary', onclick: () => openTab('shop') }, '상점 가기')));
+  }
+  // 캐릭터 탭의 장착 요약 (누르면 장비 설정으로)
+  function equipSummary(link = true) {
+    const st = s();
+    const nm = (k) => shopItem(st.inv.equip[k])?.name || (k === 'weapon' ? '기본' : '없음');
+    const cell = (label, k) => h('div', { class: 'eq-cell' }, h('span', { class: 'eq-k' }, label), h('span', { class: 'eq-k' }, ':'), h('span', { class: 'eq-v' }, nm(k)));
+    return h('div', { class: `card px-box eq-card ${link ? 'clickable' : ''}`, onclick: link ? () => openTab('equip') : null },
+      h('div', { class: 'card-head' }, h('b', {}, link ? '🛡 장비 설정' : '지금 장착 중'), link ? h('span', { class: 'small gold' }, '바꾸기 ›') : null),
+      h('div', { class: 'eq-grid' }, cell('펫', 'pet'), cell('무기', 'weapon'), cell('오라 색', 'aura'), cell('발자국', 'trail')));
+  }
   function shopPreview(it) {
     const st = s(); const cls = CLASSES[st.cls];
     if (it.kind === 'pet') return icon(`pet_${it.pet}_0`, 3);
@@ -2293,11 +2343,10 @@ export function runGame(root, onReset) {
           const ok = await modal({ title: '구매할까요?', body: h('p', {}, `${it.name} — `, h('b', { class: 'gold' }, price(it))), actions: [{ label: '취소', value: false }, { label: '구매', value: true, kind: 'primary' }] });
           if (!ok) return;
           const r = buyItem(it.id); if (r.ok && !it.hearts && !it.gems) onSpend(it.price);
-          toast(r.ok ? `${it.name} 장착!` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
+          toast(r.ok ? `${it.name} 구매·장착 완료! (캐릭터 → 장비 설정에서 바꿀 수 있어요)` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
         } }, price(it));
       }
-      const on = st.inv.equip[it.kind] === it.id;
-      return h('button', { class: `btn sm ${on ? '' : 'primary'}`, onclick: () => { equipItem(it.kind, on ? null : it.id); updateHud(); refreshTab(); } }, on ? '해제' : '장착');
+      return h('button', { class: 'btn sm', disabled: true }, st.inv.equip[it.kind] === it.id ? '보유 · 장착 중' : '보유');
     };
     const list = shopCat === 'heart' ? SHOP.filter((it) => it.hearts).sort((a, b) => ['pet', 'aura', 'trail', 'weapon'].indexOf(a.kind) - ['pet', 'aura', 'trail', 'weapon'].indexOf(b.kind) || a.hearts - b.hearts) : shopCat === 'gem' ? SHOP.filter((it) => it.gems).sort((a, b) => ['pet', 'aura', 'trail', 'weapon'].indexOf(a.kind) - ['pet', 'aura', 'trail', 'weapon'].indexOf(b.kind) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0) || a.gems - b.gems)
       : SHOP.filter((it) => it.kind === shopCat && !it.hearts && !it.gems).sort((a, b) => (!!a.drop - !!b.drop) || (a.kind === 'weapon' ? (b.for === cls.attack) - (a.for === cls.attack) : 0));
@@ -2316,7 +2365,7 @@ export function runGame(root, onReset) {
       }[shopCat]),
       shopCat !== 'heart' && shopCat !== 'gem' && shopCat !== 'potion' && h('div', { class: 'small muted' }, '🎁 표시는 보스를 처치할 때 나오는 상자에서만 얻을 수 있어요. 🔒는 레벨이 오르면 열려요.'),
       h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },
-        h('div', { class: 'shop-prev' }, shopPreview(it)),
+        previewThumb(it),
         h('div', { class: 'shop-info' }, h('b', {}, it.name), it.desc && h('span', { class: 'small muted' }, it.desc)),
         h('div', { class: 'shop-act' }, action(it))))),
     );

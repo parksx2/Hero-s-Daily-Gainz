@@ -105,6 +105,19 @@ export function draw(ctx, name, x, y, opt = {}) {
   ctx.restore();
 }
 
+// 전직 무기 오라: 1차부터 무기가 직업 오라색으로 은은하게 빛나고, 단계가 오를수록 강해짐
+// (캔버스 그림자 흐림으로 빛 번짐. pal = 오라 팔레트)
+export function drawWeaponFx(g, name, x, y, opt, tier, pal, t = 0) {
+  if (!tier || !pal) return draw(g, name, x, y, opt);
+  const pulse = 0.75 + 0.25 * Math.sin(t * 4);
+  g.save();
+  g.shadowColor = tier >= 3 ? pal.light : pal.main;
+  g.shadowBlur = (1.5 + tier * 1.5) * pulse * (opt?.glowScale || 1);
+  draw(g, name, x, y, opt);
+  if (tier >= 2) { g.shadowBlur *= 1.8; g.globalAlpha = 0.5 * pulse; draw(g, name, x, y, opt); } // 2차부터 한 겹 더
+  g.restore();
+}
+
 // 그림 위쪽 투명 여백(픽셀) — 머리 꼭대기 위치 (전직 장비 그릴 때)
 const topCache = {};
 export function topPad(name) {
@@ -225,7 +238,7 @@ export function heroCanvas({ body, weapon, tier = 0, auraKey = null, cls = 'warr
   if (spread !== 1) { g.save(); g.translate(fx - 1, 0); g.scale(spread, 1); draw(g, fname, 0, fy, { src }); g.restore(); }
   else draw(g, fname, fx - 1, fy, { src });
   drawGear(g, tier, cls, fname, fx - 1, fy, t, false);
-  if (weapon) draw(g, weapon, fx + 7, fy - 2, { rot: 0.25, anchorY: 0.85 });
+  if (weapon) drawWeaponFx(g, weapon, fx + 7, fy - 2, { rot: 0.25, anchorY: 0.85, glowScale: scale }, tier, pal, t);
   if (pal) drawAuraFront(g, tier, fx, fy, t, pal, cls);
   if (pet) draw(g, `pet_${pet}_0`, fx - 14, fy + 1);
   return c;

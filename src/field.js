@@ -4,7 +4,7 @@
 // - 직업별 일반 공격 모션 2종 + 스킬
 // - 보스 도전 모드: 큰 보스를 운동 시간 동안 계속 공격
 import { vib } from './haptic.js';
-import { anim, draw, frames, footPad, drawGear, tierSrc, tintedSheet, sheet as atlasSheet } from './atlas.js';
+import { anim, draw, frames, footPad, drawGear, tierSrc, drawWeaponFx, tintedSheet, sheet as atlasSheet } from './atlas.js';
 import { auraPalette, drawAuraBack, drawAuraFront, auraParticles, drawParticle, makeTrail } from './aura.js';
 import {
   CLASSES, TIER_AURA, MAPS, bandForLevel, monsterHp, heroDamage, SKILL_EVERY,
@@ -841,13 +841,13 @@ export function createField(canvas, hooks) {
       if (hero.anim === 'slash') rot = -0.9 + k * 2.6;
       else if (hero.anim === 'thrust') { rot = Math.PI / 2; wx = 3 + Math.sin(k * Math.PI) * 8; wy = -8; }
       else if (hero.anim === 'spin') { rot = k * Math.PI * 4; wx = 0; wy = -10; }
-      draw(ctx, wpn, wx + lean, wy, { rot, anchorY: 0.9 });
+      drawWeaponFx(ctx, wpn, wx + lean, wy, { rot, anchorY: 0.9, glowScale: scale }, st.tier, pal, hero.t);
     } else if (cls.attack === 'arrow') {
       const pull = hero.anim === 'shoot' ? -Math.sin(k * Math.PI) * 2 : 0;
-      draw(ctx, wpn, 7 + pull, -6, { anchorY: 0.75 });
+      drawWeaponFx(ctx, wpn, 7 + pull, -6, { anchorY: 0.75, glowScale: scale }, st.tier, pal, hero.t);
     } else {
       const raise = hero.anim === 'cast' ? -Math.sin(k * Math.PI) * 5 : 0;
-      draw(ctx, wpn, 7, -2 + raise, { anchorY: 1, rot: 0.1 });
+      drawWeaponFx(ctx, wpn, 7, -2 + raise, { anchorY: 1, rot: 0.1, glowScale: scale }, st.tier, pal, hero.t);
       if (hero.anim === 'cast') { ctx.fillStyle = st.tier >= 2 ? '#ff6b6b' : '#7cf0a0'; ctx.fillRect(6, -32 + raise, 3, 3); }
     }
     ctx.restore();
