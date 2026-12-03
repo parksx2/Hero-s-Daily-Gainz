@@ -706,8 +706,12 @@ export function runGame(root, onReset) {
     const draft = (p) => (drafts[p] ||= (st.routines[p] || []).map((x) => ({ ...x, v: { ...x.v }, per: x.per ? x.per.map((y) => ({ ...y })) : null })));
     let cardio = isCardioEx('gym', chosen?.name) ? chosen.name : null;
     let cardioMin = 30;
+    let openIdx = -1; // 루틴에서 펼쳐서 고치는 중인 운동 (나머지는 한 줄 요약)
+    const cats = (sp) => Object.entries(exGroups(sp)).filter(([g, l]) => l.length || g === '기타').map(([g]) => g);
+    let cat = chosen?.sport === sport && sport !== 'gym' ? groupOf(sport, chosen.name) : null; // 헬스 말고 다른 종목의 분류 탭
+    st.routinePresets ||= {};
     const body = h('div', { class: 'ex-picker' });
-    const top = h('div', { class: 'ex-top' }), list = h('div', { class: 'ex-scroll' });
+    const top = h('div', { class: 'ex-head' }), list = h('div', { class: 'ex-scroll' });
     let scrollKey = '';
     const exOf = (p) => exGroups('gym')[p] || [];
     const defV = (name) => {
@@ -715,24 +719,34 @@ export function runGame(root, onReset) {
       const last = lastSession('gym', name);
       return Object.fromEntries(fs.filter((f) => f.k !== 'm').map((f) => [f.k, saved?.[f.k] ?? last?.sets[last.sets.length - 1].v[f.k] ?? f.def]));
     };
+    const fmtV = (it) => {
+      const fs = fieldsFor('gym', it.name).filter((f) => f.k !== 'm');
+      const one = (v) => fs.map((f) => `${v[f.k] ?? f.def}${f.unit}`).join('×');
+      return it.per ? `${it.per.map(one).join(' → ')}` : `${one(it.v)} × ${it.sets}세트`;
+    };
     function routineEditor() {
       const items = draft(part);
-      if (!items.length) return h('p', { class: 'small muted r-empty' }, '아래에서 운동을 누르면 순서대로 담겨요. 세트가 끝나면 다음 운동으로 자동으로 넘어가요.');
+      if (!items.length) return h('p', { class: 'small muted r-empty' }, '아래에서 운동을 누르면 순서대로 담겨요. 저장해둔 루틴은 오른쪽 위 「불러오기」로.');
       return h('div', { class: 'routine' }, items.map((it, i) => {
+        const open = openIdx === i;
         const fs = fieldsFor('gym', it.name).filter((f) => f.k !== 'm');
         const num = (val, step, unit, on) => h('span', { class: 'r-num' },
           h('button', { onclick: () => { on(Math.max(0, Math.round((val - step) * 100) / 100)); paint(); } }, '−'),
           h('b', {}, `${val}${unit}`),
           h('button', { onclick: () => { on(Math.round((val + step) * 100) / 100); paint(); } }, '+'));
         const resize = () => { if (it.per) { while (it.per.length < it.sets) it.per.push({ ...(it.per[it.per.length - 1] || it.v) }); it.per.length = it.sets; } };
-        return h('div', { class: 'r-item px-box' },
-          h('div', { class: 'row space' },
-            h('b', { class: 'small' }, `${i + 1}. ${it.name}`),
-            h('span', { class: 'r-ops' },
-              fs.some((f) => f.k === 'w') && h('button', { class: it.per ? 'on' : '', onclick: () => { it.per = it.per ? null : Array.from({ length: it.sets }, () => ({ ...it.v })); paint(); } }, it.per ? '세트별 ✓' : '세트별'),
-              i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); paint(); } }, '▲'),
-              i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); paint(); } }, '▼'),
-              h('button', { onclick: () => { items.splice(i, 1); paint(); } }, '✕'))),
+        const line = h('div', { class: 'r-line', onclick: () => { openIdx = open ? -1 : i; paint(); } },
+          h('b', { class: 'r-name' }, `${i + 1}. ${it.name}`),
+          h('span', { class: 'r-sum' }, fmtV(it)),
+          h('span', { class: 'r-ops' },
+            h('button', { class: open ? 'on' : '', onclick: (e) => { e.stopPropagation(); openIdx = open ? -1 : i; paint(); } }, open ? '접기' : '✎'),
+            h('button', { onclick: (e) => { e.stopPropagation(); items.splice(i, 1); if (openIdx >= items.length) openIdx = -1; paint(); } }, '✕')));
+        if (!open) return h('div', { class: 'r-item compact' }, line);
+        return h('div', { class: 'r-item open px-box' }, line,
+          h('div', { class: 'r-ops r-ops2' },
+            fs.some((f) => f.k === 'w') && h('button', { class: it.per ? 'on' : '', onclick: () => { it.per = it.per ? null : Array.from({ length: it.sets }, () => ({ ...it.v })); paint(); } }, it.per ? '세트별 ✓' : '세트별 무게'),
+            i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); openIdx = i - 1; paint(); } }, '▲ 위로'),
+            i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); openIdx = i + 1; paint(); } }, '▼ 아래로')),
           it.per
             // 세트마다 무게·횟수를 다르게 (예: 40kg×12 → 50kg×10 → 60kg×8)
             ? h('div', {}, h('div', { class: 'r-vals' }, num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, Math.min(10, v)); resize(); })),
@@ -743,6 +757,35 @@ export function runGame(root, onReset) {
               num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, v); })));
       }));
     }
+    // ── 저장해둔 루틴 (부위별 여러 개: 가슴 A, 가슴 B …) ──
+    const copyItems = (items) => items.map((x) => ({ ...x, v: { ...x.v }, per: x.per ? x.per.map((y) => ({ ...y })) : null }));
+    async function savePreset() {
+      const items = draft(part);
+      if (!items.length) return toast('담긴 운동이 없어요');
+      const list = (st.routinePresets[part] ||= []);
+      const input = h('input', { class: 'input', maxlength: 12, value: `${part} ${String.fromCharCode(65 + Math.min(list.length, 25))}`, placeholder: '루틴 이름' });
+      const ok = await modal({ title: '루틴 저장', body: h('div', {}, h('p', { class: 'small muted' }, `${items.map((x) => x.name).join(', ')}`), input),
+        actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
+      const name = input.value.trim();
+      if (!ok || !name) return;
+      const same = list.findIndex((x) => x.name === name);
+      const rec = { name, items: copyItems(items) };
+      if (same >= 0) list[same] = rec; else list.push(rec);
+      store.save(); toast(same >= 0 ? `「${name}」 덮어썼어요` : `「${name}」 저장했어요`, 'good');
+    }
+    async function loadPreset() {
+      const list = (st.routinePresets[part] ||= []);
+      if (!list.length) return toast(`저장된 ${part} 루틴이 없어요. 운동을 담고 「저장」을 눌러보세요`);
+      const box = h('div', { class: 'preset-list' });
+      let close;
+      const paintL = () => { clear(box); if (!list.length) box.append(h('p', { class: 'small muted' }, '저장된 루틴이 없어요'));
+        list.forEach((pr, i) => box.append(h('div', { class: 'preset px-box', onclick: () => { drafts[part] = copyItems(pr.items); openIdx = -1; paint(); toast(`「${pr.name}」 불러왔어요`); close?.(); } },
+          h('div', {}, h('b', {}, pr.name), h('div', { class: 'small muted' }, pr.items.map((x) => x.name).join(' · '))),
+          h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); list.splice(i, 1); store.save(); paintL(); } }, '삭제')))); };
+      paintL();
+      modal({ title: `${part} 루틴 불러오기`, body: box, actions: [{ label: '닫기', value: false }] });
+      close = () => box.closest('.modal-wrap')?.querySelector('.modal-actions .btn')?.click(); // '닫기'를 눌러 정상 종료
+    }
     function paint() {
       // 위(종목·부위 탭)는 고정, 아래 목록만 스크롤. 같은 탭에서 다시 그릴 땐 스크롤 위치 유지
       const key = `${sport}|${part}`; const same = key === scrollKey; scrollKey = key;
@@ -752,15 +795,24 @@ export function runGame(root, onReset) {
       body.querySelectorAll('.ex-chipbox, .routine').forEach((el, i) => { el.scrollTop = keep[i] || 0; });
     }
     function paintInner() {
-      if (ids.length > 1) top.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
+      // 모든 종목 같은 구조: [종목 탭] → [분류 탭] → 목록 칸
+      if (ids.length > 1) top.append(h('div', { class: 'sport-tabs' }, ids.map((id) => h('button', { class: sport === id ? 'on' : '', onclick: () => { sport = id; openIdx = -1; paint(); } }, SPORTS[id].name))));
       if (sport !== 'gym') {
+        const cs = cats(sport);
+        if (!cs.includes(cat)) cat = chosen?.sport === sport ? groupOf(sport, chosen.name) : cs[0];
+        top.append(h('div', { class: 'chips part-tabs' }, cs.map((g) => h('button', { class: `chip ${cat === g ? 'on' : ''}`, onclick: () => { cat = g; paint(); } }, g))));
         list.append(
-          h('div', { class: 'ex-chipbox' }, groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, onRemoved: (n) => { if (chosen?.name === n) chosen = null; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } })),
-          customAdder(sport, { group: chosen?.sport === sport ? groupOf(sport, chosen.name) : '기타', onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
+          h('label', {}, `${cat} (하나 골라주세요)`),
+          exHint(sport),
+          h('div', { class: 'ex-chipbox' }, h('div', { class: 'chips' }, (exGroups(sport)[cat] || []).map((name) => {
+            const n = setsToday(sport, name).length;
+            return exChip(sport, name, { on: chosen?.sport === sport && chosen?.name === name, badge: n ? ` (${n})` : '', onPick: () => { chosen = { sport, name }; paint(); }, onRemoved: (nm) => { if (chosen?.name === nm) chosen = null; paint(); } });
+          }))),
+          customAdder(sport, { group: cat, fixedGroup: true, onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
       // 헬스: 부위 탭
-      top.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, (st.routines[p] || []).length && p !== '유산소' ? ` (${st.routines[p].length})` : ''))));
+      top.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; openIdx = -1; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, draft(p).length && p !== '유산소' ? ` (${draft(p).length})` : ''))));
       const adder = () => customAdder('gym', { group: part, fixedGroup: true, onAdded: (v) => { if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 }); paint(); } });
       if (part === '유산소') {
         list.append(
@@ -778,7 +830,10 @@ export function runGame(root, onReset) {
       }
       const inRoutine = new Set(draft(part).map((x) => x.name));
       list.append(
-        h('label', {}, `${part} 루틴`),
+        h('div', { class: 'r-head' }, h('label', {}, `${part} 루틴`),
+          h('span', { class: 'r-head-ops' },
+            h('button', { class: 'btn sm', onclick: () => loadPreset() }, `📂 불러오기${(st.routinePresets[part] || []).length ? ` (${st.routinePresets[part].length})` : ''}`),
+            h('button', { class: 'btn sm', onclick: () => savePreset() }, '💾 저장'))),
         routineEditor(),
         h('label', {}, `${part} 운동 (누르면 루틴에 추가/빼기)`),
         exHint('gym'),
