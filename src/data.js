@@ -469,10 +469,10 @@ SHOP.push(
   { id: 'd_aura_sunset', kind: 'aura', aura: 'sunset', name: '노을 오라', drop: true, desc: '보스 상자 전용' },
   { id: 'd_aura_ocean', kind: 'aura', aura: 'ocean', name: '심해 오라', drop: true, desc: '보스 상자 전용' },
   // 레이드 첫 토벌 전용 (상점·보스 상자에서는 안 나옴)
-  { id: 'r_aura_infernal', kind: 'aura', aura: 'infernal', name: '업화 오라', drop: true, raid: 'raid30', desc: '레이드 「쌍두 대악마」 첫 토벌 전용' },
-  { id: 'r_aura_kraken', kind: 'aura', aura: 'kraken', name: '심해왕 오라', drop: true, raid: 'raid60', desc: '레이드 「심해의 크라켄 왕」 첫 토벌 전용' },
-  { id: 'r_aura_shogun', kind: 'aura', aura: 'shogun', name: '무사왕 오라', drop: true, raid: 'raid90', desc: '레이드 「불멸의 무사왕」 첫 토벌 전용' },
-  { id: 'r_aura_golden', kind: 'aura', aura: 'golden', name: '황금 대요괴 오라', drop: true, raid: 'raid120', desc: '레이드 「황금 대요괴」 첫 토벌 전용' },
+  { id: 'r_aura_infernal', kind: 'aura', aura: 'infernal', name: '해골왕 오라', drop: true, raid: 'raid30', desc: '레이드 「거대 해골」 첫 토벌 전용' },
+  { id: 'r_aura_kraken', kind: 'aura', aura: 'kraken', name: '폭군 오라', drop: true, raid: 'raid60', desc: '레이드 「폭군 티라노」 첫 토벌 전용' },
+  { id: 'r_aura_shogun', kind: 'aura', aura: 'shogun', name: '거인의 오라', drop: true, raid: 'raid90', desc: '레이드 「외눈 거인 키클롭스」 첫 토벌 전용' },
+  { id: 'r_aura_golden', kind: 'aura', aura: 'golden', name: '황룡 오라', drop: true, raid: 'raid120', desc: '레이드 「고대 황룡」 첫 토벌 전용' },
   { id: 'd_trail_bubble', kind: 'trail', trail: 'bubble', name: '물방울 발자국', drop: true, desc: '보스 상자 전용' },
   { id: 'd_trail_sakura', kind: 'trail', trail: 'sakura', name: '벚꽃잎 발자국', drop: true, desc: '보스 상자 전용' },
   { id: 'd_trail_sparkle', kind: 'trail', trail: 'sparkle', name: '반짝이 발자국', drop: true, desc: '보스 상자 전용' },
@@ -632,13 +632,13 @@ const FLAVOR = {
  "h_w_comet": "혜성의 꼬리를 벼려 만든 검",
  "h_w_wind": "바람을 가르는 활",
  "h_w_sunrise": "새벽빛을 담은 지팡이",
- "r_aura_infernal": "숲의 녹룡을 쓰러뜨린 자의 증표",
- "r_aura_kraken": "심해의 청룡을 쓰러뜨린 자의 증표",
- "r_aura_shogun": "화염의 적룡을 쓰러뜨린 자의 증표",
- "r_aura_golden": "용왕을 쓰러뜨린 자만 두를 수 있는 빛"
+ "r_aura_infernal": "거대 해골을 산산조각 낸 자의 증표",
+ "r_aura_kraken": "폭군 티라노를 굴복시킨 자의 증표",
+ "r_aura_shogun": "키클롭스의 외눈을 감기게 한 자의 증표",
+ "r_aura_golden": "고대 황룡을 쓰러뜨린 자만 두를 수 있는 빛"
 };
 for (const it of SHOP) if (FLAVOR[it.id]) it.desc = FLAVOR[it.id];
-const RAID_ITEM_NAME = {"r_aura_infernal": {"name": "비취룡 오라", "aura": "jade"}, "r_aura_kraken": {"name": "청룡 오라", "aura": "kraken"}, "r_aura_shogun": {"name": "적룡 오라", "aura": "infernal"}, "r_aura_golden": {"name": "황금 용왕 오라", "aura": "golden"}};
+const RAID_ITEM_NAME = {"r_aura_infernal": {"name": "해골왕 오라", "aura": "jade"}, "r_aura_kraken": {"name": "폭군 오라", "aura": "infernal"}, "r_aura_shogun": {"name": "거인의 오라", "aura": "kraken"}, "r_aura_golden": {"name": "황룡 오라", "aura": "golden"}};
 for (const it of SHOP) if (RAID_ITEM_NAME[it.id]) Object.assign(it, RAID_ITEM_NAME[it.id]);
 // 레벨이 올라가야 열리는 상점 물건 (새 보상이 계속 열리게)
 export const SHOP_UNLOCK = {
@@ -685,7 +685,7 @@ export function bossFor(sport, goal) {
   const t = bossTierFor(goal);
   return BOSS_DEX.find((b) => b.sport === sport && b.tier === t) || BOSS_DEX[t];
 }
-export const bossInfo = (id) => BOSS_DEX.find((b) => b.id === id) || (String(id).startsWith('dragon_') ? { id, name: RAIDS.find((r) => r.boss === id)?.name || '용', src: 'na', raid: true } : null);
+export const bossInfo = (id) => BOSS_DEX.find((b) => b.id === id) || (RAIDS.some((r) => r.boss === id) ? { id, name: RAIDS.find((r) => r.boss === id).name, src: 'na', raid: true } : null);
 export const BOSS_FIRST_GOLD = 100; // 보스를 처음 쓰러뜨리면 추가 골드 + 상자 확정
 export const BOSS_DROP_CHANCE = 0.25; // 그 뒤로는 처치할 때마다 25% 확률로 상자 외형
 
@@ -709,10 +709,10 @@ export const HEART = { perTenMin: 1, perKm: 1, perWorkoutMax: 30, stepsPer: 2000
 // hp = 필요 인원 × 시간 × 0.85 (사람·분). 참가자 운동 시간이 그대로 데미지
 // 들어가 있는 동안 보스가 계속 공격 → 내 체력이 줄어요. 정원이 다 차면 70 정도만 깎이고, 인원이 적을수록 빨리 깎여요
 export const RAIDS = [
-  { id: 'raid30', min: 30, need: 2, boss: 'dragon_g', name: '숲의 녹룡', desc: '두 사람이면 충분! 레이드 입문용' },
-  { id: 'raid60', min: 60, need: 2, boss: 'dragon_b', name: '심해의 청룡', desc: '둘이서 한 시간 버텨야 해요' },
-  { id: 'raid90', min: 90, need: 3, boss: 'dragon_r', name: '화염의 적룡', desc: '세 명이 90분, 방심하면 쓰러져요' },
-  { id: 'raid120', min: 120, need: 4, boss: 'dragon_y', name: '황금 용왕', desc: '네 명 풀파티로 두 시간. 최종 보스' },
+  { id: 'raid30', min: 30, need: 2, boss: 'raid_skull', scale: 0.75, name: '거대 해골', desc: '두 사람이면 충분! 레이드 입문용' },
+  { id: 'raid60', min: 60, need: 2, boss: 'raid_trex', scale: 0.75, name: '폭군 티라노', desc: '둘이서 한 시간 버텨야 해요' },
+  { id: 'raid90', min: 90, need: 3, boss: 'raid_cyclope', scale: 0.8, name: '외눈 거인 키클롭스', desc: '세 명이 90분, 방심하면 쓰러져요' },
+  { id: 'raid120', min: 120, need: 4, boss: 'dragon_y', scale: 0.6, name: '고대 황룡', desc: '네 명 풀파티로 두 시간. 최종 보스' },
 ];
 export const RAID_MAX = 4;
 export const raidById = (id) => RAIDS.find((r) => r.id === id);

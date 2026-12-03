@@ -234,7 +234,7 @@ export function runGame(root, onReset) {
         lv: st.lv, cls: st.cls, gender: st.gender, tier: st.tier, dead: st.dead,
         map: st.field.map, meters: st.field.meters, mapKills: st.field.mapKills, obese: obeseCache, cos: cosCache,
         bossMode: (st.raid && !st.raid.finished && st.raid.status === 'in')
-          ? { name: `nb_${(raidById(st.raid.boss) || RAIDS[0]).boss}`, scale: 0.6, raid: true, done: false }
+          ? { name: `nb_${(raidById(st.raid.boss) || RAIDS[0]).boss}`, scale: (raidById(st.raid.boss) || RAIDS[0]).scale || 0.8, raid: true, done: false }
           : b ? { ...bossSprite(b.bossId || bandForLevel(st.lv).boss), done: bossProgress() >= 1 } : null,
       };
     },
@@ -294,13 +294,15 @@ export function runGame(root, onReset) {
   const goldEl = h('span');
   const heartEl = h('span');
   const stageEl = h('span');
-  const huntEl = h('div', { class: 'pill px-box small hunt-pill', onclick: () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) }) });
+  const huntFill = h('i', { class: 'hb-fill' });
+  const huntEl = h('div', { class: 'pill px-box small hunt-pill hud-sub' }, h('span', { class: 'hb-ico hb-xp' }, 'XP'), h('span', { class: 'hb-bar' }, huntFill));
+  huntEl.onclick = () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, h('b', {}, `오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()} / ${HUNT_XP_DAILY_CAP}`)), h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) });
   const chestN = h('b', {});
   const gemEl = h('span');
   // 큰 숫자는 '1.2만'처럼 줄여서 (상단 칸이 넘치지 않게)
   const shortNum = (n) => (n >= 100000000 ? `${Math.floor(n / 10000000) / 10}억` : n >= 10000 ? `${Math.floor(n / 1000) / 10}만` : String(n));
   const chestPill = h('div', { class: 'pill px-box chest-pill hidden', onclick: () => openChestsMenu() }, icon('chest_full_open_anim_f0', 2), chestN);
-  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small' }, stageEl), huntEl, chestPill);
+  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small hud-sub hud-map' }, h('span', { class: 'hb-ico' }, '📍'), stageEl), huntEl, chestPill);
 
   let lastPortraitKey = '';
   // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
@@ -363,9 +365,9 @@ export function runGame(root, onReset) {
     setText(goldEl, shortNum(st.gold));
     setText(heartEl, shortNum(st.hearts || 0));
     const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
-    setText(huntEl, `⚔ XP ${hx}/${HUNT_XP_DAILY_CAP}`); // 한도가 차면 빨갛게만 (자세한 건 누르면)
+    setW(huntFill, `${Math.min(100, (hx / HUNT_XP_DAILY_CAP) * 100)}%`); // 사냥 XP는 작은 게이지로 (숫자는 누르면)
     huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
-    setText(stageEl, st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} · ${Math.floor(st.field.meters)}m`);
+    setText(stageEl, st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} ${Math.floor(st.field.meters)}m`);
     advChip.classList.toggle('hidden', !canAdvance() && !canRebirth());
     setText(advChip, canAdvance() ? '★ 전직 가능!' : '★ 환생 가능!');
     bossBtn.classList.toggle('hidden', !!st.boss);

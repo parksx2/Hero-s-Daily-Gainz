@@ -18,8 +18,8 @@ export const NA_BOSSES = {
   squid_r: { x: 0, y: 833, w: 76, h: 79, n: 4, face: [770, 833] },
   tengu_b: { x: 0, y: 914, w: 68, h: 68, n: 6, face: [770, 914] },
   tengu_r: { x: 0, y: 984, w: 82, h: 82, n: 6, face: [770, 984] },
-  dragon_g: { x: 0, y: 1068, w: 128, h: 96, n: 6, face: [770, 1068] },
-  dragon_b: { x: 0, y: 1166, w: 128, h: 96, n: 6, face: [770, 1166] },
-  dragon_r: { x: 0, y: 1264, w: 128, h: 96, n: 6, face: [770, 1264] },
-  dragon_y: { x: 0, y: 1362, w: 128, h: 96, n: 6, face: [770, 1362] },
+  raid_skull: { x: 0, y: 1068, w: 64, h: 64, n: 4, face: [770, 1068] },
+  raid_trex: { x: 0, y: 1134, w: 64, h: 64, n: 4, face: [770, 1134] },
+  raid_cyclope: { x: 0, y: 1200, w: 64, h: 64, n: 4, face: [770, 1200] },
+  dragon_y: { x: 0, y: 1266, w: 128, h: 96, n: 6, face: [770, 1266] },
 };
