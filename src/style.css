@@ -577,3 +577,21 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 .mem-chip.fight { box-shadow: inset 0 0 0 1px var(--gold); } .mem-chip.fight b { color: var(--gold); }
 .btn.pulse { animation: btnPulse 1.1s ease-in-out infinite; }
 @keyframes btnPulse { 0%,100% { filter: brightness(1); transform: scale(1); } 50% { filter: brightness(1.25); transform: scale(1.06); } }
+/* 숫자 스테퍼: 단위와 + 사이 간격 줄이고, 위 칩과 살짝 띄움 */
+.stepper .unit { min-width: 0; margin: 0 8px 0 2px; }
+.chips + .stepper { margin-top: 8px; }
+/* 설정 창(타이머 등): 항목마다 구분선 + 제목 강조, 설명은 작게 */
+.sec-modal .modal-body > div > label { display: block; color: var(--gold); margin-top: 14px; padding-top: 10px; border-top: 2px dashed #3a2a33; }
+.sec-modal .modal-body > div > p.small.muted { font-size: 11px; line-height: 1.5; margin-top: 4px; }
+.sec-modal .modal-body > div > p.small.muted:first-child { margin-bottom: 2px; }
+.warn-line { color: #ff9b8a; margin-top: 2px; }
+/* 지금 하는 운동(필드 위): 오른쪽 HUD처럼 칸 없이 글자만 → 가볍게 */
+.ex-pick { background: transparent; box-shadow: none; padding: 2px 4px; font-size: 14px;
+  text-shadow: 2px 0 0 #0b0507, -2px 0 0 #0b0507, 0 2px 0 #0b0507, 0 -2px 0 #0b0507, 1px 1px 0 #0b0507, -1px -1px 0 #0b0507, 1px -1px 0 #0b0507, -1px 1px 0 #0b0507; }
+.ex-pick .ex-name { border-bottom: 2px dotted rgba(244,233,216,.55); padding-bottom: 1px; }
+.ex-pick .ex-arrow { text-shadow: inherit; }
+.ex-hist { background: transparent; box-shadow: none; padding: 2px 6px; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.mini-step { background: rgba(20,10,15,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.mini-step button { background: rgba(58,42,51,.7); width: 26px; height: 26px; font-size: 13px; }
+.mini-step input { font-size: 13px; width: 44px; }
+.mini-step .u { font-size: 11px; }

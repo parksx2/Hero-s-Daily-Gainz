@@ -79,9 +79,9 @@ export function bodyGoalForm(b, g, diet) {
     box.append(
       h('label', {}, `목표 몸무게 (지금 ${b.weight}kg)`),
       stepper({ value: g.weight.target, step: 0.5, min: 20, unit: 'kg', onchange: (v) => { g.weight.target = v; } }),
-      h('label', {}, '목표일'),
+      h('label', {}, '목표일 ', h('span', { class: 'gold' }, `· ${due(weeks)}까지`)),
       h('div', { class: 'chips' }, BODY.goalWeeks.map((w) => h('button', { class: `chip ${weeks === w ? 'on' : ''}`, onclick: () => { weeks = w; g._weeks = w; paint(); } }, `${w}주`))),
-      h('p', { class: 'small muted' }, `${due(weeks)}까지 · 목표일이 지나도 못 이루면 '비만' 상태이상`),
+      h('p', { class: 'small muted' }, `목표일이 지나도 못 이루면 '비만' 상태이상에 걸려요`),
     );
     if (b.muscle != null) {
       g.muscle = g.muscle || { target: round1(b.muscle + 1.5) };

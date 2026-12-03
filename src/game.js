@@ -163,8 +163,8 @@ export function runGame(root, onReset) {
   const setRow = h('div', { class: 'set-row' });
   const exBox = h('div', { class: 'ex-box' },
     h('div', { class: 'ex-top' },
-      h('button', { class: 'ex-pick px-box', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')),
-      h('button', { class: 'ex-hist px-box', onclick: () => openLastRecord() }, '📜')),
+      h('button', { class: 'ex-pick', onclick: () => openExercisePicker() }, exLabel, h('span', { class: 'ex-arrow' }, '▼')),
+      h('button', { class: 'ex-hist', onclick: () => openLastRecord() }, '📜')),
     setRow, exSets);
   let setRowKey = '';
   const timerBtn = h('button', { class: 'timer-btn btn', onclick: () => openTimerDialog() }, icon('flask_big_blue', 2), h('span', {}, '타이머 설정'));
@@ -974,7 +974,7 @@ export function runGame(root, onReset) {
     const paint = () => {
       clear(body);
       body.append(
-        h('p', { class: 'small muted' }, '화면 아래 타이머를 탭하면 세트가 시작되고, 다시 탭하면 세트 완료(기록) + 휴식이 시작돼요. 필드를 눌러도 아무 일도 안 일어나요.'),
+        h('p', { class: 'small muted' }, '화면 아래 타이머를 탭하면 세트가 시작되고, 다시 탭하면 세트 완료(기록) + 휴식이 시작돼요.'),
         h('label', {}, '세트 사이 휴식'),
         h('div', { class: 'chips' }, [30, 45, 60, 90, 120, 150, 180, 240].map((v) => h('button', { class: `chip ${sec === v ? 'on' : ''}`, onclick: () => { sec = v; paint(); } }, fmtRest(v)))),
         stepper({ value: sec, step: 5, min: 5, unit: '초', onchange: (v) => { sec = v; } }),
@@ -992,7 +992,7 @@ export function runGame(root, onReset) {
       );
     };
     paint();
-    const ok = await modal({ title: '⏱ 운동 · 휴식 타이머', body, wide: true, actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
+    const ok = await modal({ title: '⏱ 운동 · 휴식 타이머', body, wide: true, cls: 'sec-modal', actions: [{ label: '취소', value: false }, { label: '저장', value: true, kind: 'primary' }] });
     if (!ok) return;
     t.sec = Math.max(5, Math.round(sec));
     if (key) { s().setTime ||= {}; if (sm) s().setTime[key] = sm; else delete s().setTime[key]; }
@@ -1821,7 +1821,8 @@ export function runGame(root, onReset) {
       const r = chReward(chPick.weeks, chPick.target);
       return h('div', { class: 'card px-box ch-card' },
         h('div', { class: 'card-head' }, h('b', {}, '🔥 득근 챌린지')),
-        h('p', { class: 'small' }, '기간과 주간 운동 횟수를 정하고 끝까지 지키면 큰 보상! 한 주라도 못 채우면 실패예요 (광고 보고 한 번은 다시 기회).'),
+        h('p', { class: 'small' }, '기간과 주간 운동 횟수를 정하고 더 큰 보상을 획득하세요!'),
+        h('p', { class: 'small warn-line' }, '❗ 한 주라도 못 채우면 실패예요'),
         h('label', {}, '기간'),
         h('div', { class: 'chips' }, CH_WEEKS.map((w) => h('button', { class: `chip ${chPick.weeks === w ? 'on' : ''}`, onclick: () => { chPick.weeks = w; refreshTab(); } }, w === 12 ? '3개월' : `${w}주`))),
         h('label', {}, '일주일에'),
