@@ -706,6 +706,7 @@ export function runGame(root, onReset) {
     const draft = (p) => (drafts[p] ||= (st.routines[p] || []).map((x) => ({ ...x, v: { ...x.v }, per: x.per ? x.per.map((y) => ({ ...y })) : null })));
     let cardio = isCardioEx('gym', chosen?.name) ? chosen.name : null;
     let cardioMin = 30;
+    let focusIdx = -1; // 다시 그린 뒤 루틴 칸에서 이 운동이 보이게 스크롤
     let openIdx = -1; // 루틴에서 펼쳐서 고치는 중인 운동 (나머지는 한 줄 요약)
     const cats = (sp) => Object.entries(exGroups(sp)).filter(([g, l]) => l.length || g === '기타').map(([g]) => g);
     let cat = chosen?.sport === sport && sport !== 'gym' ? groupOf(sport, chosen.name) : null; // 헬스 말고 다른 종목의 분류 탭
@@ -735,18 +736,18 @@ export function runGame(root, onReset) {
           h('b', {}, `${val}${unit}`),
           h('button', { onclick: () => { on(Math.round((val + step) * 100) / 100); paint(); } }, '+'));
         const resize = () => { if (it.per) { while (it.per.length < it.sets) it.per.push({ ...(it.per[it.per.length - 1] || it.v) }); it.per.length = it.sets; } };
-        const line = h('div', { class: 'r-line', onclick: () => { openIdx = open ? -1 : i; paint(); } },
+        const line = h('div', { class: 'r-line', onclick: () => { openIdx = open ? -1 : i; focusIdx = i; paint(); } },
           h('b', { class: 'r-name' }, `${i + 1}. ${it.name}`),
           !open && h('span', { class: 'r-sum' }, fmtV(it)),
           h('span', { class: 'r-ops' },
-            h('button', { class: open ? 'on' : '', onclick: (e) => { e.stopPropagation(); openIdx = open ? -1 : i; paint(); } }, open ? '접기' : '✎'),
+            h('button', { class: open ? 'on' : '', onclick: (e) => { e.stopPropagation(); openIdx = open ? -1 : i; focusIdx = i; paint(); } }, open ? '접기' : '✎'),
             h('button', { onclick: (e) => { e.stopPropagation(); items.splice(i, 1); if (openIdx >= items.length) openIdx = -1; paint(); } }, '✕')));
         if (!open) return h('div', { class: 'r-item compact' }, line);
         return h('div', { class: 'r-item open px-box' }, line,
           h('div', { class: 'r-ops r-ops2' },
             fs.some((f) => f.k === 'w') && h('button', { class: it.per ? 'on' : '', onclick: () => { it.per = it.per ? null : Array.from({ length: it.sets }, () => ({ ...it.v })); paint(); } }, it.per ? '세트별 ✓' : '세트별 무게'),
-            i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); openIdx = i - 1; paint(); } }, '▲ 위로'),
-            i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); openIdx = i + 1; paint(); } }, '▼ 아래로')),
+            i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); openIdx = i - 1; focusIdx = i - 1; paint(); } }, '▲ 위로'),
+            i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); openIdx = i + 1; focusIdx = i + 1; paint(); } }, '▼ 아래로')),
           it.per
             // 세트마다 무게·횟수를 다르게 (예: 40kg×12 → 50kg×10 → 60kg×8)
             ? h('div', {}, h('div', { class: 'r-vals' }, num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, Math.min(10, v)); resize(); })),
@@ -793,6 +794,11 @@ export function runGame(root, onReset) {
       clear(top); clear(list); clear(body); body.append(top, list);
       paintInner();
       body.querySelectorAll('.ex-chipbox, .routine').forEach((el, i) => { el.scrollTop = keep[i] || 0; });
+      if (focusIdx >= 0) {
+        const r = body.querySelector('.routine'), it = r?.children[focusIdx];
+        if (r && it) { const top = it.offsetTop - r.offsetTop, bot = top + it.offsetHeight; if (bot > r.scrollTop + r.clientHeight) r.scrollTop = bot - r.clientHeight; else if (top < r.scrollTop) r.scrollTop = top; }
+        focusIdx = -1;
+      }
     }
     function paintInner() {
       // 모든 종목 같은 구조: [종목 탭] → [분류 탭] → 목록 칸
@@ -808,12 +814,12 @@ export function runGame(root, onReset) {
             const n = setsToday(sport, name).length;
             return exChip(sport, name, { on: chosen?.sport === sport && chosen?.name === name, badge: n ? ` (${n})` : '', onPick: () => { chosen = { sport, name }; paint(); }, onRemoved: (nm) => { if (chosen?.name === nm) chosen = null; paint(); } });
           }))),
-          customAdder(sport, { group: cat, fixedGroup: true, asButton: true, onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
+          customAdder(sport, { group: cat, fixedGroup: true, onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
       // 헬스: 부위 탭
       top.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; openIdx = -1; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, draft(p).length && p !== '유산소' ? ` (${draft(p).length})` : ''))));
-      const adder = () => customAdder('gym', { group: part, fixedGroup: true, asButton: true, onAdded: (v) => { if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 }); paint(); } });
+      const adder = () => customAdder('gym', { group: part, fixedGroup: true, onAdded: (v) => { if (part === '유산소') cardio = v; else { draft(part).push({ name: v, v: defV(v), sets: 3 }); focusIdx = draft(part).length - 1; } paint(); } });
       if (part === '유산소') {
         list.append(
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
@@ -841,7 +847,7 @@ export function runGame(root, onReset) {
           const n = setsToday('gym', name).length;
           return exChip('gym', name, { on: inRoutine.has(name), badge: n ? ` (${n})` : '', onPick: () => {
             const items = draft(part); const i = items.findIndex((x) => x.name === name);
-            if (i >= 0) items.splice(i, 1); else items.push({ name, v: defV(name), sets: 3 });
+            if (i >= 0) items.splice(i, 1); else { items.push({ name, v: defV(name), sets: 3 }); focusIdx = items.length - 1; }
             paint();
           }, onRemoved: (nm) => { const items = draft(part); const i = items.findIndex((x) => x.name === nm); if (i >= 0) items.splice(i, 1); paint(); } });
         }))),
