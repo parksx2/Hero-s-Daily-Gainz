@@ -1740,7 +1740,7 @@ export function runGame(root, onReset) {
       h('p', {}, `${c.weeks === 12 ? '3개월' : `${c.weeks}주`} 동안 주 ${c.target}회, 끝까지 해냈어요!`),
       h('p', { class: 'gold' }, `💎 +${r.gems} · +${r.gold.toLocaleString()}G`),
       h('p', {}, `${r.chests.map((t) => (t === 3 ? '전설' : '황금')).join(' + ')} 상자를 받았어요. 모험 화면 위 🎁에서 열어보세요!`),
-      h('p', { class: 'small muted' }, '💎는 출시 후 상점에서 꾸미기 아이템에 쓸 수 있어요.')) });
+      h('p', { class: 'small muted' }, '💎는 보석 상점과 전직 재료에 쓸 수 있어요.')) });
     updateHud(); refreshTab();
   }
   setTimeout(() => runChallengeCheck(), 4000);
@@ -2391,7 +2391,6 @@ export function runGame(root, onReset) {
         gem: '💎 보석은 득근 챌린지 성공과 황금·전설 보물상자, 환생에서 모여요.',
         heart: '💗는 유산소 운동과 걸음 수로 모여요. (설정 → 헬스 커넥트 연결)',
       }[shopCat]),
-      shopCat !== 'heart' && shopCat !== 'gem' && shopCat !== 'potion' && h('div', { class: 'small muted' }, '🎁 표시는 보스를 처치할 때 나오는 상자에서만 얻을 수 있어요. 🔒는 레벨이 오르면 열려요.'),
       h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },
         previewThumb(it),
         h('div', { class: 'shop-info' }, h('b', {}, it.name), it.desc && h('span', { class: 'small muted' }, it.desc)),
