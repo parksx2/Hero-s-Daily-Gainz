@@ -560,3 +560,8 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 .modal-wrap:has(.top-modal) { align-items: flex-start; padding-top: 48px; }
 .ex-add-btn { width: 100%; margin-top: 6px; flex: none; }
 .r-item.open .r-name { max-width: none; flex: 1; }
+/* 루틴 끌어서 순서 바꾸기 */
+.ex-scroll .routine { position: relative; }
+.r-grip { flex: none; width: 22px; margin: -5px 0 -5px -4px; align-self: stretch; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; touch-action: none; cursor: grab; user-select: none; }
+.r-item.dragging { position: relative; z-index: 3; opacity: .92; box-shadow: 0 0 0 2px var(--gold), 0 6px 12px rgba(0,0,0,.55); background: #2b1b24; pointer-events: none; }
+.r-drop { position: absolute; left: 0; right: 0; height: 3px; background: var(--gold); z-index: 2; pointer-events: none; }

@@ -725,6 +725,47 @@ export function runGame(root, onReset) {
       const one = (v) => fs.map((f) => `${v[f.k] ?? f.def}${f.unit}`).join('×');
       return it.per ? `${it.per.map(one).join(' → ')}` : `${one(it.v)} × ${it.sets}세트`;
     };
+    // ── 손잡이(≡)를 잡고 끌어서 순서 바꾸기. 루틴 칸 위/아래 끝으로 가면 자동 스크롤 ──
+    function startDrag(e, from) {
+      e.preventDefault(); e.stopPropagation();
+      const box = e.currentTarget.closest('.routine'); if (!box) return;
+      const rows = [...box.children]; const row = rows[from];
+      const grip = e.currentTarget; try { grip.setPointerCapture(e.pointerId); } catch {}
+      const mark = h('div', { class: 'r-drop' }); box.append(mark);
+      const startY = e.clientY, startScroll = box.scrollTop;
+      let y = e.clientY, to = from, raf = 0;
+      row.classList.add('dragging'); vib('light');
+      const place = () => {
+        row.style.transform = `translateY(${y - startY + box.scrollTop - startScroll}px)`;
+        const others = rows.filter((r) => r !== row);
+        to = others.filter((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < y; }).length;
+        const ref = others[to] || null;
+        const br = box.getBoundingClientRect();
+        const lineY = ref ? ref.getBoundingClientRect().top : others[others.length - 1].getBoundingClientRect().bottom;
+        mark.style.top = `${lineY - br.top + box.scrollTop - 2}px`;
+      };
+      const tick = () => { // 끝에 닿아 있으면 계속 스크롤
+        const br = box.getBoundingClientRect(); const edge = 34;
+        const d = y < br.top + edge ? -Math.ceil((br.top + edge - y) / 4) : y > br.bottom - edge ? Math.ceil((y - (br.bottom - edge)) / 4) : 0;
+        if (d) { box.scrollTop += d; place(); }
+        raf = requestAnimationFrame(tick);
+      };
+      const move = (ev) => { y = ev.clientY; place(); };
+      const end = () => {
+        cancelAnimationFrame(raf);
+        grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+        const items = draft(part);
+        if (to !== from) {
+          const openObj = openIdx >= 0 ? items[openIdx] : null;
+          items.splice(to, 0, items.splice(from, 1)[0]);
+          openIdx = openObj ? items.indexOf(openObj) : -1;
+          vib('medium');
+        }
+        focusIdx = to; paint();
+      };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+      place(); raf = requestAnimationFrame(tick);
+    }
     function routineEditor() {
       const items = draft(part);
       if (!items.length) return h('p', { class: 'small muted r-empty' }, '아래에서 운동을 누르면 순서대로 담겨요. 저장해둔 루틴은 오른쪽 위 「불러오기」로.');
@@ -737,6 +778,7 @@ export function runGame(root, onReset) {
           h('button', { onclick: () => { on(Math.round((val + step) * 100) / 100); paint(); } }, '+'));
         const resize = () => { if (it.per) { while (it.per.length < it.sets) it.per.push({ ...(it.per[it.per.length - 1] || it.v) }); it.per.length = it.sets; } };
         const line = h('div', { class: 'r-line', onclick: () => { openIdx = open ? -1 : i; focusIdx = i; paint(); } },
+          items.length > 1 && h('span', { class: 'r-grip', title: '끌어서 순서 바꾸기', onpointerdown: (e) => startDrag(e, i), onclick: (e) => e.stopPropagation() }, '≡'),
           h('b', { class: 'r-name' }, `${i + 1}. ${it.name}`),
           !open && h('span', { class: 'r-sum' }, fmtV(it)),
           h('span', { class: 'r-ops' },
@@ -746,8 +788,7 @@ export function runGame(root, onReset) {
         return h('div', { class: 'r-item open px-box' }, line,
           h('div', { class: 'r-ops r-ops2' },
             fs.some((f) => f.k === 'w') && h('button', { class: it.per ? 'on' : '', onclick: () => { it.per = it.per ? null : Array.from({ length: it.sets }, () => ({ ...it.v })); paint(); } }, it.per ? '세트별 ✓' : '세트별 무게'),
-            i > 0 && h('button', { onclick: () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); openIdx = i - 1; focusIdx = i - 1; paint(); } }, '▲ 위로'),
-            i < items.length - 1 && h('button', { onclick: () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); openIdx = i + 1; focusIdx = i + 1; paint(); } }, '▼ 아래로')),
+            ),
           it.per
             // 세트마다 무게·횟수를 다르게 (예: 40kg×12 → 50kg×10 → 60kg×8)
             ? h('div', {}, h('div', { class: 'r-vals' }, num(it.sets, 1, '세트', (v) => { it.sets = Math.max(1, Math.min(10, v)); resize(); })),
@@ -796,7 +837,7 @@ export function runGame(root, onReset) {
       body.querySelectorAll('.ex-chipbox, .routine').forEach((el, i) => { el.scrollTop = keep[i] || 0; });
       if (focusIdx >= 0) {
         const r = body.querySelector('.routine'), it = r?.children[focusIdx];
-        if (r && it) { const top = it.offsetTop - r.offsetTop, bot = top + it.offsetHeight; if (bot > r.scrollTop + r.clientHeight) r.scrollTop = bot - r.clientHeight; else if (top < r.scrollTop) r.scrollTop = top; }
+        if (r && it) { const top = it.getBoundingClientRect().top - r.getBoundingClientRect().top + r.scrollTop, bot = top + it.offsetHeight; if (bot > r.scrollTop + r.clientHeight) r.scrollTop = bot - r.clientHeight; else if (top < r.scrollTop) r.scrollTop = top; }
         focusIdx = -1;
       }
     }
