@@ -737,10 +737,14 @@ export function runGame(root, onReset) {
       const grip = e.currentTarget; try { grip.setPointerCapture(e.pointerId); } catch {}
       const mark = h('div', { class: 'r-drop' }); box.append(mark);
       const startY = e.clientY, startScroll = box.scrollTop;
+      // 끌기 시작할 때의 스크롤 한계·이동 범위를 고정 (끄는 줄이 칸을 늘려서 끝없이 스크롤되던 문제 방지)
+      const maxScroll = Math.max(0, box.scrollHeight - box.clientHeight);
+      const minDy = -row.offsetTop, maxDy = box.scrollHeight - row.offsetTop - row.offsetHeight;
       let y = e.clientY, to = from, raf = 0;
       row.classList.add('dragging'); vib('light');
       const place = () => {
-        row.style.transform = `translateY(${y - startY + box.scrollTop - startScroll}px)`;
+        const dy = Math.max(minDy, Math.min(maxDy, y - startY + box.scrollTop - startScroll));
+        row.style.transform = `translateY(${dy}px)`;
         const others = rows.filter((r) => r !== row);
         to = others.filter((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < y; }).length;
         const ref = others[to] || null;
@@ -749,9 +753,12 @@ export function runGame(root, onReset) {
         mark.style.top = `${lineY - br.top + box.scrollTop - 2}px`;
       };
       const tick = () => { // 끝에 닿아 있으면 계속 스크롤
-        const br = box.getBoundingClientRect(); const edge = 34;
-        const d = y < br.top + edge ? -Math.ceil((br.top + edge - y) / 4) : y > br.bottom - edge ? Math.ceil((y - (br.bottom - edge)) / 4) : 0;
-        if (d) { box.scrollTop += d; place(); }
+        if (maxScroll > 0) { // 스크롤할 게 있을 때만, 칸 끝 가까이(또는 바깥)에 손가락이 있을 때
+          const br = box.getBoundingClientRect(); const edge = Math.min(28, br.height / 5);
+          const d = y < br.top + edge ? -Math.min(8, Math.ceil((br.top + edge - y) / 4)) : y > br.bottom - edge ? Math.min(8, Math.ceil((y - (br.bottom - edge)) / 4)) : 0;
+          const next = Math.max(0, Math.min(maxScroll, box.scrollTop + d));
+          if (next !== box.scrollTop) { box.scrollTop = next; place(); }
+        }
         raf = requestAnimationFrame(tick);
       };
       const move = (ev) => { y = ev.clientY; place(); };

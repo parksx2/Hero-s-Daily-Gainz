@@ -166,7 +166,7 @@ b { font-family: Galmuri11, monospace; font-weight: bold; }
 
 /* ── 모달 / 토스트 ───────────────────────────────── */
 .modal-wrap { position: fixed; inset: 0; background: rgba(10,4,8,.72); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
-.modal { width: 100%; max-width: 340px; padding: 14px; max-height: 88vh; overflow-y: auto; }
+.modal { width: 100%; max-width: 340px; padding: 14px; max-height: calc(var(--fullh, 100vh) * 0.88); overflow-y: auto; }
 .modal.wide { max-width: 420px; }
 .modal-title { font-family: Galmuri14; font-size: 15px; color: var(--gold); margin-bottom: 8px; display: flex; gap: 6px; align-items: center; }
 .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 12px; }
@@ -563,7 +563,7 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 /* 루틴 끌어서 순서 바꾸기 */
 .ex-scroll .routine { position: relative; }
 .r-grip { flex: none; width: 22px; margin: -5px 0 -5px -4px; align-self: stretch; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; touch-action: none; cursor: grab; user-select: none; }
-.r-item.dragging { position: relative; z-index: 3; opacity: .92; box-shadow: 0 0 0 2px var(--gold), 0 6px 12px rgba(0,0,0,.55); background: #2b1b24; pointer-events: none; }
+.r-item.dragging { position: relative; z-index: 3; opacity: .92; box-shadow: 0 0 0 2px var(--gold), 0 6px 12px rgba(0,0,0,.55); background: #2b1b24; }
 .r-drop { position: absolute; left: 0; right: 0; height: 3px; background: var(--gold); z-index: 2; pointer-events: none; }
 /* 접힌 줄: 요약(무게·횟수·세트)은 항상 다 보이고, 이름이 대신 …으로 줄어듦 */
 .r-line .r-name { flex: 1 1 auto; min-width: 0; max-width: none; }

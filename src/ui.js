@@ -35,6 +35,29 @@ function orderActions(list) {
   const rank = (a) => (a.kind === 'primary' || a.kind === 'danger' ? 0 : (a.value == null || NEG.test(a.label)) ? 2 : 1);
   return [...list].map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([a]) => a);
 }
+// ── 키보드 대응: 안드로이드가 키보드만큼 화면을 줄여도 레이아웃은 그대로 두고, 입력칸이 가려지면 창만 위로 올림 ──
+let fullH = window.innerHeight;
+const setFullH = () => document.documentElement.style.setProperty('--fullh', `${fullH}px`);
+setFullH();
+const baseH = () => Math.max(fullH, window.innerHeight);
+function panForKeyboard() {
+  const el = document.activeElement;
+  const vh = Math.min(window.innerHeight, window.visualViewport?.height || window.innerHeight);
+  if (vh > fullH * 0.85 && window.innerHeight !== fullH) { fullH = window.innerHeight; setFullH(); } // 키보드 없을 때 높이 기억 (회전 등)
+  document.querySelectorAll('.modal-wrap').forEach((w) => {
+    if (!(el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && w.contains(el)) || vh > fullH * 0.85) { w.style.transform = ''; return; }
+    w.style.transform = '';
+    const over = el.getBoundingClientRect().bottom + 14 - vh;
+    if (over > 0) w.style.transform = `translateY(${-Math.round(over)}px)`;
+  });
+}
+if (typeof window !== 'undefined') {
+  const later = () => setTimeout(panForKeyboard, 60);
+  window.visualViewport?.addEventListener('resize', later);
+  window.addEventListener('resize', later);
+  document.addEventListener('focusin', later);
+  document.addEventListener('focusout', () => setTimeout(panForKeyboard, 120));
+}
 export function modal({ title, body, actions = [{ label: '확인', value: true, kind: 'primary' }], icon, dismissable = true, wide = false, cls = '' }) {
   return new Promise((resolve) => {
     const close = (v) => { root.remove(); resolve(v); };
@@ -46,6 +69,8 @@ export function modal({ title, body, actions = [{ label: '확인', value: true, 
     );
     const root = h('div', { class: 'modal-wrap', onclick: (e) => { if (dismissable && e.target === root) close(undefined); } }, box);
     root.style.zIndex = nextZ();
+    // 키보드가 올라와 화면이 줄어도 창 크기·위치는 그대로 (입력칸만 보이게 위로 밀어 올림 → panForKeyboard)
+    root.style.height = `${baseH()}px`; root.style.bottom = 'auto';
     document.body.append(root);
   });
 }
