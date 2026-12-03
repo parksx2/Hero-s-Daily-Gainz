@@ -723,7 +723,11 @@ export function runGame(root, onReset) {
     const fmtV = (it) => {
       const fs = fieldsFor('gym', it.name).filter((f) => f.k !== 'm');
       const one = (v) => fs.map((f) => `${v[f.k] ?? f.def}${f.unit}`).join('×');
-      return it.per ? `${it.per.map(one).join(' → ')}` : `${one(it.v)} × ${it.sets}세트`;
+      if (it.per) { // 세트별: 무게 범위로 짧게 (40~60kg×3세트)
+        const ws = it.per.map((v) => v.w ?? 0); const lo = Math.min(...ws), hi = Math.max(...ws);
+        return `${lo === hi ? lo : `${lo}~${hi}`}kg×${it.per.length}세트`;
+      }
+      return `${one(it.v)}×${it.sets}세트`;
     };
     // ── 손잡이(≡)를 잡고 끌어서 순서 바꾸기. 루틴 칸 위/아래 끝으로 가면 자동 스크롤 ──
     function startDrag(e, from) {
