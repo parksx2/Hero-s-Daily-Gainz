@@ -435,7 +435,10 @@ export function createRaidUI(ctx) {
       R.lastT = now;
       store.save();
     }
-    if (t >= end || R.members.length && R.members.every((m) => ['left', 'dead', 'declined', 'invited', 'done'].includes(m.user_id === R.meId ? R.status : m.status))) finish();
+    // 보스 HP가 0이 되면 시간이 남아 있어도 바로 토벌 성공 (그때 전투 중인 사람이 보상)
+    const slain = teamDamageMin(R) >= raidHp(R);
+    if (slain && t < end) { if (t - slainTry > 10000) { slainTry = t; finish(true); } else paintPanel(); }
+    else if (t >= end || R.members.length && R.members.every((m) => ['left', 'dead', 'declined', 'invited', 'done'].includes(m.user_id === R.meId ? R.status : m.status))) finish();
     else paintPanel();
     updateHud();
   }
@@ -471,7 +474,8 @@ export function createRaidUI(ctx) {
     toast('레이드에서 나왔어요');
     paintPanel(); refreshTab();
   }
-  async function finish() {
+  let slainTry = 0;
+  async function finish(bySlain = false, forceWin = false) {
     const R = s().raid; if (!R || R.finished) return;
     R.finished = true; store.save();
     await syncRaid(true).catch(() => {});
@@ -479,7 +483,8 @@ export function createRaidUI(ctx) {
     const st = await raidState(R.id).catch(() => null);
     if (st) R.members = st.members;
     const total = teamDamageMin({ ...R, finished: false });
-    const win = total >= raidHp(R);
+    const win = forceWin || total >= raidHp(R);
+    if (bySlain && !win && Date.now() < R.startAt + R.min * 60000) { R.finished = false; store.save(); paintPanel(); return; } // 서버 값으로 다시 보니 아직 → 계속 싸움
     const alive = R.status === 'in';
     const party = R.members.filter((m) => ['in', 'done', 'dead', 'left'].includes(m.user_id === R.meId ? R.status : m.status)).length;
     if (R.host === R.meId) setRaid(R.id, { status: win ? 'won' : 'lost' }).catch(() => {});
@@ -541,6 +546,7 @@ export function createRaidUI(ctx) {
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'raids', filter: `id=eq.${id}` }, (p) => {
         if (p.new?.status === 'canceled' && s().raid?.id === id) { toast('방장이 레이드를 취소했어요'); s().raid = null; store.save(); paintPanel(); }
+        if (p.new?.status === 'won' && s().raid?.id === id && !s().raid.finished) finish(true, true); // 다른 파티원 쪽에서 먼저 쓰러뜨림
       })
       .subscribe();
   }
