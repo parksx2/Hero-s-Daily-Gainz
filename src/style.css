@@ -483,11 +483,9 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .hud-right .pill.small { color: #e8dcd0; }
 .hud-right .pill canvas { filter: drop-shadow(1px 0 0 #1a0f14) drop-shadow(-1px 0 0 #1a0f14) drop-shadow(0 1px 0 #1a0f14) drop-shadow(0 -1px 0 #1a0f14); }
 
-/* 재화 아래 보조 정보(위치·사냥XP): 작고 흐리게 + XP는 게이지로 → 글자 나열 느낌 줄이기 */
+/* 재화 아래 보조 정보(위치): 작고 흐리게 */
 .hud-right .hud-sub { font-size: 10px; line-height: 13px; color: #cbbfb3; gap: 3px; padding: 0 2px; }
 .hud-right .hud-map { margin-top: 4px; }
 .hud-sub .hb-ico { font-size: 10px; color: #f0d9a0; }
-.hb-bar { position: relative; width: 46px; height: 5px; background: rgba(26,15,20,0.75); box-shadow: 0 0 0 1px #1a0f14; }
-.hb-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #e0a040; }
-.hunt-pill.capped .hb-fill { background: var(--red); }
-.hud-sub .hb-xp { font-size: 9px; color: #e0a040; letter-spacing: -0.5px; }
+.hunt-prog { position: relative; height: 5px; margin-top: 4px; background: #1a0f14; box-shadow: 0 0 0 1px #3a2a33; }
+.hunt-prog i { position: absolute; left: 0; top: 0; bottom: 0; background: #e0a040; }

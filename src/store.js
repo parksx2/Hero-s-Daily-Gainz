@@ -2,7 +2,7 @@
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
   REVIVE_COST, REVIVE_HP, START_GOLD, xpToNext, graceDays, tierForLevel, jobCost,
-  bindCustomEx, HUNT_XP_DAILY_CAP, killXp, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, rebirthGems, shopItem, CLASSES,
+  bindCustomEx, HUNT_MISSION, BOSS, bossGold, bodyEval, DIET, SHOP_UNLOCK, bossFor, MAX_LV, rebirthGold, rebirthGems, shopItem, CLASSES,
 } from './data.js';
 
 export const SAVE_KEY = 'fitquest.save.v1';
@@ -49,7 +49,7 @@ function migrate(s) {
   s.diet.log = s.diet.log || {};
   s.setInput = s.setInput || {};
   s.routines = s.routines || {};   // 헬스 부위별 마지막 루틴 { 가슴: [{ name, w, r, s, sets }] }
-  s.daily.huntXp = s.daily.huntXp || 0;
+  s.daily.huntKills = s.daily.huntKills || 0;
   s.dev = { dayOffset: 0, minOffset: 0, fakeLocation: false, ...(s.dev || {}) };
   s.inv = { owned: [], potions: {}, ...(s.inv || {}) };
   s.inv.equip = { weapon: null, aura: null, trail: null, pet: null, ...(s.inv.equip || {}) };
@@ -99,7 +99,7 @@ export function createSave({ nickname, cls, gender, sports, body, bodyGoals, die
     version: 1, createdAt: t, nickname, cls, gender,
     lv: 1, xp: 0, tier: 0, hp: HP_MAX, gold: START_GOLD, dead: false,
     sports: sp,
-    daily: { date: today, done: {}, huntXp: 0 },
+    daily: { date: today, done: {}, huntKills: 0 },
     lastWorkoutDay: today, lastDecayCheckDay: today,
     stats: { kills: 0, workouts: 0, attends: 0, goalsCleared: 0 },
     field: { stage: 1, kills: 0, map: 0, meters: 0, mapKills: 0 },
@@ -189,7 +189,7 @@ export function dailyTick() {
   const s = store.s;
   const msgs = [];
   const today = dayKey();
-  if (s.daily.date !== today) s.daily = { date: today, done: {}, huntXp: 0, sets: {} };
+  if (s.daily.date !== today) s.daily = { date: today, done: {}, huntKills: 0, sets: {} };
 
   const t = dayIndex(today);
   const lastW = dayIndex(s.lastWorkoutDay);
@@ -341,9 +341,17 @@ export function setNewGoal(sportId, metricId, goal) {
   return true;
 }
 
-// ── 필드 처치 보상 (사냥 XP는 하루 한도까지만) ─────────────────
-export function huntXpLeft() {
-  return Math.max(0, HUNT_XP_DAILY_CAP - (store.s.daily.huntXp || 0));
+// ── 필드 처치 보상: 골드만. 경험치는 사냥 임무(하루 N마리) 보상으로 ─────────
+export const huntKills = () => store.s.daily.huntKills || 0;
+export const huntReady = () => huntKills() >= HUNT_MISSION.kills && !isDone('hunt');
+export function claimHunt() {
+  const s = store.s;
+  if (s.dead || !huntReady()) return null;
+  s.daily.done.hunt = true;
+  const r = addXp(HUNT_MISSION.xp);
+  pushLog(`사냥 임무 완료 +${r.gained}XP`);
+  store.save();
+  return r;
 }
 export function onKill(elite) {
   const s = store.s;
@@ -352,11 +360,9 @@ export function onKill(elite) {
   s.gold += gold;
   s.stats.kills += 1;
   s.field.kills += 1;
-  const want = killXp(s.lv, elite);
-  const give = Math.min(want, huntXpLeft());
-  s.daily.huntXp = (s.daily.huntXp || 0) + give;
-  const r = addXp(give);
-  return { ...r, gold, capped: give < want };
+  const before = s.daily.huntKills || 0;
+  s.daily.huntKills = before + 1;
+  return { gained: 0, levelUps: 0, gold, huntDone: before + 1 === HUNT_MISSION.kills && !isDone('hunt') };
 }
 
 // ── 보스 도전 (운동 시간) ─────────────────────────────────────

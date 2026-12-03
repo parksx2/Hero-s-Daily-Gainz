@@ -12,8 +12,8 @@ export const REWARD = {
   mobGoldChance: 0.05,                        // 일반 몬스터는 5% 확률로만 1골드 (XP는 killXp() 참고)
 };
 
-// ── 사냥 (운동이 주가 되도록 사냥 경험치는 하루 한도) ─────────
-export const HUNT_XP_DAILY_CAP = 20;   // 하루 사냥으로 얻을 수 있는 최대 XP (= 평소 운동의 절반)
+// ── 사냥: 몬스터는 골드만, 경험치는 '오늘의 사냥 임무'(N마리 → 보상 받기)로 ─────────
+export const HUNT_MISSION = { kills: 20, xp: 20 }; // 하루 한 번 (= 평소 운동의 절반)
 export function killXp(lv, elite) {    // 레벨이 오를수록 강한 몬스터 → 처치 XP 소폭 증가
   const base = 1 + Math.floor(lv / 15); // Lv1~14:1, 15~29:2, 30~44:3 … Lv100:7
   return elite ? base * 3 : base;

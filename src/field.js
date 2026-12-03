@@ -124,8 +124,7 @@ export function createField(canvas, hooks) {
       sfx('kill');
       const r = onKill(m.elite, m.name);
       if (r) {
-        if (r.gained) addFloat(`+${r.gained}XP`, m.x, m.y - 24, '#f7c548');
-        else if (r.capped && !capNotified) { capNotified = true; addFloat('오늘 사냥 XP 한도!', hero.x, hero.y - 34, '#ff9b9b'); }
+        if (r.huntDone) { addFloat('사냥 임무 완료! 미션에서 보상 받기', hero.x, hero.y - 34, '#f7c548'); sfx('coin'); }
         if (r.gold > 0) { coins.push({ x: m.x, y: m.y - 6, vy: -60, life: 0.8, t: 0, gy: m.y - 2 }); addFloat(`+${r.gold}G`, m.x + 8, m.y - 16, '#ffd23d'); sfx('coin'); }
       }
       mapKills++;

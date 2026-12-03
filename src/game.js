@@ -11,14 +11,14 @@ const AURA_DESC = {
 import { createField } from './field.js';
 import {
   SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, EXERCISES, fieldsFor, fmtSet, BODY, DIET, bodyEval, REWARD, GOAL_XP, GOAL_LOCK_DAYS, BOSS, MAPS,
-  REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_XP_DAILY_CAP, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
+  REVIVE_COST, HP_MAX, HP_DECAY_PER_DAY, HUNT_MISSION, ATTEND_RADIUS_M, GPS_TOLERANCE_M,
   xpToNext, tierForLevel, bandForLevel, MAP_CHANGE_METERS, MAP_CHANGE_KILLS,
   MAX_LV, rebirthGold, rebirthGems, raidById, SHOP, SHOP_TABS, shopItem, bossGold,
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
   goalLockLeftMs, revive, advance, advanceCost, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, isRestDay, totalFreq,
-  dayKey, now, pushLog, huntXpLeft, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
+  dayKey, now, pushLog, huntKills, huntReady, claimHunt, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
   statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossStartCardio, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
 } from './store.js';
@@ -294,15 +294,12 @@ export function runGame(root, onReset) {
   const goldEl = h('span');
   const heartEl = h('span');
   const stageEl = h('span');
-  const huntFill = h('i', { class: 'hb-fill' });
-  const huntEl = h('div', { class: 'pill px-box small hunt-pill hud-sub' }, h('span', { class: 'hb-ico hb-xp' }, 'XP'), h('span', { class: 'hb-bar' }, huntFill));
-  huntEl.onclick = () => modal({ title: '사냥 경험치 한도', body: h('div', {}, h('p', {}, h('b', {}, `오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()} / ${HUNT_XP_DAILY_CAP}`)), h('p', {}, `사냥으로 얻는 경험치는 하루 ${HUNT_XP_DAILY_CAP}까지예요.`), h('p', { class: 'small muted' }, '운동이 주인공이라 사냥만으로는 레벨업이 안 되게 막아둔 거예요. 한도를 넘으면 골드만 받고, 자정에 다시 채워져요.')) });
   const chestN = h('b', {});
   const gemEl = h('span');
   // 큰 숫자는 '1.2만'처럼 줄여서 (상단 칸이 넘치지 않게)
   const shortNum = (n) => (n >= 100000000 ? `${Math.floor(n / 10000000) / 10}억` : n >= 10000 ? `${Math.floor(n / 1000) / 10}만` : String(n));
   const chestPill = h('div', { class: 'pill px-box chest-pill hidden', onclick: () => openChestsMenu() }, icon('chest_full_open_anim_f0', 2), chestN);
-  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small hud-sub hud-map' }, h('span', { class: 'hb-ico' }, '📍'), stageEl), huntEl, chestPill);
+  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small hud-sub hud-map' }, h('span', { class: 'hb-ico' }, '📍'), stageEl), chestPill);
 
   let lastPortraitKey = '';
   // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
@@ -364,9 +361,6 @@ export function runGame(root, onReset) {
     setText(xpText, st.lv >= MAX_LV ? (canRebirth() ? 'EXP MAX · 환생 가능!' : 'EXP MAX') : `EXP ${st.xp}/${need}`);
     setText(goldEl, shortNum(st.gold));
     setText(heartEl, shortNum(st.hearts || 0));
-    const hx = HUNT_XP_DAILY_CAP - huntXpLeft();
-    setW(huntFill, `${Math.min(100, (hx / HUNT_XP_DAILY_CAP) * 100)}%`); // 사냥 XP는 작은 게이지로 (숫자는 누르면)
-    huntEl.classList.toggle('capped', hx >= HUNT_XP_DAILY_CAP);
     setText(stageEl, st.boss ? '보스 사냥 중' : `${MAPS[st.field.map % MAPS.length].name} ${Math.floor(st.field.meters)}m`);
     advChip.classList.toggle('hidden', !canAdvance() && !canRebirth());
     setText(advChip, canAdvance() ? '★ 전직 가능!' : '★ 환생 가능!');
@@ -1409,6 +1403,7 @@ export function runGame(root, onReset) {
       if (SPORTS[id].place && sp.place && !isDone(`${id}.attend`)) n++;
       if (!isDone(`${id}.workout`)) n++;
     }
+    if (huntReady()) n++;
     return n;
   }
   function clearableGoals() {
@@ -1509,9 +1504,9 @@ export function runGame(root, onReset) {
       isRestDay(_dayIndex(dayKey())) && h('p', { class: 'small gold' }, '💤 오늘은 휴식일이에요. 쉬어도 체력이 줄지 않아요 (운동하면 그대로 기록돼요).'),
       h('p', { class: `small ${d <= 1 ? 'red' : 'muted'}` },
         d > 0 ? `💡 ${d}일${restDays().length ? '(휴식일 제외)' : ''} 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
-      h('p', { class: 'small muted' }, `⚔ 사냥 경험치 오늘 ${HUNT_XP_DAILY_CAP - huntXpLeft()}/${HUNT_XP_DAILY_CAP} (운동이 주인공이라 사냥은 하루 한도가 있어요)`),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
       streakCard(),
+      huntMissionCard(),
       bodyMissionCard(),
       Object.entries(st.sports).map(([id, sp]) => {
         const S = SPORTS[id];
@@ -1541,6 +1536,23 @@ export function runGame(root, onReset) {
       }),
       h('p', { class: 'muted small center' }, '미션은 매일 자정에 초기화돼요.'),
     );
+  }
+  function huntMissionCard() {
+    const k = Math.min(huntKills(), HUNT_MISSION.kills), done = isDone('hunt'), ready = huntReady();
+    const row = missionRow({
+      title: `몬스터 ${HUNT_MISSION.kills}마리 사냥`, sub: `${k} / ${HUNT_MISSION.kills}마리`,
+      reward: `+${HUNT_MISSION.xp}XP`, done,
+      btn: done ? '완료' : ready ? '보상 받기' : '사냥 중',
+      onclick: () => {
+        if (!ready) return toast('모험 화면에서 용사가 알아서 잡고 있어요');
+        if (s().dead) return toast('쓰러진 상태에선 경험치를 못 받아요. 먼저 부활하세요!', 'bad');
+        const r = claimHunt(); if (!r) return;
+        toast(`사냥 임무 완료! +${r.gained}XP`, 'good'); vib('success'); afterXp(r); updateHud(); refreshTab();
+      },
+    });
+    if (!done && !ready) row.querySelector('button')?.classList.remove('primary');
+    row.querySelector('.mtext')?.append(h('div', { class: 'hunt-prog' }, h('i', { style: { width: `${(k / HUNT_MISSION.kills) * 100}%` } })));
+    return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon('skull', 2), h('b', {}, '오늘의 사냥')), row);
   }
   function bodyMissionCard() {
     const st = s();
@@ -2757,7 +2769,8 @@ export function runGame(root, onReset) {
           act('환생 직전 (Lv.100 최종 전직)', () => { st.lv = MAX_LV; st.xp = 0; st.tier = 3; st.dead = false; if (st.hp <= 0) st.hp = HP_MAX; }),
           ...CLASSES[st.cls].skills.map((n, k) => act(`스킬: ${n}`, () => { tab = 'field'; setTimeout(() => { if (!field.testSkill(k)) toast('근처에 몬스터가 없어요'); }, 400); })),
           act('전직 연출 보기', () => { tab = 'field'; setTimeout(() => field.celebrate(`★ 전직: ${CLASSES[st.cls].titles[Math.max(1, st.tier)]} ★`, Math.max(1, st.tier)), 300); }),
-          act('사냥 한도 리셋', () => { st.daily.huntXp = 0; }),
+          act('사냥 임무 리셋', () => { st.daily.huntKills = 0; delete st.daily.done.hunt; }),
+          act('사냥 +19마리', () => { st.daily.huntKills = (st.daily.huntKills || 0) + 19; }),
           act('오늘 미션 리셋', () => { st.daily.done = {}; }),
         )),
       section('몸 · 상태이상',
@@ -2857,8 +2870,8 @@ export function runGame(root, onReset) {
     if (st.field.mapKills >= MAP_CHANGE_KILLS) field.forceMapChange();
     setTimeout(() => modal({ title: '⚔ 자리를 비운 동안', body: h('div', {},
       h('p', {}, `${Math.round(ms / 60000)}분 동안 혼자 사냥했어요.`),
-      h('p', {}, `몬스터 ${kills}마리${elites ? ` (엘리트 ${elites})` : ''} · `, h('b', { class: 'gold' }, `+${xp}XP · +${gold}G`)),
-      huntXpLeft() <= 0 && h('p', { class: 'small muted' }, `사냥 경험치는 오늘 한도(${HUNT_XP_DAILY_CAP})까지만 받아요.`)) }), 500);
+      h('p', {}, `몬스터 ${kills}마리${elites ? ` (엘리트 ${elites})` : ''} · `, h('b', { class: 'gold' }, `+${gold}G`)),
+      !isDone('hunt') && h('p', { class: 'small muted' }, `오늘의 사냥 ${Math.min(huntKills(), HUNT_MISSION.kills)}/${HUNT_MISSION.kills}${huntReady() ? ' · 미션 탭에서 보상 받기!' : ''}`)) }), 500);
   }
   const seenTimer = setInterval(() => { if (!document.hidden) { s().seenAt = Date.now(); } }, 20000);
   // 클라우드 자동 백업: 앱을 보는 동안 5분마다 (바뀐 게 있을 때만)
