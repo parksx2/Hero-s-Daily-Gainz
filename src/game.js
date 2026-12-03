@@ -717,7 +717,7 @@ export function runGame(root, onReset) {
     };
     function routineEditor() {
       const items = draft(part);
-      if (!items.length) return h('p', { class: 'small muted' }, '아래 운동을 누르면 루틴에 순서대로 담겨요. 무게·횟수·세트를 정해두면 세트가 끝날 때마다 다음 운동으로 자동으로 넘어가요.');
+      if (!items.length) return h('p', { class: 'small muted r-empty' }, '아래에서 운동을 누르면 순서대로 담겨요. 세트가 끝나면 다음 운동으로 자동으로 넘어가요.');
       return h('div', { class: 'routine' }, items.map((it, i) => {
         const fs = fieldsFor('gym', it.name).filter((f) => f.k !== 'm');
         const num = (val, step, unit, on) => h('span', { class: 'r-num' },
@@ -745,16 +745,17 @@ export function runGame(root, onReset) {
     }
     function paint() {
       // 위(종목·부위 탭)는 고정, 아래 목록만 스크롤. 같은 탭에서 다시 그릴 땐 스크롤 위치 유지
-      const key = `${sport}|${part}`; const keep = key === scrollKey ? list.scrollTop : 0; scrollKey = key;
+      const key = `${sport}|${part}`; const same = key === scrollKey; scrollKey = key;
+      const keep = same ? [...body.querySelectorAll('.ex-chipbox, .routine')].map((el) => el.scrollTop) : [];
       clear(top); clear(list); clear(body); body.append(top, list);
       paintInner();
-      list.scrollTop = keep;
+      body.querySelectorAll('.ex-chipbox, .routine').forEach((el, i) => { el.scrollTop = keep[i] || 0; });
     }
     function paintInner() {
       if (ids.length > 1) top.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
       if (sport !== 'gym') {
         list.append(
-          groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, onRemoved: (n) => { if (chosen?.name === n) chosen = null; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } }),
+          h('div', { class: 'ex-chipbox' }, groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, onRemoved: (n) => { if (chosen?.name === n) chosen = null; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } })),
           customAdder(sport, { group: chosen?.sport === sport ? groupOf(sport, chosen.name) : '기타', onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
@@ -765,7 +766,7 @@ export function runGame(root, onReset) {
         list.append(
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
           exHint('gym'),
-          h('div', { class: 'chips' }, exOf(part).map((name) => exChip('gym', name, { on: cardio === name, onPick: () => { cardio = name; paint(); }, onRemoved: (n) => { if (cardio === n) cardio = null; paint(); } }))),
+          h('div', { class: 'ex-chipbox' }, h('div', { class: 'chips' }, exOf(part).map((name) => exChip('gym', name, { on: cardio === name, onPick: () => { cardio = name; paint(); }, onRemoved: (n) => { if (cardio === n) cardio = null; paint(); } })))),
           adder(),
           !!cardio && h('div', {},
             h('label', {}, `${cardio} 시간 = 보스를 잡을 시간`),
@@ -781,14 +782,14 @@ export function runGame(root, onReset) {
         routineEditor(),
         h('label', {}, `${part} 운동 (누르면 루틴에 추가/빼기)`),
         exHint('gym'),
-        h('div', { class: 'chips' }, exOf(part).map((name) => {
+        h('div', { class: 'ex-chipbox' }, h('div', { class: 'chips' }, exOf(part).map((name) => {
           const n = setsToday('gym', name).length;
           return exChip('gym', name, { on: inRoutine.has(name), badge: n ? ` (${n})` : '', onPick: () => {
             const items = draft(part); const i = items.findIndex((x) => x.name === name);
             if (i >= 0) items.splice(i, 1); else items.push({ name, v: defV(name), sets: 3 });
             paint();
           }, onRemoved: (nm) => { const items = draft(part); const i = items.findIndex((x) => x.name === nm); if (i >= 0) items.splice(i, 1); paint(); } });
-        })),
+        }))),
         adder(),
       );
     }
