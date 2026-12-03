@@ -254,15 +254,15 @@ export function daysUntilDecay() {
   return grace() - workGap(dayIndex(s.lastWorkoutDay), dayIndex(dayKey()));
 }
 
-export function revive() {
+export function revive(byAd = false) { // byAd: 골드가 모자랄 때 광고 보고 부활
   const s = store.s;
-  if (!s.dead || s.gold < REVIVE_COST) return false;
-  s.gold -= REVIVE_COST;
+  if (!s.dead || (!byAd && s.gold < REVIVE_COST)) return false;
+  if (!byAd) s.gold -= REVIVE_COST;
   s.dead = false;
   s.deadDay = null;
   s.hp = REVIVE_HP;
   if (bump('revives') >= 5) flagAch('phoenix');
-  pushLog('부활!');
+  pushLog(byAd ? '부활! (광고)' : '부활!');
   store.save();
   return true;
 }

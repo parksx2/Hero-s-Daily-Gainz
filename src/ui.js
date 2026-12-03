@@ -35,10 +35,10 @@ function orderActions(list) {
   const rank = (a) => (a.kind === 'primary' || a.kind === 'danger' ? 0 : (a.value == null || NEG.test(a.label)) ? 2 : 1);
   return [...list].map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([a]) => a);
 }
-export function modal({ title, body, actions = [{ label: '확인', value: true, kind: 'primary' }], icon, dismissable = true, wide = false }) {
+export function modal({ title, body, actions = [{ label: '확인', value: true, kind: 'primary' }], icon, dismissable = true, wide = false, cls = '' }) {
   return new Promise((resolve) => {
     const close = (v) => { root.remove(); resolve(v); };
-    const box = h('div', { class: `modal px-box ${wide ? 'wide' : ''}` },
+    const box = h('div', { class: `modal px-box ${wide ? 'wide' : ''} ${cls}` },
       title && h('div', { class: 'modal-title' }, icon || null, h('span', {}, title)),
       h('div', { class: 'modal-body' }, typeof body === 'string' ? h('p', { html: body }) : body),
       h('div', { class: 'modal-actions' }, orderActions(actions).map((a) =>

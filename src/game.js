@@ -32,7 +32,7 @@ import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
 import { syncWidget } from './widget.js';
 import { createRaidUI } from './raidui.js';
-import { initPush, onPushOpen } from './push.js';
+import { initPush, onPushOpen, pushPref, setPushPref } from './push.js';
 import { getUser, userLabel, signOut, push, pushIfNeeded, lastSyncAt, fetchRemote, deleteAccount } from './cloud.js';
 import { chooseLogin, askConflict } from './cloudui.js';
 import { sfx, playBgm, sound, saveSound, VOLS, previewDotAlert } from './audio.js';
@@ -375,15 +375,24 @@ export function runGame(root, onReset) {
       center.append(h('div', { class: 'dead-box px-box' },
         h('b', { class: 'red' }, '캐릭터가 쓰러졌어요…'),
         h('p', { class: 'small' }, '쓰러진 동안엔 경험치를 얻을 수 없고, 부활하지 않으면 하루가 지날 때마다 레벨이 1씩 떨어져요!'),
-        h('button', { class: `btn ${st.gold >= REVIVE_COST ? 'primary' : ''}`, onclick: doRevive }, '부활 ', icon('coin_anim_f0', 2), ` ${REVIVE_COST}`),
-        st.gold < REVIVE_COST && h('p', { class: 'small muted' }, '골드가 부족해요. 운동 미션을 하면 골드를 받을 수 있어요.'),
+        h('button', { class: `btn ${st.gold >= REVIVE_COST ? 'primary' : ''}`, disabled: st.gold < REVIVE_COST, onclick: doRevive }, '부활 ', icon('coin_anim_f0', 2), ` ${REVIVE_COST}`),
+        st.gold < REVIVE_COST && h('button', { class: 'btn primary', onclick: adRevive }, '📺 광고 보고 부활'),
+        st.gold < REVIVE_COST && h('p', { class: 'small muted' }, '골드가 부족해도 짧은 광고를 보면 바로 일어날 수 있어요.'),
       ));
     }
   }
   const hudTimer = setInterval(updateHud, 300);
 
+  let adBusy = false;
+  async function adRevive() {
+    if (adBusy || !s().dead) return; adBusy = true;
+    try {
+      if (!(await showRewardedAd('부활'))) return toast('광고를 끝까지 보면 부활할 수 있어요');
+      if (revive(true)) { toast('부활했어요! 다시 모험을 떠나요.', 'good'); heroSay('comeback'); updateHud(); refreshTab(); }
+    } finally { adBusy = false; }
+  }
   function doRevive() {
-    if (s().gold < REVIVE_COST) return toast('골드가 부족해요. 미션으로 골드를 모아주세요.');
+    if (s().gold < REVIVE_COST) return adRevive();
     if (revive()) { toast('부활했어요! 다시 모험을 떠나요.', 'good'); updateHud(); refreshTab(); }
   }
 
@@ -700,7 +709,9 @@ export function runGame(root, onReset) {
     const draft = (p) => (drafts[p] ||= (st.routines[p] || []).map((x) => ({ ...x, v: { ...x.v }, per: x.per ? x.per.map((y) => ({ ...y })) : null })));
     let cardio = isCardioEx('gym', chosen?.name) ? chosen.name : null;
     let cardioMin = 30;
-    const body = h('div', {});
+    const body = h('div', { class: 'ex-picker' });
+    const top = h('div', { class: 'ex-top' }), list = h('div', { class: 'ex-scroll' });
+    let scrollKey = '';
     const exOf = (p) => exGroups('gym')[p] || [];
     const defV = (name) => {
       const saved = st.setInput[exKey('gym', name)]; const fs = fieldsFor('gym', name);
@@ -736,19 +747,25 @@ export function runGame(root, onReset) {
       }));
     }
     function paint() {
-      clear(body);
-      if (ids.length > 1) body.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
+      // 위(종목·부위 탭)는 고정, 아래 목록만 스크롤. 같은 탭에서 다시 그릴 땐 스크롤 위치 유지
+      const key = `${sport}|${part}`; const keep = key === scrollKey ? list.scrollTop : 0; scrollKey = key;
+      clear(top); clear(list); clear(body); body.append(top, list);
+      paintInner();
+      list.scrollTop = keep;
+    }
+    function paintInner() {
+      if (ids.length > 1) top.append(h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; paint(); } }, SPORTS[id].name))));
       if (sport !== 'gym') {
-        body.append(
+        list.append(
           groupedChips(sport, { isOn: (name) => chosen?.sport === sport && chosen?.name === name, onPick: (name) => { chosen = { sport, name }; paint(); }, onRemoved: (n) => { if (chosen?.name === n) chosen = null; paint(); }, badge: (name) => { const n = setsToday(sport, name).length; return n ? ` (${n})` : ''; } }),
           customAdder(sport, { group: chosen?.sport === sport ? groupOf(sport, chosen.name) : '기타', onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
       // 헬스: 부위 탭
-      body.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, (st.routines[p] || []).length && p !== '유산소' ? ` (${st.routines[p].length})` : ''))));
+      top.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, (st.routines[p] || []).length && p !== '유산소' ? ` (${st.routines[p].length})` : ''))));
       const adder = () => customAdder('gym', { group: part, fixedGroup: true, onAdded: (v) => { if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 }); paint(); } });
       if (part === '유산소') {
-        body.append(
+        list.append(
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
           exHint('gym'),
           h('div', { class: 'chips' }, exOf(part).map((name) => exChip('gym', name, { on: cardio === name, onPick: () => { cardio = name; paint(); }, onRemoved: (n) => { if (cardio === n) cardio = null; paint(); } }))),
@@ -762,7 +779,7 @@ export function runGame(root, onReset) {
         return;
       }
       const inRoutine = new Set(draft(part).map((x) => x.name));
-      body.append(
+      list.append(
         h('label', {}, `${part} 루틴`),
         routineEditor(),
         h('label', {}, `${part} 운동 (누르면 루틴에 추가/빼기)`),
@@ -780,7 +797,7 @@ export function runGame(root, onReset) {
     }
     paint();
     const isGym = () => sport === 'gym';
-    const ok = await modal({ title: '지금 하는 운동', body, wide: true, actions: [
+    const ok = await modal({ title: '지금 하는 운동', body, wide: true, cls: 'ex-modal', actions: [
       { label: '해제', value: 'clear' }, { label: '취소', value: false }, { label: '시작', value: true, kind: 'primary' }] });
     if (ok === 'clear') { st.current = null; st.routine = null; store.save(); updateRest(); return; }
     if (!ok) return;
@@ -1564,7 +1581,7 @@ export function runGame(root, onReset) {
         h('div', { class: 'mtext' },
           h('b', {}, '오늘의 식단은 잘 지켰나요?'),
           h('div', { class: 'small muted' }, [m.b && `아침 ${m.b}`, m.l && `점심 ${m.l}`, m.d && `저녁 ${m.d}`].filter(Boolean).join(' · ')),
-          h('div', { class: `small ${today === 'missed' ? 'red' : 'gold'}` }, today === 'kept' ? '✔ 지켰어요' : today === 'missed' ? '✖ 못 지킴 → 비만 상태이상' : `지키면 +${DIET.xp}XP · +${DIET.gold}G · 매일 저녁 8시 검사`)),
+          h('div', { class: `small ${today === 'missed' ? 'red' : 'gold'}` }, today === 'kept' ? '✔ 지켰어요' : today === 'missed' ? '✖ 못 지킴 → 비만 상태이상' : `지키면 +${DIET.xp}XP · +${DIET.gold}G`)),
         !today && h('div', { class: 'col' },
           h('button', { class: 'btn sm primary', onclick: () => doDiet(true) }, '지켰어요'),
           h('button', { class: 'btn sm', onclick: () => doDiet(false) }, '못 지켰어요'))));
@@ -1813,7 +1830,7 @@ export function runGame(root, onReset) {
             h('span', { class: `small ${left != null && left < 0 && !g.clearedAt ? 'red' : 'muted'}` }, g.clearedAt ? '' : left == null ? '' : left >= 0 ? `목표일 ${g.dueDay.slice(5).replace('-', '/')} (D-${left})` : `목표일 지남 → 비만 상태이상`),
             action));
       }),
-      st.diet?.on && h('p', { class: 'small muted' }, `🍽 식단 관리 중${st.diet.until ? ` (~${st.diet.until.slice(5).replace('-', '/')})` : ''} · 매일 저녁 8시 검사`),
+      st.diet?.on && h('p', { class: 'small muted' }, `🍽 식단 관리 중${st.diet.until ? ` (~${st.diet.until.slice(5).replace('-', '/')})` : ''}`),
     );
   }
   async function doBodyGoal(k) {
@@ -2397,7 +2414,7 @@ export function runGame(root, onReset) {
         h('div', { class: 'row' }, h('div', { class: 'pill px-box tip-able', onclick: (e) => curTip(e, 'gold') }, icon('coin_anim_f0', 2), h('span', {}, st.gold.toLocaleString())), h('div', { class: 'pill px-box tip-able', onclick: (e) => curTip(e, 'hearts') }, h('span', {}, `💗 ${(st.hearts || 0).toLocaleString()}`)), h('div', { class: 'pill px-box tip-able', onclick: (e) => curTip(e, 'gems') }, h('span', {}, `💎 ${(st.gems || 0).toLocaleString()}`)))),
       h('div', { class: 'chips' }, [...SHOP_TABS, ['heart', '💗 유산소'], ['gem', '💎 보석']].map(([k, l]) => h('button', { class: `chip ${shopCat === k ? 'on' : ''}`, onclick: () => { shopCat = k; refreshTab(); } }, l))),
       h('div', { class: 'small muted' }, {
-        pet: '펫은 옆에서 같이 싸워요. 펫이 잡아도 골드를 받고, 사냥 경험치 하루 한도는 그대로예요.',
+        pet: '펫은 옆에서 같이 싸워요. 펫이 잡은 몬스터도 골드와 오늘의 사냥 마릿수에 들어가요.',
         weapon: `무기 겉모습만 바뀌어요 (공격력은 전직 단계로 정해져요). ${cls.name}용 무기가 위에 있어요.`,
         aura: `오라 색만 바뀌어요. 모양은 직업(${cls.name}: ${AURA_THEME[st.cls]})과 전직 단계로 정해져요${st.tier ? '' : ' — 미리보기는 1차 전직 모습, 실제로는 1차 전직부터 보여요'}.`,
         trail: '달릴 때 발밑에 효과가 생겨요. 미리보기처럼 보여요.',
@@ -2433,7 +2450,9 @@ export function runGame(root, onReset) {
       restDayCard(),
       arriveCard(),
       healthCard(),
+      themeCard(),
       soundCard(),
+      pushCard(),
       h('div', { class: 'card px-box small' },
         h('b', {}, '체력 규칙'),
         h('p', {}, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일${restDays().length ? '(휴식일 제외)' : ''} 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}. 체력이 0이 되면 쓰러지고, ${REVIVE_COST}G로 부활할 수 있어요.`),
@@ -2518,6 +2537,27 @@ export function runGame(root, onReset) {
     );
   }
 
+  function themeCard() {
+    const cur = document.body.classList.contains('theme-light') ? 'light' : 'dark';
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, '🎨 화면 테마')),
+      h('div', { class: 'chips' }, [['dark', '어둡게'], ['light', '밝게 (시험)']].map(([v, l]) => h('button', { class: `chip ${cur === v ? 'on' : ''}`, onclick: () => {
+        document.body.classList.toggle('theme-light', v === 'light');
+        try { localStorage.setItem('fq.theme', v); } catch {}
+        refreshTab();
+      } }, l))));
+  }
+  function pushCard() {
+    const on = pushPref();
+    return h('div', { class: 'card px-box' },
+      h('div', { class: 'card-head' }, h('b', {}, '🔔 푸시 알림')),
+      h('div', { class: 'small' }, '친구 요청 · 레이드 초대 · 레이드 시작 (앱을 꺼둬도 와요)'),
+      h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${on === v ? 'on' : ''}`, onclick: async () => {
+        if (on === v) return;
+        await setPushPref(v); toast(v ? '푸시 알림을 켰어요' : '푸시 알림을 껐어요'); refreshTab();
+      } }, l))),
+      h('div', { class: 'small muted' }, '휴식 타이머 · 식단 · 보스 알림은 폰 안에서 울리는 알림이라 위 알림음 설정을 따라요.'));
+  }
   // ── 계정 (클라우드 백업) ──
   function accountCard() {
     const box = h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, h('b', {}, '☁ 계정 · 백업')), h('p', { class: 'small muted' }, '확인 중…'));
@@ -2841,7 +2881,7 @@ export function runGame(root, onReset) {
 
   // ── 자리를 비운 동안 사냥 (운동 중일 때만) ─────────────
   // 앱을 내리거나 화면을 끄면 그림(필드)은 멈추지만, 운동 타이머가 돌고 있거나 보스 사냥 중이면
-  // 돌아왔을 때 그 시간만큼 사냥한 걸로 정산 (분당 약 5마리, 최대 4시간, 사냥 XP 하루 한도는 그대로)
+  // 돌아왔을 때 그 시간만큼 사냥한 걸로 정산 (분당 약 5마리, 최대 4시간, 오늘의 사냥 마릿수에 포함)
   const AWAY_KILLS_PER_MIN = 5;
   const sessionActive = () => !!s().boss || (s().ws && s().ws.phase !== 'idle');
   function awayHunt() {

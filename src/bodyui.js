@@ -101,7 +101,7 @@ export function bodyGoalForm(b, g, diet) {
         h('label', {}, '식단 관리'),
         h('div', { class: 'chips' }, [[false, '안 할래요'], [true, '할래요']].map(([v, l]) => h('button', { class: `chip ${diet.on === v ? 'on' : ''}`, onclick: () => { diet.on = v; paint(); } }, l))),
       );
-      if (diet.on) box.append(dietForm(diet), h('p', { class: 'small muted' }, `목표일까지 매일 저녁 8시에 "오늘의 식단은 잘 지켰나요?" 알림으로 검사해요. 못 지키거나 답하지 않으면 '비만' 상태이상.`));
+      if (diet.on) box.append(dietForm(diet));
     }
   };
   paint();

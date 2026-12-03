@@ -9,6 +9,7 @@ import { wireAuth, syncCloud } from './cloudui.js';
 import { pushIfNeeded, push } from './cloud.js';
 
 const app = document.getElementById('app');
+try { if (localStorage.getItem('fq.theme') === 'light') document.body.classList.add('theme-light'); } catch {} // 밝은 테마 (시안)
 
 let synced = false;
 function start() {

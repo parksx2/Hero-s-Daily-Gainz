@@ -11,8 +11,17 @@ let token = null;
 let openCb = null;
 export function onPushOpen(fn) { openCb = fn; }
 
+// 설정의 '친구·레이드 알림' 켜기/끄기 (기본 켜짐)
+export const pushPref = () => { try { return localStorage.getItem('fq.push') !== 'off'; } catch { return true; } };
+export async function setPushPref(on) {
+  try { localStorage.setItem('fq.push', on ? 'on' : 'off'); } catch {}
+  if (on) return initPush();
+  await dropPushToken();
+  if (pushEnabled()) { try { await PushNotifications.unregister(); } catch {} } // 이 기기 토큰 자체를 폐기 → 서버가 보내도 안 옴
+  token = null;
+}
 export async function initPush() {
-  if (!pushEnabled()) return;
+  if (!pushEnabled() || !pushPref()) return;
   const u = await getUser().catch(() => null);
   if (!u) return;
   try {
