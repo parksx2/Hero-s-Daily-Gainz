@@ -498,8 +498,8 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 
 /* ── 밝은 테마 (양피지 톤) — body.theme-light ───────────── */
 body.theme-light {
-  --bg: #e8d9b8; --panel: #f7edd6; --panel2: #e9d8b4; --line: #3d2a1e; --hi: #fffaf0;
-  --text: #2e2018; --muted: #7a6350; --gold: #c47f12; --red: #c43c39; --green: #4f9a1f; --well: #eadcbd;
+  --bg: #cdbb96; --panel: #e6d6b4; --panel2: #d6c39c; --line: #3d2a1e; --hi: #f3e7cc;
+  --text: #2b1d15; --muted: #6e5846; --gold: #b06f0c; --red: #b83431; --green: #457f1a; --well: #d8c6a1;
 }
 body.theme-light .px-box { box-shadow:
     0 calc(-1 * var(--b)) 0 0 var(--line), 0 var(--b) 0 0 var(--line),
@@ -525,3 +525,5 @@ body.theme-light .gem-n { color: #1d7fa8; } body.theme-light .heart-n { color: #
 body.theme-light :is(.hud, .hud-right) { --text: #f4e9d8; --line: #0b0507; --muted: #b39ca4; --gold: #f7c548; --well: #140a0f; color: var(--text); }
 body.theme-light .hud :is(.bar, .portrait) { background: #140a0f; }
 body.theme-light .hud .portrait.px-box { background: #2b1b24; }
+.chest-card .row { margin: 0; }
+.chest-bob { display: inline-block; animation: chestBob 1.6s ease-in-out infinite; }

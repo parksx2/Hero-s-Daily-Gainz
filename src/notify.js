@@ -34,6 +34,16 @@ export async function notifyTest(key) {
   return true;
 }
 
+// 설정 > 알림 끄기면 앱이 보내는 폰 알림도 전부 안 보냄 (친구·레이드 푸시와 같은 스위치)
+export const notiOn = () => { try { return localStorage.getItem('fq.push') !== 'off'; } catch { return true; } };
+export async function cancelAllLocal() {
+  if (!native()) return;
+  try {
+    const { notifications } = await LocalNotifications.getPending();
+    if (notifications.length) await LocalNotifications.cancel({ notifications: notifications.map((n) => ({ id: n.id })) });
+    await LocalNotifications.removeAllDeliveredNotifications();
+  } catch (e) { dbg('noti', `알림 정리 실패: ${e.message}`); }
+}
 export const NOTI = { BOSS_LEFT: 101, BOSS_END: 102, REST: 103, DIET: 104, WORK_END: 105, TIMER: 106, ARRIVE: 107, AUTO_END: 108, TEST: 900 };
 
 // ── 알림 버튼 ── (누르면 앱이 열리면서 처리)
@@ -58,6 +68,7 @@ async function ensureActions() {
 export async function initNotiActions() { await ensureActions(); }
 // 계속 떠 있는 알림 (타이머 진행 중 표시용, 소리 없음)
 export async function notifyOngoing(id, title, body, actionTypeId, extra = {}) {
+  if (!notiOn() && id !== NOTI.TEST) return false;
   if (!native()) return;
   try {
     await ensureChannels(); await ensureActions();
@@ -66,6 +77,7 @@ export async function notifyOngoing(id, title, body, actionTypeId, extra = {}) {
 }
 // 버튼이 있는 일반 알림 (소리 있음)
 export async function notifyAction(id, title, body, actionTypeId, extra = {}) {
+  if (!notiOn() && id !== NOTI.TEST) return false;
   if (!native()) return notifyNow(id, title, body);
   try {
     await ensureChannels(); await ensureActions();
@@ -89,6 +101,7 @@ export async function ensureNotifyPermission() {
 }
 
 export async function notifyNow(id, title, body) {
+  if (!notiOn() && id !== NOTI.TEST) return false;
   dbg('noti', `${title} / ${body}`);
   try {
     if (native()) {
@@ -102,6 +115,7 @@ export async function notifyNow(id, title, body) {
 }
 
 export async function notifyAt(id, at, title, body) {
+  if (!notiOn() && id !== NOTI.TEST) return false;
   try {
     if (native()) { await ensureChannels(); await LocalNotifications.schedule({ notifications: [{ id, title, body, channelId: channelId(), schedule: { at: new Date(at), allowWhileIdle: true } }] }); }
     dbg('noti', `예약 ${new Date(at).toLocaleTimeString()} ${title}`);
@@ -114,6 +128,7 @@ export async function cancelNotify(ids) {
 
 // 매일 같은 시각 반복 알림
 export async function notifyDaily(id, hour, minute, title, body) {
+  if (!notiOn() && id !== NOTI.TEST) return false;
   try {
     if (native()) {
       await LocalNotifications.cancel({ notifications: [{ id }] }).catch(() => {});

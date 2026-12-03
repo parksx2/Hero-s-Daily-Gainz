@@ -26,7 +26,7 @@ import { getPosition, withinPlace, locationPermission, distanceM } from './geo.j
 import { pickPlace } from './placePicker.js';
 import { roundTo } from './onboarding.js';
 import { startTracking, stopTracking, scheduleEndNotice, cancelBossNotices, onBossEvent, lastFix, autoCheck, startArrivalWatch, stopArrivalWatch, onArrive, checkArrivalAt, resetArrival, skipArrivalToday } from './boss.js';
-import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, notifyTest, NOTI, onNotiAction, notifyOngoing, initNotiActions } from './notify.js';
+import { ensureNotifyPermission, notifyNow, notifyAt, cancelNotify, notifyDaily, notifyTest, NOTI, onNotiAction, notifyOngoing, initNotiActions, cancelAllLocal } from './notify.js';
 import { bodyInfoForm, bodyGoalForm, dietForm } from './bodyui.js';
 import { getKeys, setKeys } from './config.js';
 import { dbg, getLogs, clearLogs } from './debuglog.js';
@@ -294,12 +294,10 @@ export function runGame(root, onReset) {
   const goldEl = h('span');
   const heartEl = h('span');
   const stageEl = h('span');
-  const chestN = h('b', {});
   const gemEl = h('span');
   // 큰 숫자는 '1.2만'처럼 줄여서 (상단 칸이 넘치지 않게)
   const shortNum = (n) => (n >= 100000000 ? `${Math.floor(n / 10000000) / 10}억` : n >= 10000 ? `${Math.floor(n / 1000) / 10}만` : String(n));
-  const chestPill = h('div', { class: 'pill px-box chest-pill hidden', onclick: () => openChestsMenu() }, icon('chest_full_open_anim_f0', 2), chestN);
-  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small hud-sub hud-map' }, h('span', { class: 'hb-ico' }, '📍'), stageEl), chestPill);
+  topRight.append(h('div', { class: 'pill px-box gold-pill wallet', onclick: () => { onShopClick(); openTab('shop'); } }, h('span', { class: 'w-cur' }, icon('coin_anim_f0', 2), goldEl), h('span', { class: 'w-cur' }, h('i', {}, '💗'), heartEl), h('span', { class: 'w-cur' }, h('i', {}, '💎'), gemEl)), h('div', { class: 'pill px-box small hud-sub hud-map' }, h('span', { class: 'hb-ico' }, '📍'), stageEl));
 
   let lastPortraitKey = '';
   // 홈 화면 위젯 값 (안드로이드). 오늘/이번 주 표시는 위젯 쪽에서 현재 날짜로 다시 계산해요
@@ -319,7 +317,7 @@ export function runGame(root, onReset) {
       };
     }, () => {
       const st = s();
-      const c = heroCanvas({ body: `${CLASSES[st.cls].body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 6, spread: obeseCache ? BODY.spread : 1 });
+      const c = heroCanvas({ body: `${CLASSES[st.cls].body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, pet: cosCache.pet?.pet, scale: 6, spread: obeseCache ? BODY.spread : 1 });
       // 투명 여백을 잘라내서 위젯 칸을 캐릭터가 꽉 채우게
       const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data;
       let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
@@ -339,7 +337,6 @@ export function runGame(root, onReset) {
   function updateHud() {
     const st = s();
     const cls = CLASSES[st.cls];
-    { const n = (st.chests || []).length; chestPill.classList.toggle('hidden', !n); setText(chestN, `×${n}`); }
     setText(gemEl, shortNum(st.gems || 0));
     const ob = isObese();
     obeseCache = ob;
@@ -348,7 +345,7 @@ export function runGame(root, onReset) {
     paintStatus();
     if (key !== lastPortraitKey) {
       lastPortraitKey = key;
-      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, scale: 2, spread: ob ? BODY.spread : 1 }));
+      clear(portrait).append(heroCanvas({ body: `${cls.body}_${st.gender}`, weapon: cosCache.weapon, tier: st.tier, auraKey: cosCache.aura, cls: st.cls, wscale: cosCache.wscale, pet: cosCache.pet?.pet, scale: 2, spread: ob ? BODY.spread : 1 }));
       portrait.classList.toggle('dead', st.dead);
     }
     if (widgetKeyOf(st, key) !== lastWidgetKey) { lastWidgetKey = widgetKeyOf(st, key); pushWidget(key); } // 위젯은 보이는 값이 바뀔 때만
@@ -1224,7 +1221,7 @@ export function runGame(root, onReset) {
       h('p', {}, `${c.why} 보상이에요.`),
       h('p', { class: 'small muted' }, `${GRADE_NAME[c.grade]}${c.streak > 1 ? ` · 🔥 ${c.streak}일 연속` : ''} · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개`)),
       actions: [{ label: '지금 열기', value: true, kind: 'primary' }, { label: '나중에', value: false }] });
-    if (go) await openChestModal(c.id); else { toast('상자는 모험 화면 위 🎁에서 열 수 있어요'); updateHud(); }
+    if (go) await openChestModal(c.id); else { toast('상자는 미션 탭 맨 위에서 열 수 있어요'); updateHud(); paintNav(); }
   }
   // 탭할 때마다 상자가 흔들리며 등급이 올라감(뽑힌 등급까지) → 마지막에 펑!
   async function openChestModal(id) {
@@ -1260,19 +1257,10 @@ export function runGame(root, onReset) {
     };
     stage.addEventListener('click', tap);
     paint();
-    await modal({ title: '🎁 보물상자', wide: true, body: h('div', { class: 'center' }, stage, label, hint, reward,
-      h('button', { class: 'btn sm', onclick: (e) => { e.stopPropagation(); chestOddsModal(c.grade, c.streak); } }, '확률 보기')),
+    await modal({ title: '🎁 보물상자', wide: true, body: h('div', { class: 'center' }, stage, label, hint, reward),
       actions: [{ label: '확인', value: true, kind: 'primary' }] });
     if (!opened) { /* 안 열고 닫아도 보상은 이미 들어감 */ toast(`${CHEST_TIERS[res.tier].name}: +${res.gold}G${res.item ? ` · ${res.item.name}` : ''}`, 'good'); }
     updateHud(); refreshTab();
-  }
-  function chestOddsModal(grade, streak) {
-    const row = (g) => { const o = oddsFor(g, streak); return h('div', { class: 'rep-row' }, h('span', {}, GRADE_NAME[g]), h('b', { class: 'small' }, CHEST_TIERS.map((t, i) => `${t.name.replace(' 상자', '')} ${o[i]}%`).join(' · '))); };
-    return modal({ title: '상자 확률', body: h('div', {},
-      row('verified'), row('timer'),
-      h('p', { class: 'small muted' }, `🔥 연속 운동 ${streak}일 기준이에요. 매일 이어서 운동하면 1일마다 황금 +1%, 전설 +0.5% (최대 10일). 하루 최대 ${CHEST_DAILY_MAX}개.`),
-      h('p', { class: 'small muted' }, '인증된 운동: 헬스장 등 등록한 장소에서 위치로 확인된 보스 사냥, GPS로 300m 이상 달린 러닝. 타이머 운동: 루틴 완료, 헬스 유산소.'),
-      h('p', { class: 'small muted' }, '나무: 골드 · 강철: 골드+물약(가끔 장비) · 황금: 골드+큰 물약+💗+💎2+장비(70%) · 전설: 골드+💗3+💎8+한정 장비')) });
   }
   async function openChestsMenu() {
     const list = s().chests || [];
@@ -1421,6 +1409,7 @@ export function runGame(root, onReset) {
       if (!isDone(`${id}.workout`)) n++;
     }
     if (huntReady()) n++;
+    n += (s().chests || []).length;
     return n;
   }
   function clearableGoals() {
@@ -1510,7 +1499,7 @@ export function runGame(root, onReset) {
       h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
       h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
-        : `종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G. 4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).`));
+        : [`종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G.`, h('br'), '4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).']));
   }
 
   function missionTab() {
@@ -1522,6 +1511,7 @@ export function runGame(root, onReset) {
       h('p', { class: `small ${d <= 1 ? 'red' : 'muted'}` },
         d > 0 ? `💡 ${d}일${restDays().length ? '(휴식일 제외)' : ''} 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
+      chestCard(),
       streakCard(),
       huntMissionCard(),
       bodyMissionCard(),
@@ -1553,6 +1543,15 @@ export function runGame(root, onReset) {
       }),
       h('p', { class: 'muted small center' }, '미션은 매일 자정에 초기화돼요.'),
     );
+  }
+  // 안 연 보물상자: 미션 탭 맨 위 (있을 때만)
+  function chestCard() {
+    const list = s().chests || [];
+    if (!list.length) return null;
+    return h('div', { class: 'card px-box chest-card' },
+      h('div', { class: 'row space' },
+        h('div', { class: 'row' }, h('span', { class: 'chest-bob' }, icon('chest_full_open_anim_f0', 3)), h('div', {}, h('b', {}, `보물상자 ${list.length}개`), h('div', { class: 'small muted' }, '운동 보상으로 받은 상자예요'))),
+        h('button', { class: 'btn sm primary', onclick: () => openChestsMenu() }, '열기')));
   }
   function huntMissionCard() {
     const k = Math.min(huntKills(), HUNT_MISSION.kills), done = isDone('hunt'), ready = huntReady();
@@ -1770,7 +1769,7 @@ export function runGame(root, onReset) {
     await modal({ title: '🏆 득근 챌린지 성공!', body: h('div', { class: 'center' },
       h('p', {}, `${c.weeks === 12 ? '3개월' : `${c.weeks}주`} 동안 주 ${c.target}회, 끝까지 해냈어요!`),
       h('p', { class: 'gold' }, `💎 +${r.gems} · +${r.gold.toLocaleString()}G`),
-      h('p', {}, `${r.chests.map((t) => (t === 3 ? '전설' : '황금')).join(' + ')} 상자를 받았어요. 모험 화면 위 🎁에서 열어보세요!`),
+      h('p', {}, `${r.chests.map((t) => (t === 3 ? '전설' : '황금')).join(' + ')} 상자를 받았어요. 미션 탭 맨 위에서 열어보세요!`),
       h('p', { class: 'small muted' }, '💎는 보석 상점과 전직 재료에 쓸 수 있어요.')) });
     updateHud(); refreshTab();
   }
@@ -2550,11 +2549,13 @@ export function runGame(root, onReset) {
   function pushCard() {
     const on = pushPref();
     return h('div', { class: 'card px-box' },
-      h('div', { class: 'card-head' }, h('b', {}, '🔔 푸시 알림')),
-      h('div', { class: 'small' }, '친구 요청 · 레이드 초대 · 레이드 시작 (앱을 꺼둬도 와요)'),
+      h('div', { class: 'card-head' }, h('b', {}, '🔔 알림')),
       h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${on === v ? 'on' : ''}`, onclick: async () => {
         if (on === v) return;
-        await setPushPref(v); toast(v ? '푸시 알림을 켰어요' : '푸시 알림을 껐어요'); refreshTab();
+        await setPushPref(v);
+        if (v) { await ensureNotifyPermission(); syncDietNotice(); if (s().boss) scheduleEndNotice(); }
+        else await cancelAllLocal();
+        toast(v ? '알림을 켰어요' : '알림을 껐어요'); refreshTab();
       } }, l))));
   }
   // ── 계정 (클라우드 백업) ──
