@@ -581,7 +581,8 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 .stepper .unit { min-width: 0; margin: 0 8px 0 2px; }
 .chips + .stepper { margin-top: 8px; }
 /* 설정 창(타이머 등): 항목마다 구분선 + 제목 강조, 설명은 작게 */
-.sec-modal .modal-body > div > label { display: block; color: var(--gold); margin-top: 14px; padding-top: 10px; border-top: 2px dashed #3a2a33; }
+.sec-modal .modal-body label:not(:first-child), .secs label:not(:first-child) { display: block; color: var(--gold); margin-top: 14px; padding-top: 10px; border-top: 2px dashed #3a2a33; }
+.sec-modal .modal-body label:first-child, .secs label:first-child { color: var(--gold); }
 .sec-modal .modal-body > div > p.small.muted { font-size: 11px; line-height: 1.5; margin-top: 4px; }
 .sec-modal .modal-body > div > p.small.muted:first-child { margin-bottom: 2px; }
 .warn-line { color: #ff9b8a; margin-top: 2px; }
@@ -595,3 +596,10 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 .mini-step button { background: rgba(58,42,51,.7); width: 26px; height: 26px; font-size: 13px; }
 .mini-step input { font-size: 13px; width: 44px; }
 .mini-step .u { font-size: 11px; }
+
+/* 운동 선택 창: 탭 / 루틴 / 운동 목록 사이 구분선 */
+.ex-scroll { border-top: 2px dashed #3a2a33; padding-top: 4px; }
+.ex-scroll > label:not(:first-child) { border-top: 2px dashed #3a2a33; padding-top: 8px; margin-top: 10px; }
+.ex-scroll > .r-head label, .ex-scroll > label { color: var(--gold); }
+.hp-hint { cursor: pointer; }
+.hp-more { color: var(--gold); }

@@ -1630,8 +1630,8 @@ export function runGame(root, onReset) {
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '오늘의 미션'), h('span', { class: 'muted small' }, dayKey().slice(5).replace('-', '/'))),
       isRestDay(_dayIndex(dayKey())) && h('p', { class: 'small gold' }, '💤 오늘은 휴식일이에요. 쉬어도 체력이 줄지 않아요 (운동하면 그대로 기록돼요).'),
-      h('p', { class: `small ${d <= 1 ? 'red' : 'muted'}` },
-        d > 0 ? `💡 ${d}일${restDays().length ? '(휴식일 제외)' : ''} 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`),
+      h('p', { class: `small hp-hint ${d <= 1 ? 'red' : 'muted'}`, onclick: () => hpRulesModal() },
+        d > 0 ? `💡 ${d}일${restDays().length ? '(휴식일 제외)' : ''} 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`, h('span', { class: 'hp-more' }, ' ⓘ')),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
       chestCard(),
       streakCard(),
@@ -1667,6 +1667,18 @@ export function runGame(root, onReset) {
     );
   }
   // 안 연 보물상자: 미션 탭 맨 위 (있을 때만)
+  // 체력 규칙 (미션 탭 💡 줄을 누르면)
+  function hpRulesModal() {
+    const st = s();
+    modal({ title: '❤ 체력 규칙', cls: 'sec-modal', body: h('div', {},
+      h('label', {}, '줄어들 때'),
+      h('p', { class: 'small' }, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일${restDays().length ? '(휴식일 제외)' : ''} 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}.`),
+      h('label', {}, '쓰러지면'),
+      h('p', { class: 'small' }, `체력이 0이 되면 쓰러져요. ${REVIVE_COST}G로 부활하거나, 골드가 모자라면 광고를 보고 부활할 수 있어요.`),
+      h('label', {}, '회복'),
+      h('p', { class: 'small' }, `출석 +${REWARD.attend.hp} · 운동 완료 +${REWARD.workout.hp} · 목표 달성 +${REWARD.goalHp} · 보스 사냥 +${BOSS.hp}`)),
+      actions: [{ label: '확인', value: true, kind: 'primary' }] });
+  }
   function chestCard() {
     const list = s().chests || [];
     if (!list.length) return null;
@@ -1747,7 +1759,7 @@ export function runGame(root, onReset) {
     const st = s();
     if (!st.body) return editBody();
     const g = {}; const diet = { ...st.diet, meals: { ...st.diet.meals } };
-    const ok = await modal({ title: '몸 목표 · 식단', wide: true, body: h('div', {}, bodyGoalForm(st.body, g, diet), h('p', { class: 'small' }, '⚠ 몸 목표도 설정 후 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경·달성할 수 없어요.')),
+    const ok = await modal({ title: '몸 목표 · 식단', wide: true, cls: 'sec-modal', body: h('div', {}, bodyGoalForm(st.body, g, diet), h('p', { class: 'small' }, '⚠ 몸 목표도 설정 후 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경·달성할 수 없어요.')),
       actions: [{ label: '취소', value: false }, { label: '확정', value: true, kind: 'primary' }] });
     if (!ok) return;
     for (const k of ['weight', 'muscle', 'fat']) {
@@ -1819,7 +1831,7 @@ export function runGame(root, onReset) {
     const c = challenge();
     if (!c) {
       const r = chReward(chPick.weeks, chPick.target);
-      return h('div', { class: 'card px-box ch-card' },
+      return h('div', { class: 'card px-box ch-card secs' },
         h('div', { class: 'card-head' }, h('b', {}, '🔥 득근 챌린지')),
         h('p', { class: 'small' }, '기간과 주간 운동 횟수를 정하고 더 큰 보상을 획득하세요!'),
         h('p', { class: 'small warn-line' }, '❗ 한 주라도 못 채우면 실패예요'),
@@ -2575,11 +2587,6 @@ export function runGame(root, onReset) {
       themeCard(),
       soundCard(),
       pushCard(),
-      h('div', { class: 'card px-box small' },
-        h('b', {}, '체력 규칙'),
-        h('p', {}, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일${restDays().length ? '(휴식일 제외)' : ''} 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}. 체력이 0이 되면 쓰러지고, ${REVIVE_COST}G로 부활할 수 있어요.`),
-        h('p', {}, `회복: 출석 +${REWARD.attend.hp}, 운동 완료 +${REWARD.workout.hp}, 목표 달성 +${REWARD.goalHp}, 보스 사냥 +${BOSS.hp}`),
-      ),
       h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
       h('div', { class: 'card px-box small muted' },
         h('b', {}, '크레딧'),

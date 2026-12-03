@@ -32,6 +32,7 @@ export function saveSound() { try { localStorage.setItem(KEY, JSON.stringify(sou
 // Web Audio로 틀면 오디오 포커스를 가져가지 않아서 다른 앱 음악 위에 겹쳐서 나옴.
 // (메모리를 아끼려고 배경음악은 22kHz 전용 오디오로, 지금 곡 하나만 풀어둠)
 let curTrack = null, unlocked = false, hidden = false;
+let startTrack = null, startWall = 0; // 곡이 처음 시작된 시각 (벽시계)
 let bgmCtx = null, bgmGain = null, bgmSrc = null, bgmBuf = null, bgmBufTrack = null, playingTrack = null, loadToken = 0;
 export function playBgm(track) {
   curTrack = track;
@@ -63,7 +64,10 @@ async function applyBgm() {
   bgmSrc = bgmCtx.createBufferSource();
   bgmSrc.buffer = bgmBuf; bgmSrc.loop = true;
   bgmSrc.connect(bgmGain);
-  bgmSrc.start();
+  // 다른 앱에 갔다 와도 곡은 계속 흘러간 것처럼: 같은 곡이면 지난 시간만큼 뒤에서 이어 틂
+  if (startTrack !== want) { startTrack = want; startWall = Date.now(); }
+  const offset = ((Date.now() - startWall) / 1000) % (bgmBuf.duration || 1);
+  bgmSrc.start(0, offset);
   playingTrack = want;
 }
 document.addEventListener('visibilitychange', () => { hidden = document.hidden; applyBgm(); if (!hidden) ctx?.resume?.().catch(() => {}); });
