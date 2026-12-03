@@ -737,7 +737,7 @@ export function runGame(root, onReset) {
         const resize = () => { if (it.per) { while (it.per.length < it.sets) it.per.push({ ...(it.per[it.per.length - 1] || it.v) }); it.per.length = it.sets; } };
         const line = h('div', { class: 'r-line', onclick: () => { openIdx = open ? -1 : i; paint(); } },
           h('b', { class: 'r-name' }, `${i + 1}. ${it.name}`),
-          h('span', { class: 'r-sum' }, fmtV(it)),
+          !open && h('span', { class: 'r-sum' }, fmtV(it)),
           h('span', { class: 'r-ops' },
             h('button', { class: open ? 'on' : '', onclick: (e) => { e.stopPropagation(); openIdx = open ? -1 : i; paint(); } }, open ? '접기' : '✎'),
             h('button', { onclick: (e) => { e.stopPropagation(); items.splice(i, 1); if (openIdx >= items.length) openIdx = -1; paint(); } }, '✕')));
@@ -808,12 +808,12 @@ export function runGame(root, onReset) {
             const n = setsToday(sport, name).length;
             return exChip(sport, name, { on: chosen?.sport === sport && chosen?.name === name, badge: n ? ` (${n})` : '', onPick: () => { chosen = { sport, name }; paint(); }, onRemoved: (nm) => { if (chosen?.name === nm) chosen = null; paint(); } });
           }))),
-          customAdder(sport, { group: cat, fixedGroup: true, onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
+          customAdder(sport, { group: cat, fixedGroup: true, asButton: true, onAdded: (v) => { chosen = { sport, name: v }; paint(); } }));
         return;
       }
       // 헬스: 부위 탭
       top.append(h('div', { class: 'chips part-tabs' }, GYM_PART_LIST.map((p) => h('button', { class: `chip ${part === p ? 'on' : ''}`, onclick: () => { part = p; openIdx = -1; st.ui ||= {}; st.ui.gymPart = p; paint(); } }, p, draft(p).length && p !== '유산소' ? ` (${draft(p).length})` : ''))));
-      const adder = () => customAdder('gym', { group: part, fixedGroup: true, onAdded: (v) => { if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 }); paint(); } });
+      const adder = () => customAdder('gym', { group: part, fixedGroup: true, asButton: true, onAdded: (v) => { if (part === '유산소') cardio = v; else draft(part).push({ name: v, v: defV(v), sets: 3 }); paint(); } });
       if (part === '유산소') {
         list.append(
           h('p', { class: 'small muted' }, '유산소를 고르면 유산소 보스와 싸워요. 위치 대신 시간만 재고, 시간을 다 채워 보스를 잡으면 💗를 받아요.'),
@@ -848,6 +848,8 @@ export function runGame(root, onReset) {
         adder(),
       );
     }
+    // 창 높이를 연 순간의 화면 기준으로 고정 (키보드가 올라와 화면이 줄어도 안 찌그러지게)
+    body.style.height = `${Math.min(540, Math.round(window.innerHeight * 0.88 - 110))}px`;
     paint();
     const isGym = () => sport === 'gym';
     const ok = await modal({ title: '지금 하는 운동', body, wide: true, cls: 'ex-modal', actions: [
@@ -1160,7 +1162,13 @@ export function runGame(root, onReset) {
       h('div', { class: 'small muted ex-g' }, g),
       h('div', { class: 'chips' }, list.map((name) => exChip(sport, name, { on: isOn?.(name), onPick, badge: badge?.(name), onRemoved }))))));
   }
-  function customAdder(sport, { group, onAdded, fixedGroup = false } = {}) {
+  function customAdder(sport, { group, onAdded, fixedGroup = false, asButton = false } = {}) {
+    // asButton: 운동 선택 창 안에서는 입력칸 대신 버튼 → 위쪽에 뜨는 작은 창에서 입력 (키보드가 올라와도 큰 창이 안 밀리게)
+    if (asButton) return h('button', { class: 'btn sm ex-add-btn', onclick: async () => {
+      const inner = customAdder(sport, { group, fixedGroup, onAdded: (v, g) => { onAdded?.(v, g); inner.closest('.modal-wrap')?.querySelector('.modal-actions .btn')?.click(); } });
+      setTimeout(() => inner.querySelector('input')?.focus(), 60);
+      await modal({ title: `직접 추가 · ${fixedGroup ? group : SPORTS[sport].name}`, body: inner, cls: 'top-modal', actions: [{ label: '닫기', value: false }] });
+    } }, '＋ 목록에 없는 운동 직접 추가');
     const gs = groupList(sport).filter((g) => !(sport === 'gym' && g === '유산소' && !fixedGroup));
     let g = group && groupList(sport).includes(group) ? group : '기타';
     const input = h('input', { class: 'input', placeholder: '직접 추가 (운동 이름)', maxlength: 16 });

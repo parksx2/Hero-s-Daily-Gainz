@@ -557,3 +557,6 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 .preset-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
 .preset { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; cursor: pointer; }
 .preset .small { margin-top: 2px; }
+.modal-wrap:has(.top-modal) { align-items: flex-start; padding-top: 48px; }
+.ex-add-btn { width: 100%; margin-top: 6px; flex: none; }
+.r-item.open .r-name { max-width: none; flex: 1; }
