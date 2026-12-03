@@ -97,8 +97,9 @@ export async function startTracking() {
   }
   if (native()) {
     watcherId = await BackgroundGeolocation.addWatcher({
-      backgroundTitle: '용사는 오늘도 득근 중 · 보스 사냥 중',
-      backgroundMessage: b.mode === 'move' ? '달린 거리와 시간을 기록하고 있어요' : `${b.place.name}에서 운동 중인지 확인하고 있어요`,
+      // 이 알림은 안드로이드 위치 추적용 고정 알림이라 내용을 갱신할 수 없음 → 짧게 (메시지가 비면 백그라운드 추적이 꺼져서 한 줄은 필요)
+      backgroundTitle: '용사는 오늘도 득근 중',
+      backgroundMessage: '⚔ 보스 사냥 중',
       requestPermissions: true, stale: false, distanceFilter: b.mode === 'move' ? 5 : 0,
     }, (loc, err) => {
       if (err) { dbg('boss', `위치 오류 ${err.code || err.message}`); if (err.code === 'NOT_AUTHORIZED') listener?.({ type: 'noperm' }); return; }

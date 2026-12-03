@@ -2555,8 +2555,7 @@ export function runGame(root, onReset) {
       h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${on === v ? 'on' : ''}`, onclick: async () => {
         if (on === v) return;
         await setPushPref(v); toast(v ? '푸시 알림을 켰어요' : '푸시 알림을 껐어요'); refreshTab();
-      } }, l))),
-      h('div', { class: 'small muted' }, '휴식 타이머 · 식단 · 보스 알림은 폰 안에서 울리는 알림이라 위 알림음 설정을 따라요.'));
+      } }, l))));
   }
   // ── 계정 (클라우드 백업) ──
   function accountCard() {
