@@ -12,9 +12,12 @@ import { shareKakao, shareOther, copyLink } from './share.js';
 import { App } from '@capacitor/app';
 import { INVITE_HOST } from './config.js';
 import { setFlag, addHearts } from './progress.js';
+import { vib } from './haptic.js';
 
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const nameOf = (m) => m?.profile?.nickname || '용사';
+// 참가자 칩: [아이콘, 색 클래스, 글자]
+const MEM_ST = { invited: ['⏳', 'wait', '대기'], accepted: ['✅', 'ok', '참가'], declined: ['✕', 'no', '거절'], in: ['⚔', 'fight', '전투 중'], left: ['↩', 'wait', '퇴장'], dead: ['💀', 'no', '쓰러짐'], done: ['🏁', 'ok', '완료'] };
 const ST_KO = { invited: '초대받음', accepted: '참가 예정', declined: '거절', in: '전투 중', left: '퇴장', dead: '쓰러짐', done: '완료' };
 
 export function createRaidUI(ctx) {
@@ -60,7 +63,7 @@ export function createRaidUI(ctx) {
   function prefetch() {
     if (inflight) return inflight;
     inflight = Promise.all([ensureProfile(), listFriends(), myRaids()])
-      .then(([me, fr, raids]) => { cache = { raids, friends: fr, at: Date.now() }; return [me, fr, raids]; })
+      .then(([me, fr, raids]) => { cache = { raids, friends: fr, at: Date.now() }; watchParty(raids); return [me, fr, raids]; })
       .finally(() => { inflight = null; });
     return inflight;
   }
@@ -143,7 +146,7 @@ export function createRaidUI(ctx) {
     const acts = [];
     if (r.myStatus === 'invited') acts.push(h('button', { class: 'btn sm primary', onclick: () => respond(r, true) }, '수락'), h('button', { class: 'btn sm', onclick: () => respond(r, false) }, '거절'));
     if (host && r.status === 'recruit') {
-      acts.push(h('button', { class: 'btn sm primary', onclick: () => hostStart(r, def, joined) }, '토벌 시작'),
+      acts.push(h('button', { class: `btn sm primary ${joined >= r.need ? 'pulse' : ''}`, onclick: () => hostStart(r, def, joined) }, joined >= r.need ? '⚔ 토벌 시작!' : '토벌 시작'),
         h('button', { class: 'btn sm', onclick: async () => { await setRaid(r.id, { status: 'canceled' }); toast('레이드를 취소했어요'); refreshTab(); } }, '취소'));
     }
     if (active && ['accepted', 'in', 'left'].includes(r.myStatus) && s().raid?.id !== r.id && Date.now() < end) acts.push(h('button', { class: 'btn sm primary', onclick: () => enterRaid(r) }, r.myStatus === 'left' ? '재입장' : '입장'));
@@ -155,7 +158,8 @@ export function createRaidUI(ctx) {
       h('div', { class: 'row' }, h('div', { class: 'boss-face sm' }, bossFace(def.boss, 1)),
         h('div', { class: 'grow' },
           h('b', {}, `${def.name}`), h('p', { class: 'small' }, `${r.minutes}분 · 필요 ${r.need}명 · `, active && Date.now() >= end ? '끝났어요' : active ? h('span', {}, '진행 중 (남은 ', h('span', { class: 'raid-left', 'data-end': String(end) }, mmss(end - Date.now())), ')') : `모집 중 (${joined}/${r.need})`),
-          h('p', { class: 'small muted' }, r.members.map((m) => `${nameOf(m)}${m.user_id === r.host ? '👑' : ''} ${ST_KO[m.status] || m.status}`).join(' · ')))),
+          h('div', { class: 'mem-chips' }, r.members.map((m) => { const [ic, cl, tx] = MEM_ST[m.status] || ['', '', m.status];
+            return h('span', { class: `mem-chip ${cl}` }, `${nameOf(m)}${m.user_id === r.host ? '👑' : ''}${m.user_id === r.me ? '(나)' : ''} `, h('b', {}, `${ic} ${tx}`)); })))),
       acts.length ? h('div', { class: 'row wrap' }, acts) : null);
   }
 
@@ -177,7 +181,7 @@ export function createRaidUI(ctx) {
   }
   async function busyCheck(exceptId) {
     let raids = cache.raids;
-    try { raids = await myRaids(); cache.raids = raids; } catch {}
+    try { raids = await myRaids(); cache.raids = raids; watchParty(raids); } catch {}
     const b = busyRaid(raids, exceptId);
     if (b) toast(`이미 참가 중인 레이드가 있어요 (${(raidById(b.boss) || RAIDS[0]).name}). 끝나거나 나간 뒤에 할 수 있어요`, 'bad');
     return !!b;
@@ -519,7 +523,7 @@ export function createRaidUI(ctx) {
   }
 
   // ── 실시간: 파티원 상태가 바뀌면 바로 반영 (Supabase Realtime). 안 되면 10초마다 맞추는 걸로 버팀 ──
-  let raidCh = null, meCh = null, chRaidId = null;
+  let raidCh = null, meCh = null, chRaidId = null, partyCh = null, partyKey = '';
   function watchRaid() {
     const R = s().raid;
     const id = R && !R.finished ? R.id : null;
@@ -540,6 +544,49 @@ export function createRaidUI(ctx) {
       })
       .subscribe();
   }
+  // ── 내가 방장이거나 참가하기로 한 '모집 중' 레이드: 다른 사람의 수락·거절·참가를 실시간으로 ──
+  function watchParty(raids) {
+    const ids = (raids || []).filter((r) => r.status === 'recruit' && (r.host === r.me || r.myStatus === 'accepted')).map((r) => r.id).sort();
+    const key = ids.join(',');
+    if (key === partyKey) return;
+    if (partyCh) { sb.removeChannel(partyCh); partyCh = null; }
+    partyKey = key;
+    if (!ids.length) return;
+    partyCh = sb.channel(`party-${ids[0].slice(0, 8)}-${ids.length}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'raid_members', filter: `raid_id=in.(${ids.join(',')})` }, (p) => {
+        const row = p.new; if (!row?.user_id) return;
+        const r0 = cache.raids.find((r) => r.id === row.raid_id); if (!r0 || row.user_id === r0.me) return;
+        const before = r0.members.find((m) => m.user_id === row.user_id)?.status;
+        if (before === row.status) return; // 상태가 그대로면(진행 기록 갱신 등) 무시
+        clearTimeout(partyDiffT); partyDiffT = setTimeout(partyDiff, 400); // 이름까지 받아오려고 한 번 새로 읽고 비교
+      })
+      .subscribe();
+  }
+  let partyDiffT = 0;
+  async function partyDiff() {
+    const old = cache.raids;
+    let raids; try { raids = await myRaids(); } catch { return; }
+    cache.raids = raids;
+    for (const r of raids) {
+      const o = old.find((x) => x.id === r.id); if (!o || r.status !== 'recruit') continue;
+      const def = raidById(r.boss) || RAIDS[0];
+      const joined = r.members.filter((m) => ['accepted', 'in'].includes(m.status)).length;
+      for (const m of r.members) {
+        if (m.user_id === r.me) continue;
+        const was = o.members.find((x) => x.user_id === m.user_id)?.status;
+        if (was === m.status) continue;
+        if (m.status === 'accepted') {
+          const full = joined >= r.need;
+          toast(full && r.host === r.me ? `✅ ${nameOf(m)}님 참가! 인원이 다 모였어요 (${joined}/${r.need}) · 토벌을 시작하세요` : `✅ ${nameOf(m)}님이 「${def.name}」에 참가해요 (${joined}/${r.need})`, 'good');
+          vib(full ? 'success' : 'medium');
+        } else if (m.status === 'declined') {
+          toast(`${nameOf(m)}님은 이번엔 참가하지 못해요`); vib('light');
+        }
+      }
+    }
+    watchParty(raids);
+    if (getTab?.() === 'party') refreshTab();
+  }
   // 나한테 온 초대·시작 신호 (내 raid_members 줄이 생기거나 바뀌면)
   async function watchMe() {
     const u = await getUser().catch(() => null);
@@ -558,7 +605,7 @@ export function createRaidUI(ctx) {
     if (document.hidden) return;
     const u = await getUser().catch(() => null); if (!u) return;
     let raids;
-    try { [, , raids] = await prefetch(); } catch { try { raids = await myRaids(); cache.raids = raids; } catch { return; } }
+    try { [, , raids] = await prefetch(); } catch { try { raids = await myRaids(); cache.raids = raids; watchParty(raids); } catch { return; } }
     const seen = (s().raidSeen ||= {});
     for (const r of raids) {
       const def = raidById(r.boss) || RAIDS[0];

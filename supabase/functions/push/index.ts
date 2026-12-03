@@ -6,7 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const SA = JSON.parse(Deno.env.get('FCM_SERVICE_ACCOUNT') ?? '{}');
 const HOOK = Deno.env.get('HOOK_SECRET') ?? '';
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-const RAID_NAMES: Record<string, string> = { raid30: '쌍두 대악마', raid60: '심해의 크라켄 왕', raid90: '불멸의 무사왕', raid120: '황금 대요괴' };
+const RAID_NAMES: Record<string, string> = { raid30: '거대 해골', raid60: '폭군 티라노', raid90: '외눈 거인 키클롭스', raid120: '고대 황룡' };
 
 // 구글 OAuth 토큰 (서비스 계정 JWT → access token), 50분 캐시
 let cached: { token: string; exp: number } | null = null;
@@ -58,6 +58,22 @@ Deno.serve(async (req) => {
     if (table === 'raid_members' && type === 'INSERT' && record.status === 'accepted') {
       const { data: r } = await sb.from('raids').select('*').eq('id', record.raid_id).single();
       if (r && r.host !== record.user_id) sent = await sendTo([r.host], '⚔ 레이드 합류', `${await nick(record.user_id)}님이 초대 링크로 「${RAID_NAMES[r.boss] || '레이드 보스'}」에 합류했어요`, { kind: 'raid', raid: r.id });
+    }
+    // 초대받은 사람이 수락/거절 → 방장에게 (웹훅에 raid_members UPDATE 필요. 전투 중 진행 기록 갱신 같은 다른 UPDATE는 바로 무시)
+    if (table === 'raid_members' && type === 'UPDATE' && old_record?.status === 'invited' && ['accepted', 'declined'].includes(record.status)) {
+      const { data: r } = await sb.from('raids').select('*').eq('id', record.raid_id).single();
+      if (r && r.status === 'recruit' && r.host !== record.user_id) {
+        const boss = RAID_NAMES[r.boss] || '레이드 보스';
+        if (record.status === 'accepted') {
+          const { data: ms } = await sb.from('raid_members').select('status').eq('raid_id', r.id);
+          const n = (ms || []).filter((m) => ['accepted', 'in'].includes(m.status)).length;
+          sent = n >= r.need
+            ? await sendTo([r.host], '⚔ 인원이 다 모였어요!', `${await nick(record.user_id)}님까지 ${n}명 모였어요. 「${boss}」 토벌을 시작하세요!`, { kind: 'raid', raid: r.id })
+            : await sendTo([r.host], '✅ 레이드 참가', `${await nick(record.user_id)}님이 「${boss}」 토벌에 참가해요 (${n}/${r.need})`, { kind: 'raid', raid: r.id });
+        } else {
+          sent = await sendTo([r.host], '레이드 초대 거절', `${await nick(record.user_id)}님은 이번 「${boss}」 토벌에 참가하지 못해요. 다른 용사를 초대해 보세요`, { kind: 'raid', raid: r.id });
+        }
+      }
     }
     if (table === 'raids' && type === 'UPDATE' && record.status === 'active' && old_record?.status !== 'active') {
       const { data: ms } = await sb.from('raid_members').select('user_id, status').eq('raid_id', record.id);
