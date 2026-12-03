@@ -1542,7 +1542,7 @@ export function runGame(root, onReset) {
     const row = missionRow({
       title: `몬스터 ${HUNT_MISSION.kills}마리 사냥`, sub: `${k} / ${HUNT_MISSION.kills}마리`,
       reward: `+${HUNT_MISSION.xp}XP`, done,
-      btn: done ? '완료' : ready ? '보상 받기' : '사냥 중',
+      btn: done ? '완료' : ready ? '완료하기' : '사냥 중',
       onclick: () => {
         if (!ready) return toast('모험 화면에서 용사가 알아서 잡고 있어요');
         if (s().dead) return toast('쓰러진 상태에선 경험치를 못 받아요. 먼저 부활하세요!', 'bad');
@@ -2871,7 +2871,7 @@ export function runGame(root, onReset) {
     setTimeout(() => modal({ title: '⚔ 자리를 비운 동안', body: h('div', {},
       h('p', {}, `${Math.round(ms / 60000)}분 동안 혼자 사냥했어요.`),
       h('p', {}, `몬스터 ${kills}마리${elites ? ` (엘리트 ${elites})` : ''} · `, h('b', { class: 'gold' }, `+${gold}G`)),
-      !isDone('hunt') && h('p', { class: 'small muted' }, `오늘의 사냥 ${Math.min(huntKills(), HUNT_MISSION.kills)}/${HUNT_MISSION.kills}${huntReady() ? ' · 미션 탭에서 보상 받기!' : ''}`)) }), 500);
+      !isDone('hunt') && h('p', { class: 'small muted' }, `오늘의 사냥 ${Math.min(huntKills(), HUNT_MISSION.kills)}/${HUNT_MISSION.kills}${huntReady() ? ' · 미션 탭에서 완료하기!' : ''}`)) }), 500);
   }
   const seenTimer = setInterval(() => { if (!document.hidden) { s().seenAt = Date.now(); } }, 20000);
   // 클라우드 자동 백업: 앱을 보는 동안 5분마다 (바뀐 게 있을 때만)
