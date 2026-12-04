@@ -80,18 +80,13 @@ export function runOnboarding(root, onDone) {
   // 2. 개인 설정: 주 몇 회 + 현재 운동량
   function setupSports() {
     return h('div', { class: 'ob-step' },
-      h('h2', {}, '내 운동량 알려주기'),
-      h('p', { class: 'muted' }, '지금 실력 그대로 적어주세요. 이게 "평소 운동" 미션의 기준이 돼요.'),
+      h('h2', {}, '일주일에 몇 번 하나요?'),
+      h('p', { class: 'muted' }, '운동마다 주 몇 회 하는지만 골라주세요. 목표(무게·거리 등)는 운동 기록이 쌓이면 추천해 드려요.'),
       ob.picked.map((id) => {
         const s = SPORTS[id], cfg = ob.sports[id];
         return h('div', { class: 'card px-box' },
           h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, s.name)),
-          h('label', {}, '일주일에 몇 번 하나요?'),
           freqChips(cfg),
-          s.metrics.map((m) => h('div', { class: 'metric' },
-            h('label', {}, `${m.name} (현재)`),
-            stepper({ value: cfg.metrics[m.id].cur, step: m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].cur = v; } }),
-          )),
         );
       }),
       h('button', {
@@ -129,24 +124,25 @@ export function runOnboarding(root, onDone) {
     );
   }
 
-  // 4. 목표 설정 (+ 7일 잠금 경고)
+  // 4. 몸 목표 (선택) — 운동 목표는 기록이 쌓인 뒤 목표 탭에서 추천
+  function bodyBox() {
+    const box = h('div', {});
+    const paint = () => {
+      clear(box);
+      box.append(h('div', { class: 'chips' }, [[false, '나중에 정할게요'], [true, '지금 정하기']].map(([v, l]) => h('button', { class: `chip ${!!ob.bodyOn === v ? 'on' : ''}`, onclick: () => { ob.bodyOn = v; paint(); } }, l))));
+      if (ob.bodyOn) box.append(h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon('flask_big_green', 2), h('b', {}, '몸 목표')), bodyGoalForm(ob.body, ob.bodyGoals, ob.diet)));
+    };
+    paint();
+    return box;
+  }
   function setupGoals() {
     return h('div', { class: 'ob-step' },
-      h('h2', {}, '목표 정하기'),
-      h('p', { class: 'muted' }, `목표를 달성하면 평소 운동의 ${REWARD.goalMultiplier}배인 ${GOAL_XP}XP를 받아요.`),
-      h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon('flask_big_green', 2), h('b', {}, '몸 목표')), bodyGoalForm(ob.body, ob.bodyGoals, ob.diet)),
-      ob.picked.map((id) => {
-        const s = SPORTS[id], cfg = ob.sports[id];
-        return h('div', { class: 'card px-box' },
-          h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, s.name)),
-          s.metrics.map((m) => h('div', { class: 'metric' },
-            h('label', {}, `${m.name}: 지금 ${cfg.metrics[m.id].cur}${m.unit} → 목표`),
-            stepper({ value: cfg.metrics[m.id].goal, step: m.step, min: cfg.metrics[m.id].cur + m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].goal = v; } }),
-          )),
-        );
-      }),
+      h('h2', {}, '몸 목표 (선택)'),
+      h('p', { class: 'muted' }, `목표 몸무게를 정하고 달성하면 ${GOAL_XP}XP를 받아요. 나중에 목표 탭에서 정해도 돼요.`),
+      bodyBox(),
       h('button', {
         class: 'btn primary big', onclick: async () => {
+          if (!ob.bodyOn) { ob.bodyGoals = {}; ob.diet.on = false; go(ob.picked.some((id) => SPORTS[id].place) ? 5 : 6); return; }
           if (ob.diet.on && !Object.values(ob.diet.meals).some((x) => x.trim())) return toast('식단을 한 끼 이상 적어주세요');
           const ok = await modal({
             title: '⚠ 잠깐!',
@@ -159,7 +155,7 @@ export function runOnboarding(root, onDone) {
           });
           if (ok) go(ob.picked.some((id) => SPORTS[id].place) ? 5 : 6);
         },
-      }, '목표 확정'),
+      }, '다음'),
     );
   }
 

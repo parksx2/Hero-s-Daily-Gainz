@@ -47,10 +47,12 @@ import {
   onShopClick, onVolumeChange, onSpend, addHearts, recordMatches, parseScore, onMapEnter, setFlag, checkAchievements, achValue, setScore,
 } from './progress.js';
 import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
+import { dailyMinFor, TIMER_FACTOR } from './data.js';
 import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, exGroups, allExOf, groupOf, groupList, addCustomEx, isCustomEx, removeCustomEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
 import { spendGems, refreshGems, onGemsChange, flushGems } from './wallet.js';
+import { addSession, todayStatus, proofOptions, hasProof, sessTimer, startSessTimer, stopSessTimer, kindsFor, KIND_LABEL, goalsOf, evalGoal, addGoal, removeGoal, claimGoal, onGoalReached, checkGoals, suggest, liftCandidates, shouldAsk, markAsked, fmtSec } from './goals.js';
 // 디버그 탭(치트 버튼 포함)은 테스트 빌드에서만. 출시 빌드는 VITE_DEBUG_TOOLS 없이 → 안 보임
 const DEBUG_TOOLS = import.meta.env.VITE_DEBUG_TOOLS === '1' || import.meta.env.DEV;
 
@@ -476,6 +478,7 @@ export function runGame(root, onReset) {
       for (const f of fieldsFor(cur.sport, cur.name)) { if (f.k === 'm') v.m = Math.max(1, Math.round(secs / 60)); if (f.k === 's') v.s = secs; }
       const e = logSet(cur.sport, cur.name, v);
       handleEvents(onSetLogged(e, { workSec: secs }));
+      checkGoals();
       field.strike?.('세트 완료!'); // 운동 한 세트 = 용사의 강타
       heroSay('set');
       // 루틴 진행: 정한 세트를 다 하면 휴식 뒤 다음 운동으로 (마지막 운동이면 루틴 끝)
@@ -489,7 +492,7 @@ export function runGame(root, onReset) {
             toast(`🎉 ${r.part} 루틴 완료! 수고했어요`, 'good'); sfx('levelup');
             field.celebrate?.(`${r.part} 루틴 완료!`, 1);
             vibCombo(); heroSay('routine');
-            { const c = grantChest('timer', `${r.part} 루틴 완료`); if (c) setTimeout(() => chestGot(c), 1800); }
+            { const c = grantChest('timer', `${r.part} 루틴 완료`); if (c) setTimeout(async () => { await chestGot(c); maybeAskGoals('gym'); }, 1800); else setTimeout(() => maybeAskGoals('gym'), 1300); }
             s().routine = null; store.save();
             w.phase = 'idle'; w.workEnd = 0; w.restEnd = 0; w.doneAt = 0; w.advance = false;
             cancelNotify([NOTI.REST, NOTI.WORK_END]); updateRest();
@@ -1326,6 +1329,7 @@ export function runGame(root, onReset) {
       afterXp(res);
       const evs = [markDay(sport, { boss: res.cleared ? 1 : 0, min: res.counted, km: isRun ? res.km || 0 : 0 })];
       markBy(dayKey(startAt), cardioEx ? 'cardio' : sport, { boss: res.cleared ? 1 : 0, min: res.counted, km: isRun ? res.km || 0 : 0 });
+      if (!cardioEx) { addSession({ sport, min: res.counted, km: isRun ? res.km || 0 : 0, src: isRun ? 'gps' : 'place', t: startAt }); setTimeout(() => maybeAskGoals(sport), 1500); }
       if (isRun && res.km) s().stats.runKm = (s().stats.runKm || 0) + res.km;
       handleEvents(evs);
       store.save();
@@ -1554,7 +1558,7 @@ export function runGame(root, onReset) {
   }
   function clearableGoals() {
     let n = 0;
-    for (const sp of Object.values(s().sports)) for (const m of Object.values(sp.metrics)) if (!goalLocked(m) && !m.clearedAt) n++;
+    for (const g of s().goalsV2 || []) if (!g.clearedAt && g.kind !== 'memo' && evalGoal(g).reached) n++; // 달성했는데 아직 '완료하기' 안 누른 목표
     return n;
   }
 
@@ -1675,10 +1679,7 @@ export function runGame(root, onReset) {
         }
         const done = isDone(`${id}.workout`);
         if (id === 'gym') rows.push(gymRoutineRow(done));
-        else rows.push(missionRow({
-          title: S.workoutText, sub: '운동을 마치면 눌러주세요', reward: `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`, done,
-          btn: done ? '완료' : '완료하기', onclick: () => doWorkout(id),
-        }));
+        else rows.push(sportTodayRow(id, done));
         return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon(S.icon, 2), h('b', {}, S.name), h('span', { class: 'muted small' }, `주 ${sp.freq}회`)), rows);
       }),
       h('p', { class: 'muted small center' }, '미션은 매일 자정에 초기화돼요.'),
@@ -1858,6 +1859,152 @@ export function runGame(root, onReset) {
     if (!done) row.querySelector('.mtext')?.append(h('div', { class: 'hunt-prog' }, h('i', { style: { width: `${(plan.done / plan.planned) * 100}%` } })));
     return row;
   }
+  // ── 헬스 외 운동: 오늘 N분 (증명된 기록 100% · 타이머만 20%) ──
+  function sportTodayRow(id, done) {
+    const st = todayStatus(id); const tm = sessTimer();
+    const running = tm?.sport === id;
+    const pct = Math.min(1, st.total / st.target);
+    const reward = `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`;
+    const proof = hasProof(id);
+    const subs = [`${st.total}/${st.target}분${st.tm ? ` (타이머 ${st.tm}분)` : ''}`];
+    let btn, onclick;
+    if (done) { btn = '완료'; }
+    else if (st.ok) {
+      btn = '완료하기';
+      onclick = async () => {
+        if (st.factor < 1) {
+          const go = await modal({ title: '타이머 기록으로 완료', body: h('div', {}, h('p', {}, `타이머 기록은 보상의 `, h('b', { class: 'gold' }, `${Math.round(TIMER_FACTOR * 100)}%`), '만 받아요.'), proofHint(id)),
+            actions: [{ label: '취소', value: false }, { label: `${Math.round(TIMER_FACTOR * 100)}%로 완료`, value: true, kind: 'primary' }] });
+          if (!go) return;
+        }
+        const res = completeWorkout(id, st.factor);
+        if (res) { toast(`${SPORTS[id].name} 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); handleEvents([markDay(id)]); store.save(); }
+        refreshTab(); updateHud();
+      };
+    } else if (running) {
+      const m = Math.floor((now() - tm.start) / 60000);
+      subs.push(`⏱ 타이머 ${m}분째`);
+      btn = '■ 끝내기';
+      onclick = () => { const r = stopSessTimer(); if (r && r.min < 3) toast('3분 미만은 기록되지 않아요'); else if (r) toast(`${SPORTS[id].name} ${r.min}분 기록 (타이머)`, 'good'); refreshTab(); };
+    } else {
+      btn = '▶ 타이머';
+      onclick = async () => {
+        if (sessTimer()) return toast(`${SPORTS[sessTimer().sport].name} 타이머가 이미 돌고 있어요`);
+        const go = await modal({ title: `${SPORTS[id].name} 타이머`, body: h('div', {},
+          h('p', {}, '운동 시작할 때 한 번, 끝나고 한 번만 누르면 돼요. 중간엔 폰을 넣어둬도 괜찮아요.'),
+          h('p', { class: 'small red' }, `타이머 기록은 보상의 ${Math.round(TIMER_FACTOR * 100)}%만 받아요.`), proofHint(id)),
+          actions: [{ label: '취소', value: false }, { label: '시작', value: true, kind: 'primary' }] });
+        if (!go) return;
+        startSessTimer(id); toast('타이머 시작! 끝나면 「■ 끝내기」를 눌러주세요'); refreshTab();
+      };
+    }
+    const row = missionRow({ title: `오늘 ${SPORTS[id].name} ${st.target}분`, sub: subs.join(' · '), reward: st.ok && st.factor < 1 && !done ? `${reward} → 타이머 ${Math.round(TIMER_FACTOR * 100)}%` : reward, done, btn, onclick });
+    if (!done && !st.ok && !running) row.querySelector('button')?.classList.remove('primary');
+    if (!done) {
+      row.querySelector('.mtext')?.append(h('div', { class: 'hunt-prog' }, h('i', { style: { width: `${pct * 100}%` } })));
+      row.querySelector('.mtext')?.append(h('div', { class: 'small muted', style: { marginTop: '3px' } }, proof ? autoHint(id) : h('span', { class: 'red' }, `장소 등록이나 헬스 커넥트를 연결하면 자동으로 채워지고 보상 100%`)));
+    }
+    return row;
+  }
+  function autoHint(id) {
+    const p = proofOptions(id); const a = [];
+    if (p.place) a.push('장소에서 보스 사냥'); if (p.gps) a.push('러닝 보스(GPS)'); if (p.hc) a.push('헬스 커넥트 기록');
+    return `${a.join(' · ')}으로 자동으로 채워져요 (보상 100%)`;
+  }
+  function proofHint(id) {
+    const p = proofOptions(id);
+    if (p.hc || p.place || p.gps) return h('p', { class: 'small muted' }, `${autoHint(id)}`);
+    return h('p', { class: 'small muted' }, `100% 받으려면: ${SPORTS[id].place ? `설정에서 ${SPORTS[id].placeLabel} 장소 등록 또는 ` : ''}헬스 커넥트 연결 (워치·삼성헬스 기록)`);
+  }
+  onGoalReached((g) => { toast(`🎯 목표 달성! ${evalGoal(g).targetText} · 목표 탭에서 완료하기`, 'good'); sfx('levelup'); vibCombo(); });
+
+  // ── 목표 (새 방식) ──
+  function sportGoalCard(id) {
+    const list = goalsOf(id).sort((a, b) => !!a.clearedAt - !!b.clearedAt);
+    return h('div', { class: 'card px-box secs' },
+      h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name), h('button', { class: 'btn sm', onclick: () => addGoalModal(id) }, '+ 목표')),
+      !list.length && h('p', { class: 'small muted' }, id === 'gym' ? '운동 하나를 골라 무게·횟수 목표를 정해요. 세트 기록으로 자동 확인돼요.' : id === 'run' ? '거리·5km 기록·이번 달 시간 중에 골라요. GPS·헬스 커넥트로 자동 확인돼요.' : '이번 달 운동 시간을 목표로 해요. 장소 출석·헬스 커넥트로 자동 확인돼요.'),
+      list.map((g) => {
+        const ev = evalGoal(g);
+        let act;
+        if (g.clearedAt) act = h('span', { class: 'small gold' }, '달성 ✔');
+        else if (ev.reached) act = h('button', { class: 'btn sm primary', onclick: () => doClaimGoal(g) }, '완료하기');
+        else if (g.kind === 'memo') act = h('button', { class: 'btn sm', onclick: () => { g.checked = true; store.save(); doClaimGoal(g); } }, '했어요');
+        else if (ev.expired) act = h('span', { class: 'small red' }, '기간 끝');
+        return h('div', { class: `goal ${g.clearedAt ? 'done' : ''}` },
+          h('div', { class: 'goal-line' }, h('b', {}, KIND_LABEL[g.kind]), h('span', { class: 'gold' }, ev.targetText)),
+          g.kind !== 'memo' && h('div', { class: 'bar goalbar' }, h('i', { style: { width: `${(g.clearedAt ? 1 : ev.pct) * 100}%` } }), h('span', {}, g.clearedAt ? '달성 완료 ✔' : ev.curText)),
+          h('div', { class: 'goal-act' },
+            h('span', { class: 'small muted' }, g.kind === 'memo' ? '기록으로 확인할 수 없어 보상 없이 체크만 해요' : g.clearedAt ? '' : `+${GOAL_XP}XP${g.kind === 'hours' && ev.factor < 1 && ev.reached ? ` (타이머 ${Math.round(TIMER_FACTOR * 100)}%)` : ''}`),
+            act,
+            !g.clearedAt && h('button', { class: 'btn sm ghost', onclick: async () => { if (await modal({ title: '목표 지우기', body: h('p', {}, `「${ev.targetText}」 목표를 지울까요?`), actions: [{ label: '취소', value: false }, { label: '지우기', value: true, kind: 'primary' }] })) { removeGoal(g.id); refreshTab(); } } }, '✕'),
+            g.clearedAt && h('button', { class: 'btn sm ghost', onclick: () => { removeGoal(g.id); refreshTab(); } }, '정리')));
+      }));
+  }
+  async function doClaimGoal(g) {
+    const r = claimGoal(g.id);
+    if (!r) return toast('아직 목표에 도달하지 않았어요');
+    if (r.memo) toast('나만의 목표 달성! 🎉', 'good');
+    else { toast(`🎯 목표 달성!! +${r.gained}XP +${r.gold}G`, 'good'); afterXp(r); }
+    refreshTab(); updateHud();
+    setTimeout(() => addGoalModal(g.sport, g.kind), 700); // 다음 목표 바로 정하기
+  }
+  // 목표 추가: 종류 고르고, 추천값이 채워진 상태로
+  async function addGoalModal(id, kind0) {
+    const kinds = kindsFor(id);
+    let kind = kinds.includes(kind0) ? kind0 : kinds[0];
+    const sug = suggest(id);
+    let g = null;
+    const lifts = id === 'gym' ? liftCandidates(60) : [];
+    const pick = (k) => ({ ...(sug.find((x) => x.kind === k) || (k === 'lift' ? lifts[0] : null) || { kind: k, sport: id, ...(k === 'lift' ? { ex: '벤치프레스', w: 40, r: 10 } : k === 'runDist' ? { km: 3 } : k === 'run5k' ? { sec: 1800 } : k === 'swimDist' ? { m: 500 } : k === 'hours' ? { hours: 8, month: dayKey().slice(0, 7) } : { text: '' }) }) });
+    g = pick(kind);
+    const body = h('div', {});
+    const paint = () => {
+      clear(body);
+      body.append(h('div', { class: 'chips' }, kinds.map((k) => h('button', { class: `chip ${kind === k ? 'on' : ''}`, onclick: () => { kind = k; g = pick(k); paint(); } }, KIND_LABEL[k]))));
+      if (g.base) body.append(h('p', { class: 'small gold' }, `📈 ${g.base} → 추천값을 채워뒀어요`));
+      if (kind === 'lift') {
+        const exs = [...new Set([...lifts.map((x) => x.ex), ...allExOf('gym')])];
+        const sel = h('select', { class: 'input', onchange: (e) => { const c = lifts.find((x) => x.ex === e.target.value); g = c ? { ...c } : { kind, sport: id, ex: e.target.value, w: g.w, r: g.r }; paint(); } }, exs.map((x) => h('option', { value: x, selected: x === g.ex }, x)));
+        body.append(h('label', {}, '운동'), sel,
+          h('label', {}, '무게'), stepper({ value: g.w, step: g.w >= 20 ? 2.5 : 1, min: 0, unit: 'kg', onchange: (v) => { g.w = v; } }),
+          h('label', {}, '횟수'), stepper({ value: g.r, step: 1, min: 1, unit: '회', onchange: (v) => { g.r = v; } }),
+          h('p', { class: 'small muted' }, '이 무게·횟수 이상으로 세트를 기록하면 달성이에요 (목표를 정한 뒤 기록부터).'));
+      } else if (kind === 'runDist') body.append(h('label', {}, '한 번에 달릴 거리'), stepper({ value: g.km, step: 0.5, min: 0.5, unit: 'km', onchange: (v) => { g.km = v; } }), h('p', { class: 'small muted' }, 'GPS 러닝 보스·헬스 커넥트 기록으로 확인해요.'));
+      else if (kind === 'run5k') body.append(h('label', {}, '5km 기록 (분)'), stepper({ value: Math.round(g.sec / 60), step: 1, min: 10, unit: '분', onchange: (v) => { g.sec = v * 60; } }), h('p', { class: 'small muted' }, '5km 이상 달린 기록의 페이스로 계산해요.'));
+      else if (kind === 'swimDist') body.append(h('label', {}, '한 번에 수영할 거리'), stepper({ value: g.m, step: 50, min: 50, unit: 'm', onchange: (v) => { g.m = v; } }), h('p', { class: 'small muted' }, '헬스 커넥트(워치·삼성헬스) 수영 기록으로 확인해요.'));
+      else if (kind === 'hours') body.append(h('label', {}, `${dayKey().slice(5, 7)}월 운동 시간`), stepper({ value: g.hours, step: 1, min: 1, unit: '시간', onchange: (v) => { g.hours = v; } }),
+        h('p', { class: 'small muted' }, hasProof(id) ? `${autoHint(id)}. 타이머 기록도 더해지지만 그걸로 채우면 보상 ${Math.round(TIMER_FACTOR * 100)}%.` : `지금은 타이머 기록만 쌓여서 보상 ${Math.round(TIMER_FACTOR * 100)}%예요. 장소 등록이나 헬스 커넥트를 연결하면 100%.`));
+      else { const inp = h('input', { class: 'input', maxlength: 30, value: g.text || '', placeholder: id === 'badminton' ? '예: 연속 랠리 20회' : id === 'tennis' ? '예: 서브 성공 10/10' : '예: 턱걸이 10개', oninput: (e) => { g.text = e.target.value; } });
+        body.append(h('label', {}, '나만의 목표'), inp, h('p', { class: 'small muted' }, '기록으로 확인할 수 없는 목표라 보상 없이, 해냈을 때 체크만 해요.')); }
+    };
+    paint();
+    const ok = await modal({ title: `${SPORTS[id].name} 목표`, body, cls: 'sec-modal', actions: [{ label: '취소', value: false }, { label: '목표로 정하기', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    if (kind === 'memo' && !g.text?.trim()) return toast('목표를 적어주세요');
+    const { base, ...clean } = g;
+    addGoal({ ...clean, kind, sport: id, ...(kind === 'hours' ? { month: dayKey().slice(0, 7) } : {}) });
+    toast('목표를 정했어요!', 'good'); refreshTab();
+  }
+  // 오늘 기록 직후 한 번: 추천 목표 (그 종목 목표가 없고 7일 안에 안 물어봤을 때)
+  async function maybeAskGoals(id) {
+    if (!s().sports[id] || !shouldAsk(id)) return;
+    markAsked(id);
+    const cands = suggest(id).filter((x) => x.base).slice(0, 3);
+    if (!cands.length) return;
+    const on = cands.map((_, i) => i === 0);
+    const label = (c) => (c.kind === 'lift' ? `${c.ex} ${c.w}kg×${c.r}회` : c.kind === 'runDist' ? `한 번에 ${c.km}km` : c.kind === 'run5k' ? `5km ${fmtSec(c.sec)} 안에` : c.kind === 'swimDist' ? `한 번에 ${c.m}m` : `${c.month.slice(5)}월 ${c.hours}시간`);
+    const body = h('div', {});
+    const paint = () => { clear(body); body.append(h('p', { class: 'small' }, '오늘 기록을 보고 추천해 봤어요. 체크한 걸 목표로 정할게요.'),
+      ...cands.map((c, i) => h('button', { class: `chip goal-pick ${on[i] ? 'on' : ''}`, onclick: () => { on[i] = !on[i]; paint(); } }, `${on[i] ? '☑' : '☐'} ${label(c)}`, h('span', { class: 'small muted' }, `  (${c.base})`))),
+      h('p', { class: 'small muted' }, `달성하면 +${GOAL_XP}XP · +${REWARD.goalGold}G. 숫자는 목표 탭에서 언제든 바꿀 수 있어요.`)); };
+    paint();
+    const ok = await modal({ title: `🎯 ${SPORTS[id].name} 목표 정해볼까요?`, body, actions: [{ label: '나중에', value: false }, { label: '목표로 정하기', value: true, kind: 'primary' }] });
+    if (!ok) return;
+    let n = 0;
+    cands.forEach((c, i) => { if (on[i]) { const { base, ...x } = c; addGoal(x); n++; } });
+    if (n) { toast(`목표 ${n}개를 정했어요! 목표 탭에서 확인하세요`, 'good'); refreshTab(); }
+  }
   async function doWorkout(id) {
     const ok = await honorConfirm(SPORTS[id].workoutText, `보상: +${REWARD.workout.xp}XP · +${REWARD.workout.gold}G · 체력 +${REWARD.workout.hp}`);
     if (!ok) return;
@@ -1980,29 +2127,9 @@ export function runGame(root, onReset) {
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '목표')),
       challengeCard(),
-      h('p', { class: 'small muted' }, `목표 달성 = 평소 운동의 ${REWARD.goalMultiplier}배(${GOAL_XP}XP) + ${REWARD.goalGold}G. 새로 정한 목표는 ${GOAL_LOCK_DAYS}일 동안 바꾸거나 달성할 수 없어요.`),
       bodyGoalCard(),
-      Object.entries(st.sports).map(([id, sp]) => h('div', { class: 'card px-box' },
-        h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
-        SPORTS[id].metrics.map((meta) => {
-          const m = sp.metrics[meta.id];
-          const locked = goalLocked(m);
-          const pct = Math.min(100, Math.round((m.cur / m.goal) * 100));
-          let action;
-          if (m.clearedAt) action = h('button', { class: 'btn sm', onclick: () => editGoal(id, meta) }, '새 목표 정하기');
-          else if (locked) action = h('button', { class: 'btn sm', disabled: true }, `🔒 ${fmtDays(goalLockLeftMs(m))} 후`);
-          else action = h('button', { class: 'btn sm primary', onclick: () => doGoal(id, meta) }, '목표 달성!');
-          return h('div', { class: `goal ${m.clearedAt ? 'done' : ''}` },
-            h('div', { class: 'goal-line' }, h('b', {}, meta.name), h('span', {}, `${m.cur}${meta.unit} → `, h('b', { class: 'gold' }, `${m.goal}${meta.unit}`))),
-            h('div', { class: 'bar goalbar' }, h('i', { style: { width: `${m.clearedAt ? 100 : pct}%` } }),
-              h('span', {}, m.clearedAt ? '달성 완료 ✔' : `목표까지 +${Math.round((m.goal - m.cur) * 100) / 100}${meta.unit}`)),
-            h('div', { class: 'goal-act' },
-              h('span', { class: 'small muted' }, m.clearedAt ? '다음 목표를 정해보세요' : locked ? '아직은 도전 기간이에요' : `+${GOAL_XP}XP`),
-              action,
-              !m.clearedAt && !locked && h('button', { class: 'btn sm ghost', onclick: () => editGoal(id, meta) }, '변경')),
-          );
-        }),
-      )),
+      !(st.goalsV2 || []).some((g) => !g.clearedAt) && h('p', { class: 'small gold' }, `🎯 목표를 정하면 달성할 때 +${GOAL_XP}XP · +${REWARD.goalGold}G를 받아요. 운동 기록을 바탕으로 추천해 드려요.`),
+      Object.keys(st.sports).map((id) => sportGoalCard(id)),
     );
   }
   function bodyGoalCard() {
@@ -2846,10 +2973,7 @@ export function runGame(root, onReset) {
       body: h('div', {},
         h('label', {}, '주 몇 회?'),
         (() => { const box = h('div', { class: 'chips' }); const p = () => { clear(box); for (let n = 1; n <= 7; n++) box.append(h('button', { class: `chip ${cfg.freq === n ? 'on' : ''}`, onclick: () => { cfg.freq = n; p(); } }, `${n}`)); }; p(); return box; })(),
-        S.metrics.map((m) => h('div', { class: 'metric' },
-          h('label', {}, `${m.name} 현재`), stepper({ value: m.def, step: m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].cur = v; } }),
-          h('label', {}, '목표'), stepper({ value: cfg.metrics[m.id].goal, step: m.step, unit: m.unit, onchange: (v) => { cfg.metrics[m.id].goal = v; } }))),
-        h('p', { class: 'small' }, '⚠ 목표는 ', h('b', { class: 'gold' }, `${GOAL_LOCK_DAYS}일 동안`), ' 변경·달성할 수 없어요.')),
+        h('p', { class: 'small muted' }, '목표(무게·거리·시간 등)는 운동 기록이 쌓이면 목표 탭에서 추천해 드려요.')),
       actions: [{ label: '취소', value: false }, { label: '추가', value: true, kind: 'primary' }],
     });
     if (!ok) return;

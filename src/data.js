@@ -97,6 +97,11 @@ export function graceDays(totalFreq) {
   return Math.ceil(7 / f) + 1;
 }
 
+// ── 오늘 미션(헬스 외 운동): 하루 운동 시간 목표 · 타이머 기록 보상 비율 ──
+export const DAILY_MIN = { swim: 30, run: 20, tennis: 40, badminton: 40 };
+export const dailyMinFor = (sport) => DAILY_MIN[sport] || 30;
+export const TIMER_FACTOR = 0.2; // 시작/끝 타이머만으로 채우면 보상 20% (헬스 커넥트·GPS·장소 출석은 100%)
+
 // ── 운동 종목 ────────────────────────────────────────────────
 // place: GPS 출석이 있는 종목. osm: 주변 장소 검색용 OpenStreetMap 태그
 export const SPORTS = {

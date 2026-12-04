@@ -294,19 +294,34 @@ export function completeAttend(sportId) {
 }
 
 // 평소 운동량 수행 (양심 버튼)
-export function completeWorkout(sportId) {
+// factor: 증명된 기록이면 1, 타이머 기록만이면 0.2 (TIMER_FACTOR)
+export function completeWorkout(sportId, factor = 1) {
   const s = store.s;
   const key = `${sportId}.workout`;
   if (isDone(key)) return null;
   s.daily.done[key] = true;
-  s.gold += REWARD.workout.gold;
-  healHp(REWARD.workout.hp);
+  const gold = Math.round(REWARD.workout.gold * factor);
+  s.gold += gold;
+  healHp(Math.round(REWARD.workout.hp * factor));
   markWorkout();
   s.stats.workouts += 1;
-  const r = addXp(REWARD.workout.xp);
-  pushLog(`${SPORTS[sportId].name} 운동 완료 +${r.gained}XP`);
+  const r = addXp(Math.round(REWARD.workout.xp * factor));
+  pushLog(`${SPORTS[sportId].name} 운동 완료 +${r.gained}XP${factor < 1 ? ` (타이머 ${Math.round(factor * 100)}%)` : ''}`);
   store.save();
-  return { ...r, gold: REWARD.workout.gold };
+  return { ...r, gold };
+}
+// 새 목표(goals.js) 달성 보상
+export function grantGoalReward(label, factor = 1) {
+  const s = store.s;
+  const gold = Math.round(REWARD.goalGold * factor);
+  s.gold += gold;
+  healHp(Math.round(REWARD.goalHp * factor));
+  markWorkout();
+  s.stats.goalsCleared += 1;
+  const r = addXp(Math.round(GOAL_XP * factor));
+  pushLog(`목표 달성! ${label} +${r.gained}XP${factor < 1 ? ` (타이머 ${Math.round(factor * 100)}%)` : ''}`);
+  store.save();
+  return { ...r, gold };
 }
 
 // ── 목표 ────────────────────────────────────────────────────

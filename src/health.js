@@ -6,6 +6,7 @@ import { store, dayKey, pushLog } from './store.js';
 import { heartsForWorkout, addHearts, markDay, markBy } from './progress.js';
 import { HEART } from './data.js';
 import { dbg } from './debuglog.js';
+import { addSession } from './goals.js';
 
 const PERMS = ['READ_WORKOUTS', 'READ_STEPS', 'READ_DISTANCE', 'READ_ACTIVE_CALORIES'];
 // 헬스 커넥트 운동 종류 → 용사는 오늘도 득근 중 종목 (달력·주간 목표에 반영)
@@ -80,6 +81,7 @@ export async function syncHealth() {
       markDay(sp && s.sports[sp] ? sp : null, { hcMin: Math.round((w.duration || 0) / 60), hcKm: Math.round(km * 10) / 10 }, day);
       // 종목별로 따로 (러닝 거리·수영 거리·그 외 유산소 시간이 섞이지 않게)
       markBy(day, sp || 'cardio', { min: Math.round((w.duration || 0) / 60), km, n: 1 }, 'hcBy');
+      if (sp) addSession({ sport: sp, min: Math.round((w.duration || 0) / 60), km, src: 'hc', t: new Date(w.startDate).getTime() }); // 미션·목표용 (증명된 기록)
       if (sp === 'run' && km) s.stats.runKm = (s.stats.runKm || 0) + km;
       if (n > 0) addHearts(n, `${TYPE_KO[w.workoutType] || '유산소'} ${Math.round((w.duration || 0) / 60)}분${km ? ` ${km.toFixed(1)}km` : ''}`);
       res.workouts.push({ type: w.workoutType, min: Math.round((w.duration || 0) / 60), km, hearts: n });
