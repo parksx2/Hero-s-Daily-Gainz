@@ -41,6 +41,7 @@ import { quip } from './quips.js';
 import { trainingCanvas } from './preview.js';
 import { CH_WEEKS, CH_TARGETS, chReward, challenge, chStatus, startChallenge, giveUpChallenge, checkChallenge, reviveWeek, failPending, claimChallenge, clearFailed, blockCount } from './challenge.js';
 import { showRewardedAd } from './ads.js';
+import { chestFx } from './chestfx.js';
 import { CHEST_TIERS, CHEST_DAILY_MAX, GRADE_NAME, oddsFor, grantChest, openChest, chestsToday, workoutStreak } from './chest.js';
 import {
   initProgress, markDay, markBy, weekProgress, evalWeeks, weekOf, weekDays, onSetLogged, onNextSetStart, onMobKill, onBossCleared,
@@ -1362,51 +1363,78 @@ export function runGame(root, onReset) {
   }
   async function chestGot(c) {
     vib('success'); sfx('coin');
-    const go = await modal({ title: '🎁 보물상자 획득!', body: h('div', { class: 'center' },
-      h('div', { class: 'chest-stage' }, chestIcon(0, 5)),
-      h('p', {}, `${c.why} 보상이에요.`),
-      h('p', { class: 'small muted' }, `${GRADE_NAME[c.grade]}${c.streak > 1 ? ` · 🔥 ${c.streak}일 연속` : ''} · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개`)),
-      actions: [{ label: '지금 열기', value: true, kind: 'primary' }, { label: '나중에', value: false }] });
-    if (go) await openChestModal(c.id); else { toast('상자는 미션 탭 맨 위에서 열 수 있어요'); updateHud(); paintNav(); }
+    await openChestModal(c.id, c);
   }
-  // 탭할 때마다 상자가 흔들리며 등급이 올라감(뽑힌 등급까지) → 마지막에 펑!
-  async function openChestModal(id) {
+  // 상자를 직접 두드려서 연다. 좋은 상자일수록 여러 번 두드려야 하고(2번마다 색이 한 단계 오름), 여는 연출도 화려해짐
+  const CHEST_TAPS = [1, 3, 5, 7];
+  async function openChestModal(id, got = null) {
     const c = (s().chests || []).find((x) => x.id === id); if (!c) return;
-    const res = openChest(id); if (!res) return;
-    updateHud();
-    let shown = 0, opened = false;
-    const stage = h('div', { class: 'chest-stage' });
+    let res = null, shown = 0, opened = false, taps = 0, fx = null, btn = null, box = null;
+    const sprite = h('span', { class: 'chest-sprite' });
+    const stage = h('div', { class: 'chest-stage' }, sprite);
     const label = h('p', { class: 'chest-name' });
-    const hint = h('p', { class: 'small muted' }, '상자를 탭하세요!');
+    const hint = h('p', { class: 'small muted chest-hint' }, '상자를 터치해서 열어요!');
     const reward = h('div', {});
     const paint = () => {
-      clear(stage); stage.append(chestIcon(shown, 6, opened ? 2 : 0));
+      clear(sprite); sprite.append(chestIcon(shown, 6, opened ? 2 : 0));
       stage.style.setProperty('--glow', CHEST_TIERS[shown].glow);
       stage.className = `chest-stage tier${shown}${opened ? ' opened' : ''}`;
       label.textContent = CHEST_TIERS[shown].name; label.style.color = CHEST_TIERS[shown].color;
     };
-    const tap = () => {
-      if (opened) return;
-      stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake');
-      if (shown < res.tier) { shown++; vib(shown >= 2 ? 'heavy' : 'medium'); sfx(shown >= 2 ? 'levelup' : 'hit'); paint(); stage.classList.add('shake', 'up'); hint.textContent = shown === 3 ? '전설…?!' : '어? 상자가 바뀐다…!'; return; }
+    const jolt = (amp) => { stage.style.setProperty('--amp', `${amp}deg`); stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); };
+    const doOpen = () => {
       opened = true; paint();
-      vib(res.tier >= 2 ? 'level' : 'medium'); sfx(res.tier >= 2 ? 'levelup' : 'coin');
-      hint.textContent = '';
-      reward.append(h('div', { class: 'chest-rewards' },
-        h('p', { class: 'gold' }, `+${res.gold}G`),
-        res.hearts ? h('p', {}, `💗 +${res.hearts}`) : null,
-        res.gems ? h('p', {}, `💎 +${res.gems}`) : null,
-        ...res.potions.map((p) => h('p', { class: 'small' }, `${p.name} +1`)),
-        res.item ? h('div', { class: 'drop-box px-box' }, shopPreview(res.item), h('p', {}, h('b', { class: 'gold' }, res.item.name), ' 획득! (상점에서 장착)')) : null));
+      const T = CHEST_TIERS[res.tier];
+      fx?.open(res.tier, T.color, T.glow);
+      if (res.tier >= 2 && box) { box.classList.remove('mshake', 'big'); void box.offsetWidth; box.classList.add('mshake'); if (res.tier >= 3) box.classList.add('big'); }
+      vib(res.tier >= 2 ? 'level' : 'medium'); sfx(res.tier >= 1 ? 'levelup' : 'coin');
+      if (res.tier >= 3) setTimeout(() => sfx('levelup', {}), 650);
+      hint.textContent = ['', '반짝반짝!', '황금빛이 쏟아진다!', '★ 전설 등장 ★'][res.tier];
+      hint.className = `small chest-hint ${res.tier >= 2 ? 'gold' : ''}`;
+      if (btn) btn.textContent = '확인';
+      setTimeout(() => {
+        reward.append(h('div', { class: 'chest-rewards pop-in' },
+          h('p', { class: 'gold' }, `+${res.gold}G`),
+          res.hearts ? h('p', {}, `💗 +${res.hearts}`) : null,
+          res.gems ? h('p', {}, `💎 +${res.gems}`) : null,
+          ...res.potions.map((p) => h('p', { class: 'small' }, `${p.name} +1`)),
+          res.item ? h('div', { class: 'drop-box px-box' }, shopPreview(res.item), h('p', {}, h('b', { class: 'gold' }, res.item.name), ' 획득! (상점에서 장착)')) : null));
+      }, [150, 300, 500, 900][res.tier]);
       if (res.tier === 3) field.celebrate?.('전설 상자!', 3);
       heroSay(res.tier >= 2 ? 'pr' : 'set');
     };
+    const tap = () => {
+      if (opened) return;
+      if (!res) { res = openChest(id); if (!res) return; updateHud(); paintNav(); }
+      taps++;
+      const need = CHEST_TAPS[res.tier];
+      if (taps >= need) { jolt(14); return doOpen(); }
+      const T = CHEST_TIERS[shown];
+      if (taps % 2 === 0) { // 한 단계 업그레이드
+        shown++; paint(); jolt(12); stage.classList.add('up');
+        const N = CHEST_TIERS[shown]; fx?.upgrade(N.color, N.glow);
+        vib(shown >= 2 ? 'heavy' : 'medium'); sfx(shown >= 2 ? 'levelup' : 'good');
+        hint.textContent = shown === 3 ? '전설…?!' : shown === 2 ? '황금빛이…!' : '어? 상자가 바뀐다…!';
+      } else { // 덜컹: 틈으로 빛이 샌다
+        jolt(5 + taps * 1.5); fx?.tap(taps / need, T.glow);
+        vib('light'); sfx('hit');
+        hint.textContent = taps === 1 ? '덜컹! 뭔가 들어있다…' : '조금만 더!';
+      }
+    };
     stage.addEventListener('click', tap);
     paint();
-    await modal({ title: '🎁 보물상자', wide: true, body: h('div', { class: 'center' }, stage, label, hint, reward),
-      actions: [{ label: '확인', value: true, kind: 'primary' }] });
-    if (!opened) { /* 안 열고 닫아도 보상은 이미 들어감 */ toast(`${CHEST_TIERS[res.tier].name}: +${res.gold}G${res.item ? ` · ${res.item.name}` : ''}`, 'good'); }
-    updateHud(); refreshTab();
+    const head = got ? h('div', {},
+      h('p', {}, `${got.why} 보상이에요.`),
+      h('p', { class: 'small muted' }, `${GRADE_NAME[got.grade]}${got.streak > 1 ? ` · 🔥 ${got.streak}일 연속` : ''} · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개`)) : null;
+    const p = modal({ title: got ? '🎁 보물상자 획득!' : '🎁 보물상자', wide: true, cls: 'chest-modal', body: h('div', { class: 'center' }, head, stage, label, hint, reward),
+      actions: [{ label: '나중에 열기', value: true }] });
+    box = stage.closest('.modal'); btn = box?.querySelector('.modal-actions button');
+    fx = chestFx(stage);
+    await p;
+    fx.destroy();
+    if (!res) { if (got) toast('상자는 미션 탭 맨 위에서 열 수 있어요'); updateHud(); paintNav(); return; }
+    if (!opened) toast(`${CHEST_TIERS[res.tier].name}: +${res.gold}G${res.item ? ` · ${res.item.name}` : ''}`, 'good'); // 두드리다 닫아도 보상은 이미 들어감
+    updateHud(); refreshTab(); paintNav();
   }
   async function openChestsMenu() {
     const list = s().chests || [];
@@ -1705,10 +1733,9 @@ export function runGame(root, onReset) {
   function chestCard() {
     const list = s().chests || [];
     if (!list.length) return null;
-    return h('div', { class: 'card px-box chest-card' },
-      h('div', { class: 'row space' },
-        h('div', { class: 'row' }, h('span', { class: 'chest-bob' }, icon('chest_full_open_anim_f0', 3)), h('div', {}, h('b', {}, `보물상자 ${list.length}개`), h('div', { class: 'small muted' }, '운동 보상으로 받은 상자예요'))),
-        h('button', { class: 'btn sm primary', onclick: () => openChestsMenu() }, '열기')));
+    return h('div', { class: 'card px-box chest-card tap', onclick: () => openChestsMenu() },
+      h('div', { class: 'row' }, h('span', { class: 'chest-bob' }, icon('chest_full_open_anim_f0', 4)),
+        h('div', {}, h('b', {}, `보물상자 ${list.length}개`), h('div', { class: 'small gold' }, '상자를 터치해서 열어요'))));
   }
   function huntMissionCard() {
     const k = Math.min(huntKills(), HUNT_MISSION.kills), done = isDone('hunt'), ready = huntReady();

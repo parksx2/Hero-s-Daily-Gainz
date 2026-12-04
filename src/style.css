@@ -441,7 +441,20 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .chest-stage.up { animation: chestShake 0.35s, chestUp 0.5s; }
 .chest-stage.opened { animation: chestPop 0.45s ease-out; }
 .chest-stage.tier3 { background: radial-gradient(circle, var(--glow) 0%, rgba(200,107,255,0.35) 40%, transparent 70%); }
-@keyframes chestShake { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-9deg); } 40% { transform: rotate(8deg); } 60% { transform: rotate(-6deg); } 80% { transform: rotate(4deg); } }
+@keyframes chestShake { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(calc(var(--amp, 9deg) * -1)) translateY(-3px); } 40% { transform: rotate(var(--amp, 9deg)); } 60% { transform: rotate(calc(var(--amp, 9deg) * -0.6)); } 80% { transform: rotate(calc(var(--amp, 9deg) * 0.4)); } }
+.chest-sprite { position: relative; z-index: 1; display: block; }
+.chest-fx-back { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 0; }
+.chest-fx-front { position: fixed; inset: 0; pointer-events: none; z-index: 99999; }
+.chest-modal .modal-body { overflow: visible; }
+.chest-modal .chest-stage { margin: 26px auto 10px; -webkit-tap-highlight-color: transparent; user-select: none; }
+.chest-hint { min-height: 1.4em; transition: color 0.2s; }
+.modal.mshake { animation: mShake 0.5s; }
+.modal.mshake.big { animation: mShake 0.9s; }
+@keyframes mShake { 0%, 100% { transform: translate(0, 0); } 10% { transform: translate(-6px, 3px); } 25% { transform: translate(5px, -4px); } 40% { transform: translate(-4px, 2px); } 55% { transform: translate(3px, 3px); } 70% { transform: translate(-2px, -2px); } 85% { transform: translate(1px, 1px); } }
+.pop-in { animation: popIn 0.4s cubic-bezier(.2,1.6,.4,1); }
+@keyframes popIn { 0% { transform: scale(0.3); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.chest-card.tap { cursor: pointer; }
+.chest-card.tap:active { transform: scale(0.98); }
 @keyframes chestUp { 0% { filter: brightness(3); } 100% { filter: brightness(1); } }
 @keyframes chestPop { 0% { transform: scale(1); filter: brightness(3); } 40% { transform: scale(1.25); } 100% { transform: scale(1); filter: brightness(1); } }
 .chest-name { font-weight: bold; font-size: 16px; margin: 2px 0; }
