@@ -1990,20 +1990,31 @@ export function runGame(root, onReset) {
   async function maybeAskGoals(id) {
     if (!s().sports[id] || !shouldAsk(id)) return;
     markAsked(id);
-    const cands = suggest(id).filter((x) => x.base).slice(0, 3);
+    let cands = suggest(id).filter((x) => x.base).slice(0, 3);
+    if (id === 'gym') {
+      // 헬스: 오늘 루틴에 담은 운동 전부 (최근 최고 기록 + 한 단계 추천, 기록 없으면 루틴 값 기준)
+      const lifts = liftCandidates(60);
+      const items = gymPlan()?.items || [];
+      const fromRoutine = items.map((it) => lifts.find((x) => x.ex === it.name) || { kind: 'lift', sport: 'gym', ex: it.name, w: +(it.v?.w ?? 0) + ((+it.v?.w || 0) >= 20 ? 2.5 : (+it.v?.w ? 1 : 0)), r: +(it.v?.r || 10) + (+it.v?.w ? 0 : 2), base: `루틴 ${+it.v?.w ? `${it.v.w}kg×` : '맨몸 '}${it.v?.r ?? 10}회` });
+      if (fromRoutine.length) cands = fromRoutine;
+    }
     if (!cands.length) return;
-    const on = cands.map((_, i) => i === 0);
-    const label = (c) => (c.kind === 'lift' ? `${c.ex} ${c.w}kg×${c.r}회` : c.kind === 'runDist' ? `한 번에 ${c.km}km` : c.kind === 'run5k' ? `5km ${fmtSec(c.sec)} 안에` : c.kind === 'swimDist' ? `한 번에 ${c.m}m` : `${c.month.slice(5)}월 ${c.hours}시간`);
+    const on = cands.map(() => false);
+    const label = (c) => (c.kind === 'lift' ? `${c.ex} ${c.w ? `${c.w}kg×` : '맨몸 '}${c.r}회` : c.kind === 'runDist' ? `한 번에 ${c.km}km` : c.kind === 'run5k' ? `5km ${fmtSec(c.sec)} 안에` : c.kind === 'swimDist' ? `한 번에 ${c.m}m` : `${c.month.slice(5)}월 ${c.hours}시간`);
     const body = h('div', {});
-    const paint = () => { clear(body); body.append(h('p', { class: 'small' }, '오늘 기록을 보고 추천해 봤어요. 체크한 걸 목표로 정할게요.'),
-      ...cands.map((c, i) => h('button', { class: `chip goal-pick ${on[i] ? 'on' : ''}`, onclick: () => { on[i] = !on[i]; paint(); } }, `${on[i] ? '☑' : '☐'} ${label(c)}`, h('span', { class: 'small muted' }, `  (${c.base})`))),
-      h('p', { class: 'small muted' }, `달성하면 +${GOAL_XP}XP · +${REWARD.goalGold}G. 숫자는 목표 탭에서 언제든 바꿀 수 있어요.`)); };
+    const list = h('div', { class: 'goal-pick-list' });
+    const paint = () => { const keep = list.scrollTop; clear(body); clear(list);
+      list.append(...cands.map((c, i) => h('button', { class: `goal-pick ${on[i] ? 'on' : ''}`, onclick: () => { on[i] = !on[i]; paint(); } },
+        h('span', { class: 'gp-box' }, on[i] ? '☑' : '☐'), h('span', { class: 'gp-main' }, h('b', {}, label(c)), h('span', { class: 'small muted' }, c.base)))));
+      body.append(h('p', { class: 'small' }, id === 'gym' ? `오늘 루틴 운동이에요. 목표로 정할 운동을 골라주세요 (${cands.length}개).` : '오늘 기록을 보고 추천해 봤어요. 체크한 걸 목표로 정할게요.'), list,
+      h('p', { class: 'small muted' }, `달성하면 +${GOAL_XP}XP · +${REWARD.goalGold}G. 숫자는 목표 탭에서 언제든 바꿀 수 있어요.`));
+      list.scrollTop = keep; };
     paint();
     const ok = await modal({ title: `🎯 ${SPORTS[id].name} 목표 정해볼까요?`, body, actions: [{ label: '나중에', value: false }, { label: '목표로 정하기', value: true, kind: 'primary' }] });
     if (!ok) return;
     let n = 0;
     cands.forEach((c, i) => { if (on[i]) { const { base, ...x } = c; addGoal(x); n++; } });
-    if (n) { toast(`목표 ${n}개를 정했어요! 목표 탭에서 확인하세요`, 'good'); refreshTab(); }
+    if (n) { toast(`목표 ${n}개를 정했어요! 목표 탭에서 확인하세요`, 'good'); refreshTab(); } else toast('고른 운동이 없어요. 목표 탭에서 언제든 정할 수 있어요');
   }
   async function doWorkout(id) {
     const ok = await honorConfirm(SPORTS[id].workoutText, `보상: +${REWARD.workout.xp}XP · +${REWARD.workout.gold}G · 체력 +${REWARD.workout.hp}`);
@@ -3129,6 +3140,7 @@ export function runGame(root, onReset) {
           ...CLASSES[st.cls].skills.map((n, k) => act(`스킬: ${n}`, () => { tab = 'field'; setTimeout(() => { if (!field.testSkill(k)) toast('근처에 몬스터가 없어요'); }, 400); })),
           act('전직 연출 보기', () => { tab = 'field'; setTimeout(() => field.celebrate(`★ 전직: ${CLASSES[st.cls].titles[Math.max(1, st.tier)]} ★`, Math.max(1, st.tier)), 300); }),
           act('사냥 임무 리셋', () => { st.daily.huntKills = 0; delete st.daily.done.hunt; }),
+          act('목표 추천 창 (헬스)', () => { delete (st.goalAsk || {}).gym; setTimeout(() => maybeAskGoals('gym'), 100); }),
           act('사냥 +19마리', () => { st.daily.huntKills = (st.daily.huntKills || 0) + 19; }),
           act('오늘 미션 리셋', () => { st.daily.done = {}; }),
         )),

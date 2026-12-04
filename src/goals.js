@@ -97,7 +97,7 @@ export function evalGoal(g) {
   if (g.kind === 'lift') {
     const cur = bestLift(g.ex, g.r, g.setAt) ?? bestLift(g.ex, g.r) ?? 0;
     const since = bestLift(g.ex, g.r, g.setAt);
-    return { pct: Math.min(1, cur / (g.w || 1)), reached: since != null && since >= g.w, factor: 1, curText: `최고 ${cur}kg×${g.r}회`, targetText: `${g.ex} ${g.w}kg×${g.r}회` };
+    return { pct: g.w ? Math.min(1, cur / g.w) : (since != null ? 1 : 0), reached: since != null && since >= g.w, factor: 1, curText: g.w ? `최고 ${cur}kg×${g.r}회` : `${g.r}회 이상 기록 ${since != null ? '있음' : '아직'}`, targetText: `${g.ex} ${g.w ? `${g.w}kg×` : '맨몸 '}${g.r}회` };
   }
   if (g.kind === 'runDist' || g.kind === 'swimDist') {
     const sport = g.kind === 'runDist' ? 'run' : 'swim';
