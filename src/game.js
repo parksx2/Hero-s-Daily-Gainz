@@ -2976,6 +2976,7 @@ export function runGame(root, onReset) {
       return h('button', { class: `chip ${on ? 'on' : ''}`, onclick: () => {
         if (on) return;
         if (v === 'off') sound[key] = false; else { sound[key] = true; sound[volKey] = v; }
+        if (key === 'sfx') sound.noti = v === 'off' ? 'silent' : 'pixel'; // 알림음은 효과음 설정을 따름 (끄기 = 무음)
         saveSound(); onVolumeChange(sound, VOLS[VOLS.length - 1][0]);
         if (key === 'sfx' && v !== 'off') sfx(`${s().cls}_skill`);
         refreshTab();
@@ -2983,17 +2984,9 @@ export function runGame(root, onReset) {
     }));
     return h('div', {},
       h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), level('bgm', 'bgmVol'),
-      h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), level('sfx', 'sfxVol'),
+      h('div', { class: 'small' }, '효과음 (공격·스킬·타이머·알림음)'), level('sfx', 'sfxVol'),
       h('div', { class: 'small' }, '진동 (세트 완료·강한 몬스터·레벨 업)'),
       h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${(sound.vib !== false) === v ? 'on' : ''}`, onclick: () => { sound.vib = v; saveSound(); if (v) vib('medium'); refreshTab(); } }, l))),
-      h('div', { class: 'small' }, '알림음 (휴식 타이머 종료·식단·보스 알림)'),
-      h('div', { class: 'chips' }, [['pixel', '도트 알림음'], ['default', '폰 기본음'], ['silent', '무음']].map(([v, l]) =>
-        h('button', { class: `chip ${sound.noti === v ? 'on' : ''}`, onclick: async () => {
-          sound.noti = v; saveSound(); refreshTab();
-          if (v === 'pixel' && !window.Capacitor?.isNativePlatform?.()) previewDotAlert();
-          if (v !== 'silent') { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '알림음 미리듣기', v === 'pixel' ? '도트 알림음으로 울려요' : '폰 기본 알림음으로 울려요'); }
-        } }, l))),
-      h('div', { class: 'small muted' }, '고르면 실제 알림이 한 번 와요. 그 소리가 휴식 타이머 종료·식단·보스 알림에 쓰여요.'),
     );
   }
 
@@ -3035,6 +3028,19 @@ export function runGame(root, onReset) {
       if (!u) {
         box.append(h('p', { class: 'small' }, '로그인하면 기록이 클라우드에 백업돼요. 폰을 바꿔도 이어할 수 있어요.'),
           h('button', { class: 'btn primary', onclick: () => chooseLogin() }, '카카오 · 구글로 로그인'));
+        return;
+      }
+      if (u.is_anonymous) { // 게스트: 친구·레이드용 계정일 뿐, 사용자 입장에선 클라우드 연동이 아님
+        box.firstChild.lastChild.textContent = '👤 계정 · 백업';
+        box.append(h('p', { class: 'small' }, '게스트 계정 (친구·레이드용)'),
+          h('p', { class: 'small muted' }, '게스트는 다른 폰으로 옮기거나 앱을 지운 뒤 되찾을 수 없어요. 카카오·구글로 로그인하면 기록이 클라우드에 백업돼요. (게스트로 맺은 친구 목록은 새 계정으로 옮겨지지 않아요)'),
+          h('div', { class: 'row wrap' },
+            h('button', { class: 'btn sm primary', onclick: () => chooseLogin() }, '카카오 · 구글로 로그인'),
+            h('button', { class: 'btn sm', onclick: async () => {
+              const ok = await modal({ title: '게스트 나가기', body: '게스트로 맺은 친구 목록은 다시 찾을 수 없어요. 이 폰의 기록은 그대로 남아요. 나갈까요?', actions: [{ label: '취소', value: false }, { label: '나가기', value: true, kind: 'danger' }] });
+              if (!ok) return;
+              await signOut(); toast('게스트 계정에서 나왔어요'); refreshTab();
+            } }, '게스트 나가기')));
         return;
       }
       const at = lastSyncAt();
@@ -3402,7 +3408,7 @@ export function runGame(root, onReset) {
     if (b && !b.lastInside && !b.autoEnding) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥 중이에요')), h('p', { class: 'small muted' }, b.mode === 'move' ? `한동안 움직임이 없어요. ${BOSS.autoIdleMin}분 넘게 멈춰 있으면 자동으로 정산돼요.` : `장소를 벗어난 상태예요. ${BOSS.autoLeaveMin}분 넘게 밖에 있으면 자동으로 정산돼요.`)) }), 300);
   };
   document.addEventListener('visibilitychange', onVis);
-  const onAuthCh = () => { if (tab === 'settings') refreshTab(); };
+  const onAuthCh = () => { if (tab === 'settings' || tab === 'party') refreshTab(); }; // 로그인·로그아웃 직후 화면 바로 갱신
   window.addEventListener('hdg-auth', onAuthCh);
 
   function syncBgm() { playBgm(s().boss ? 'boss' : MAPS[s().field.map % MAPS.length].bgm); }

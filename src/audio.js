@@ -23,6 +23,7 @@ export const sound = (() => {
   let s = { bgm: true, bgmVol: 0.5, sfx: true, sfxVol: 0.7, noti: 'pixel' };
   try { s = { ...s, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
   s.bgmVol = snapVol(s.bgmVol); s.sfxVol = snapVol(s.sfxVol);
+  s.noti = s.sfx ? 'pixel' : 'silent'; // 알림음은 효과음 설정을 따름 (따로 고르는 칸 없앰)
   return s;
 })();
 export function saveSound() { try { localStorage.setItem(KEY, JSON.stringify(sound)); } catch {} applyBgm(); }
