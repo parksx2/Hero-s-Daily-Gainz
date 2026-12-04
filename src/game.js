@@ -1279,9 +1279,14 @@ export function runGame(root, onReset) {
     store.save();
     return note;
   }
+  let finishing = false, settling = false; // 정산 창이 두 번 뜨거나 정산이 겹치지 않게
   async function finishBoss(isExit) {
     const b = s().boss;
-    if (!b) return;
+    if (!b || finishing || settling) return;
+    finishing = true;
+    try { await finishBossInner(isExit, b); } finally { finishing = false; }
+  }
+  async function finishBossInner(isExit, b) {
     const hcNote = await hcAdjustRun(b);
     const p = bossPreview();
     const ok = await modal({
@@ -1304,7 +1309,12 @@ export function runGame(root, onReset) {
   }
   // 정산 (직접 누르거나, 장소를 떠나거나 목표를 채워 자동으로)
   const AUTO_REASON = { left: '장소를 떠나서', time: '시간이 다 돼서', goal: '목표를 채워서', idle: '10분 넘게 멈춰 있어서' };
-  async function settleBoss({ auto = false, reason = '' }) {
+  async function settleBoss(o) {
+    if (settling) return;
+    settling = true;
+    try { await settleBossInner(o); } finally { settling = false; }
+  }
+  async function settleBossInner({ auto = false, reason = '' }) {
     const b = s().boss;
     if (!b) return;
     await stopTracking();
@@ -1603,10 +1613,7 @@ export function runGame(root, onReset) {
   }
   function pendingMissions() {
     let n = 0;
-    for (const [id, sp] of Object.entries(s().sports)) {
-      if (SPORTS[id].place && sp.place && !isDone(`${id}.attend`)) n++;
-      if (!isDone(`${id}.workout`)) n++;
-    }
+    // 빨간 점은 '지금 눌러서 받을 게 있을 때'만: 사냥 임무 완료하기 · 열지 않은 보물상자
     if (huntReady()) n++;
     n += (s().chests || []).length;
     return n;
