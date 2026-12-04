@@ -5,7 +5,7 @@
 import { h, clear, modal, toast } from './ui.js';
 import { store, pushLog, usePotion, addXp, dayKey } from './store.js';
 import { RAIDS, RAID_MAX, raidById, raidHp, raidDrainPerMin, raidReward, raidItemFor, RAID_MVP_BONUS, SHOP, CLASSES, HP_MAX } from './data.js';
-import { getUser, sb } from './cloud.js';
+import { getUser, sb, signInGuest } from './cloud.js';
 import { chooseLogin } from './cloudui.js';
 import { cachedProfile, ensureProfile, findByCode, listFriends, requestFriend, acceptFriend, removeFriend, createRaid, myRaids, raidState, setMyRaid, setRaid, startRaid, raidInviteInfo, joinRaidByLink, inviteToRaid, raidHistory } from './social.js';
 import { shareKakao, shareOther, copyLink } from './share.js';
@@ -41,9 +41,14 @@ export function createRaidUI(ctx) {
       if (!u) {
         clear(box);
         box.append(h('div', { class: 'card px-box' },
-          h('p', {}, '친구와 레이드는 계정이 있어야 해요. 친구 코드로 서로를 찾을 수 있어요.'),
-          h('p', { class: 'small muted' }, '카카오·구글 로그인을 추천해요. 게스트 계정은 바로 시작할 수 있지만, 앱을 지우면 친구 목록이 사라져요.'),
-          h('button', { class: 'btn primary', onclick: () => chooseLogin({ guest: true }) }, '계정 연결하기')));
+          h('p', {}, '친구·레이드는 친구 코드가 있어야 해요. 로그인 없이 게스트로 바로 시작할 수 있어요.'),
+          h('p', { class: 'small muted' }, '게스트는 앱을 지우면 친구 목록이 사라져요. 오래 쓸 거면 카카오·구글 로그인을 추천해요 (기록 백업도 돼요).'),
+          h('div', { class: 'row wrap' },
+            h('button', { class: 'btn primary', onclick: async (e) => {
+              e.currentTarget.disabled = true;
+              try { await signInGuest(); root.replaceWith(partyTab()); } catch (er) { e.currentTarget.disabled = false; toast(/anonymous|disabled/i.test(er.message) ? '게스트 로그인이 아직 꺼져 있어요 (Supabase 설정)' : `게스트로 시작하지 못했어요: ${er.message}`, 'bad'); }
+            } }, '게스트로 바로 시작'),
+            h('button', { class: 'btn', onclick: () => chooseLogin() }, '카카오·구글 로그인'))));
         return;
       }
       try {
