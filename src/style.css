@@ -654,7 +654,15 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .sec-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 16px 2px 4px; padding-top: 10px; border-top: 2px dashed #3a2a33; color: var(--gold); font-weight: bold; font-size: 14px; }
 .sec-title .small { font-weight: normal; }
 .sport-set { margin-left: auto; padding: 3px 8px; }
-.wdot.rest:not(.on) { color: #8fb3ff; }
+.wdot.rest:not(.on) { opacity: 0.8; }
 .wdot.rest:not(.on)::after { content: 'z'; font-size: 9px; vertical-align: super; }
 .rest-row { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #3a2a33; }
 .secs .card-head + label { margin-top: 4px; padding-top: 0; border-top: 0; }
+
+/* 요일 색: 일요일 빨강 · 토요일 파랑 */
+.sun { color: #ff6b6b; } .sat { color: #6bb8ff; }
+.wdot.sun:not(.on) { color: #ff6b6b; } .wdot.sat:not(.on) { color: #6bb8ff; }
+.wdot.on.sun { color: #8a1010; } .wdot.on.sat { color: #0d3a8a; }
+.chip.sun:not(.on) { color: #ff6b6b; } .chip.sat:not(.on) { color: #6bb8ff; }
+.chip.on.sun { color: #a01818; } .chip.on.sat { color: #1a4aa0; }
+.cal-d.sun { color: #ff6b6b; } .cal-d.sat { color: #6bb8ff; }

@@ -139,6 +139,7 @@ const BOSS_DROP_CHANCE_TXT = 0.25;
 const SPORT_COLOR = { gym: '#ff7a4a', run: '#6abe30', swim: '#4dc3ff', tennis: '#ffe14d', badminton: '#ff7ad1' };
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
+const dowCls = (w) => (w === 0 ? 'sun' : w === 6 ? 'sat' : ''); // 요일 글씨색: 일요일 빨강 · 토요일 파랑
 export function runGame(root, onReset) {
   const s = () => store.s;
   clear(root);
@@ -1698,17 +1699,17 @@ export function runGame(root, onReset) {
   // ── 미션 탭 ─────────────────────────────────────────
   function streakCard() {
     const st = s(); const p = weekProgress(); const k = st.streak;
-    const wd = ['월', '화', '수', '목', '금', '토', '일'];
+    const wd = ['일', '월', '화', '수', '목', '금', '토'];
     const today = dayKey();
     return h('div', { class: 'card px-box streak-card' },
       h('div', { class: 'row space' }, h('b', {}, `🔥 주간 연속 ${k.weeks}주`), h('span', { class: 'small' }, `🛡 보호막 ${k.shields}/${STREAK.maxShields}`)),
-      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
+      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${dowCls(i)} ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
       h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
       h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
         : [`종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G.`, h('br'), '4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).']),
       h('div', { class: 'row space rest-row' },
-        h('span', { class: 'small' }, `💤 휴식일: ${restDays().length ? restDays().map((i) => '일월화수목금토'[i]).join(' · ') : '없음'}`),
+        h('span', { class: 'small' }, '💤 휴식일: ', restDays().length ? restDays().flatMap((i, k) => [k ? ' · ' : '', h('span', { class: dowCls(i) }, '일월화수목금토'[i])]) : '없음'),
         h('button', { class: 'btn sm', onclick: () => restDayModal() }, '휴식일 설정')));
   }
   function secTitle(t, sub) {
@@ -2339,7 +2340,7 @@ export function runGame(root, onReset) {
       logView === 'cal' ? calendarView() : logView === 'report' ? reportView() : allLogView());
   }
   const WD = ['일', '월', '화', '수', '목', '금', '토'];
-  const dayLabel2 = (d) => { const [y, mo, da] = d.split('-').map(Number); return `${mo}/${da} (${WD[new Date(y, mo - 1, da).getDay()]})`; };
+  const dayLabel2 = (d) => { const [y, mo, da] = d.split('-').map(Number); const w = new Date(y, mo - 1, da).getDay(); return h('span', { class: dowCls(w) }, `${mo}/${da} (${WD[w]})`); };
   function calendarView() {
     const st = s();
     const today = dayKey();
@@ -2358,7 +2359,7 @@ export function runGame(root, onReset) {
       const sp = Object.keys(rec?.sp || {});
       if (sp.length) monthDays++;
       cells.push(h('button', { class: `cal-cell ${sp.length ? 'on' : ''} ${k === today ? 'today' : ''} ${k === calSel ? 'sel' : ''}`, onclick: () => { calSel = k; refreshTab(); } },
-        h('span', { class: 'cal-d' }, d),
+        h('span', { class: `cal-d ${dowCls(new Date(y, m - 1, d).getDay())}` }, d),
         h('span', { class: 'cal-ic' }, sp.map((id) => h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] || '#f7c548' } }))),
         (rec?.boss || rec?.pr) ? h('i', { class: 'cal-star' }, rec.boss ? '☠' : '★') : null,
         !sp.length && rests.includes(new Date(y, m - 1, d).getDay()) ? h('i', { class: 'cal-rest' }, 'z') : null));
@@ -2502,7 +2503,7 @@ export function runGame(root, onReset) {
     return h('div', {},
       fixedWk == null && h('div', { class: 'chips' }, [[0, '이번 주'], [1, '지난주']].map(([o, l]) => h('button', { class: `chip ${repOff === o ? 'on' : ''}`, onclick: () => { repOff = o; refreshTab(); } }, l))),
       h('div', { class: 'card px-box' },
-        h('div', { class: 'row space' }, h('b', {}, off === 1 ? '지난주 요약' : off ? `${off}주 전 요약` : '이번 주 요약'), h('span', { class: 'small muted' }, `${dayLabel2(a.ds[0])} ~ ${dayLabel2(a.ds[6])}`)),
+        h('div', { class: 'row space' }, h('b', {}, off === 1 ? '지난주 요약' : off ? `${off}주 전 요약` : '이번 주 요약'), h('span', { class: 'small muted' }, dayLabel2(a.ds[0]), ' ~ ', dayLabel2(a.ds[6]))),
         h('p', { class: 'small muted' }, `괄호는 ${off ? '그 전 주' : '지난주'}와 비교`),
         row('운동한 날', a.days, b.days, '일'), row('총 운동 시간', a.min, b.min, '분'),
         row('보스 처치', a.boss, b.boss, '마리'), row('최고 기록 경신', a.pr, b.pr, '번'),
@@ -2523,8 +2524,7 @@ export function runGame(root, onReset) {
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(e);
     }
-    const wd = ['일', '월', '화', '수', '목', '금', '토'];
-    const dayLabel = (d) => { const [y, mo, da] = d.split('-').map(Number); return `${mo}/${da} (${wd[new Date(y, mo - 1, da).getDay()]})`; };
+    const dayLabel = dayLabel2;
     let summary = null;
     if (logFilter && list.length) {
       const e0 = list[0]; const f0 = fieldsFor(e0.sport, e0.ex)[0];
@@ -2532,8 +2532,8 @@ export function runGame(root, onReset) {
       summary = h('div', { class: 'card px-box small' },
         h('b', {}, `${e0.ex} 요약`),
         h('p', {}, `운동한 날 ${days.size}일 · 총 ${list.length}세트`),
-        h('p', {}, '최고 기록: ', h('b', { class: 'gold' }, fmtSet(best.sport, best.ex, best.v)), ` (${dayLabel(best.day)})`),
-        h('p', {}, `최근: ${dayLabel(list[0].day)}`));
+        h('p', {}, '최고 기록: ', h('b', { class: 'gold' }, fmtSet(best.sport, best.ex, best.v)), ' (', dayLabel(best.day), ')'),
+        h('p', {}, '최근: ', dayLabel(list[0].day)));
     }
     return h('div', {},
       h('p', { class: 'small muted' }, '타이머에서 세트를 끝낼 때마다 자동 기록돼요. 세트를 누르면 지울 수 있어요.'),
@@ -2551,7 +2551,7 @@ export function runGame(root, onReset) {
           return h('div', { class: 'tl-ex' },
             h('div', { class: 'row space' }, h('b', {}, `${SPORTS[e0.sport]?.name || ''} · ${e0.ex}`), h('span', { class: 'small muted' }, `${sets.length}세트${vol ? ` · 볼륨 ${vol.toLocaleString()}kg` : ''}`)),
             h('div', { class: 'set-chips' }, ordered.map((e, i) => h('button', { class: 'set-chip', onclick: async () => {
-              const ok = await modal({ title: '세트 기록', body: h('p', {}, `${dayLabel(e.day)} ${e.ex} ${i + 1}세트: `, h('b', {}, fmtSet(e.sport, e.ex, e.v))), actions: [{ label: '닫기', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
+              const ok = await modal({ title: '세트 기록', body: h('p', {}, dayLabel(e.day), ` ${e.ex} ${i + 1}세트: `, h('b', {}, fmtSet(e.sport, e.ex, e.v))), actions: [{ label: '닫기', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
               if (ok) { deleteSet(e.t); refreshTab(); }
             } }, `${i + 1}. ${fmtSet(e.sport, e.ex, e.v)}`))));
         }),
@@ -3082,7 +3082,7 @@ export function runGame(root, onReset) {
     const WD = ['일', '월', '화', '수', '목', '금', '토'];
     return h('div', {},
       h('div', { class: 'small' }, `가장 자주 하는 운동이 주 ${maxFreq()}회라 최대 ${max}일까지 정할 수 있어요 (${cur.length}/${max})`),
-      h('div', { class: 'chips' }, WD.map((w, i) => h('button', { class: `chip ${cur.includes(i) ? 'on' : ''}`, onclick: () => {
+      h('div', { class: 'chips' }, WD.map((w, i) => h('button', { class: `chip ${dowCls(i)} ${cur.includes(i) ? 'on' : ''}`, onclick: () => {
         let r = restDays();
         if (r.includes(i)) r = r.filter((x) => x !== i);
         else if (r.length >= max) return toast(max ? `휴식일은 최대 ${max}일이에요. 다른 요일을 먼저 빼주세요` : '주 7회 하는 운동이 있어서 휴식일을 정할 수 없어요', 'bad');
