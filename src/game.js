@@ -52,7 +52,8 @@ import { dailyMinFor, TIMER_FACTOR } from './data.js';
 import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, exGroups, allExOf, groupOf, groupList, addCustomEx, isCustomEx, removeCustomEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
-import { spendGems, refreshGems, onGemsChange, flushGems } from './wallet.js';
+import { spendGems, refreshGems, onGemsChange, flushGems, changeNickname } from './wallet.js';
+import { nickError, cleanNick, NICK_MIN, NICK_MAX, NICK_CHANGE_GEMS } from './nickname.js';
 import { RUN_DISTS, distName } from './goals.js';
 import { addSession, todayStatus, proofOptions, hasProof, sessTimer, startSessTimer, stopSessTimer, kindsFor, KIND_LABEL, goalsOf, evalGoal, addGoal, removeGoal, claimGoal, onGoalReached, checkGoals, suggest, liftCandidates, shouldAsk, markAsked, fmtSec } from './goals.js';
 // 디버그 탭(치트 버튼 포함)은 테스트 빌드에서만. 출시 빌드는 VITE_DEBUG_TOOLS 없이 → 안 보임
@@ -2846,13 +2847,38 @@ export function runGame(root, onReset) {
         gem: '💎 보석은 득근 챌린지 성공과 황금·전설 보물상자, 환생에서 모여요.',
         heart: '💗는 유산소 운동과 걸음 수로 모여요. (설정 → 헬스 커넥트 연결)',
       }[shopCat]),
-      h('div', { class: 'shop-list' }, list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },
+      h('div', { class: 'shop-list' }, shopCat === 'gem' && h('div', { class: 'shop-item px-box' },
+        h('div', { class: 'shop-prev nick-thumb' }, '🏷'),
+        h('div', { class: 'shop-info' }, h('b', {}, '닉네임 변경권'), h('span', { class: 'small muted' }, `닉네임을 한 번 바꿔요 · 지금: ${st.nickname}`)),
+        h('div', { class: 'shop-act' }, h('button', { class: 'btn sm primary', onclick: (e) => { e.stopPropagation(); renameModal(); } }, `💎${NICK_CHANGE_GEMS}`))),
+      list.map((it) => h('div', { class: `shop-item px-box ${st.inv.equip[it.kind] === it.id ? 'on' : ''} ${(it.drop && !owns(it.id)) || lockLv(it) ? 'locked' : ''}` },
         previewThumb(it),
         h('div', { class: 'shop-info' }, h('b', {}, it.name), it.desc && h('span', { class: 'small muted' }, it.desc)),
         h('div', { class: 'shop-act' }, action(it))))),
     );
   }
 
+  async function renameModal() {
+    const st = s();
+    if ((st.gems || 0) < NICK_CHANGE_GEMS) return toast(`💎가 ${NICK_CHANGE_GEMS - (st.gems || 0)}개 부족해요`, 'bad');
+    let v = '';
+    const msg = h('p', { class: 'small muted' }, `한글·영어·숫자 ${NICK_MIN}~${NICK_MAX}자`);
+    const inp = h('input', { class: 'input', maxlength: NICK_MAX, placeholder: '새 닉네임', oninput: (e) => {
+      v = e.target.value; const err = v.trim() ? (cleanNick(v) === st.nickname ? '지금 닉네임과 같아요' : nickError(v)) : null;
+      msg.textContent = err || `한글·영어·숫자 ${NICK_MIN}~${NICK_MAX}자`; msg.className = `small ${err ? 'red' : 'muted'}`;
+    } });
+    const ok = await modal({ title: '🏷 닉네임 변경권', body: h('div', {}, h('p', {}, '지금: ', h('b', {}, st.nickname)), inp, msg, h('p', { class: 'small' }, `💎${NICK_CHANGE_GEMS}를 쓰고 바로 바뀌어요.`)),
+      actions: [{ label: '취소', value: false }, { label: `💎${NICK_CHANGE_GEMS} 쓰고 바꾸기`, value: true, kind: 'primary' }] });
+    if (!ok) return;
+    const nick = cleanNick(v);
+    const err = nick === st.nickname ? '지금 닉네임과 같아요' : nickError(nick);
+    if (err) return toast(err, 'bad');
+    const r = await changeNickname(nick, NICK_CHANGE_GEMS);
+    if (!r.ok) return toast(r.msg, 'bad');
+    st.nickname = nick; store.save(); lastPortraitKey = '';
+    toast(`닉네임을 '${nick}'(으)로 바꿨어요`, 'good');
+    updateHud(); refreshTab();
+  }
   // ── 설정 탭 ─────────────────────────────────────────
   function settingsTab() {
     const st = s();
@@ -2860,7 +2886,7 @@ export function runGame(root, onReset) {
       h('div', { class: 'tab-head' }, h('h3', {}, '설정')),
       accountCard(),
       h('label', {}, '닉네임'),
-      h('div', { class: 'card px-box' }, h('b', {}, st.nickname), h('div', { class: 'small muted' }, '닉네임은 캐릭터를 만들 때 정하고 바꿀 수 없어요')),
+      h('div', { class: 'card px-box' }, h('b', {}, st.nickname), h('div', { class: 'small muted' }, '닉네임은 상점(💎 보석)의 닉네임 변경권으로만 바꿀 수 있어요')),
       h('label', {}, '내 운동'),
       Object.entries(st.sports).map(([id, sp]) => h('div', { class: 'card px-box' },
         h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),

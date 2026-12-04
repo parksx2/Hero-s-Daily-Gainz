@@ -75,3 +75,19 @@ export async function spendGems(reason, ref, amount) {
 
 // 로그인하면 바로 서버 잔액으로 맞춤
 onAuth((ev) => { if (ev === 'SIGNED_IN') refreshGems().catch(() => {}); });
+
+// 닉네임 변경권: 서버에서 💎 차감 + 닉네임 변경을 한 번에 (supabase/nickname.sql 의 change_nickname)
+export async function changeNickname(nick, cost) {
+  if (!(await getUser())) return { ok: false, msg: '로그인(게스트 포함)한 상태에서만 바꿀 수 있어요' };
+  await flushGems();
+  const { data, error } = await sb.rpc('change_nickname', { p_nick: nick });
+  if (!error) { setGems(data); return { ok: true }; }
+  const m = `${error.message || ''} ${error.code || ''}`;
+  if (/insufficient/.test(m)) { await refreshGems(); return { ok: false, msg: `💎가 부족해요 (보유 ${S().gems || 0}개)` }; }
+  if (/bad nickname/.test(m)) return { ok: false, msg: '쓸 수 없는 닉네임이에요' };
+  if (/PGRST202|change_nickname|does not exist/i.test(m)) { // 서버 SQL 실행 전: 💎만 차감하고 폰에서 바꿈
+    const r = await spendGems('shop', `nick_${Date.now()}`, cost);
+    return r.ok ? { ok: true } : r;
+  }
+  return { ok: false, msg: '연결이 불안정해요. 잠시 후 다시 시도해 주세요' };
+}

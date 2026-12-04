@@ -34,6 +34,7 @@ end $$;
 
 create or replace function public.profiles_nick_guard() returns trigger language plpgsql as $$
 begin
+  if current_setting('app.nick_change', true) = '1' then return new; end if; -- 닉네임 변경권(change_nickname)으로 바꾸는 중
   if tg_op = 'UPDATE' and coalesce(old.nickname, '') not in ('', '용사') then
     new.nickname := old.nickname;                      -- 이미 정해짐 → 못 바꿈
   elsif new.nickname is distinct from '용사' and not public.nick_ok(new.nickname) then
@@ -45,3 +46,23 @@ end $$;
 drop trigger if exists profiles_nick_guard on public.profiles;
 create trigger profiles_nick_guard before insert or update of nickname on public.profiles
   for each row execute function public.profiles_nick_guard();
+
+-- 닉네임 변경권: 💎100을 쓰고 닉네임을 바꿈 (차감과 변경이 한 번에, 둘 중 하나만 되는 일 없음)
+create or replace function public.change_nickname(p_nick text) returns int
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid(); cost int := 100; g int; n text := regexp_replace(btrim(coalesce(p_nick, '')), ' {2,}', ' ', 'g');
+begin
+  if me is null then raise exception 'login required'; end if;
+  if not public.nick_ok(n) then raise exception 'bad nickname'; end if;
+  if not exists (select 1 from public.profiles where user_id = me) then raise exception 'no profile'; end if;
+  insert into public.wallets (user_id) values (me) on conflict do nothing;
+  update public.wallets set gems = gems - cost, updated_at = now() where user_id = me and gems >= cost returning gems into g;
+  if g is null then raise exception 'insufficient'; end if;
+  insert into public.gem_ledger (user_id, delta, reason, ref) values (me, -cost, 'nickname', gen_random_uuid()::text);
+  perform set_config('app.nick_change', '1', true);
+  update public.profiles set nickname = n, updated_at = now() where user_id = me;
+  perform set_config('app.nick_change', '', true);
+  return g;
+end $$;
+revoke all on function public.change_nickname(text) from public, anon;
+grant execute on function public.change_nickname(text) to authenticated;

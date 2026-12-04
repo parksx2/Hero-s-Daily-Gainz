@@ -648,3 +648,4 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .chest-modal .modal-actions { margin-top: 16px; padding-top: 12px; border-top: 1px dashed rgba(255,255,255,0.12); }
 .chest-chips { margin-bottom: 2px; }
 .chest-item { margin-top: 6px; }
+.nick-thumb { font-size: 28px; display: flex; align-items: center; justify-content: center; }

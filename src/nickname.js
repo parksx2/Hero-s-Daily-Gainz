@@ -3,6 +3,7 @@
 // - 욕설·성적인 말(한글/영어, 띄어쓰기·숫자 섞어 우회한 것 포함), 운영자 사칭, 코드 예약어 금지
 // 서버(supabase/nickname.sql)도 같은 규칙으로 한 번 더 막음 — 목록을 고치면 둘 다 고칠 것
 export const NICK_MIN = 2, NICK_MAX = 10;
+export const NICK_CHANGE_GEMS = 100; // 닉네임 변경권 가격 (서버 supabase/nickname.sql 의 값과 같게)
 
 // 붙여 쓴 형태(띄어쓰기·숫자·밑줄 제거)에 포함되면 금지
 const BAN_KO = [
