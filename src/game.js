@@ -1361,7 +1361,7 @@ export function runGame(root, onReset) {
     if (res.counted) {
       const grade = cardioEx ? 'timer' : isRun ? ((res.km || 0) >= 0.3 ? 'verified' : 'timer') : 'verified';
       const c = grantChest(grade, `${SPORTS[sport]?.name || ''} 보스 사냥`);
-      if (c) await chestGot(c);
+      if (c) await chestGot(c); else toast(`오늘 보물상자는 다 받았어요 (${CHEST_DAILY_MAX}/${CHEST_DAILY_MAX}) · 내일 또 받을 수 있어요`);
     }
   }
 
@@ -3220,6 +3220,7 @@ export function runGame(root, onReset) {
           act('💗 +100', () => { st.hearts = (st.hearts || 0) + 100; }),
           act('이번 주 목표 채우기', () => { const p = weekProgress(); const evs = []; for (const x of p.list) { let n = x.done; for (const d of p.days) { if (n >= x.need) break; if (!st.days[d]?.sp?.[x.id]) { evs.push(markDay(x.id, {}, d)); n++; } } } handleEvents(evs); }),
           act('챌린지 1주 앞당기기', () => { const c = s().challenge; if (!c) return toast('챌린지가 없어요'); const d = new Date(c.start); d.setDate(d.getDate() - 7); c.start = d.toISOString().slice(0, 10); store.save(); runChallengeCheck(); }),
+          act('오늘 보스·상자 초기화', () => { const st = s(); for (const k of Object.keys(st.daily.done)) if (k.endsWith('.boss') || k === 'gym.cardio') delete st.daily.done[k]; if (st.chestLog) delete st.chestLog[dayKey()]; toast('오늘 잡은 보스와 받은 상자 수를 초기화했어요'); }),
           act('보물상자 받기 (인증)', () => { const st = s(); st.chestLog = {}; const c = grantChest('verified', '디버그'); if (c) chestGot(c); }),
           act('최고 기록 연출', () => { tab = 'field'; setTimeout(() => handleEvents([{ type: 'pr', ex: '테스트', gold: 0 }]), 300); }),
           act('보스 첫 처치 보상 보기', async () => { const pool = BOSS_DEX.filter((b) => !st.dex.bosses[b.id]); const b = pool[0] || BOSS_DEX[0]; const d = onBossCleared(b.id, {}, {}); await bossRewardModal(b.id, d); }),
