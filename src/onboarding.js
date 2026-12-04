@@ -1,3 +1,4 @@
+import { nickError, cleanNick, NICK_MIN, NICK_MAX } from './nickname.js';
 // 최초 실행: 운동 선택 → 개인 설정 → 목표 → 장소 → 캐릭터
 import { h, clear, modal, stepper, toast } from './ui.js';
 import { icon, heroCanvas, anim } from './atlas.js';
@@ -205,17 +206,24 @@ export function runOnboarding(root, onDone) {
         h('b', {}, t), h('span', { class: 'small muted' }, `Lv.${JOB_LEVELS[k]}`))));
     };
     paint();
-    const name = h('input', { class: 'input', maxlength: 10, placeholder: '닉네임 (최대 10자)', value: ob.nickname, oninput: (e) => { ob.nickname = e.target.value; } });
+    const nickMsg = h('p', { class: 'small muted' }, `한글·영어·숫자 ${NICK_MIN}~${NICK_MAX}자 · ⚠ 한 번 정하면 바꿀 수 없어요`);
+    const name = h('input', { class: 'input', maxlength: NICK_MAX, placeholder: `닉네임 (${NICK_MIN}~${NICK_MAX}자)`, value: ob.nickname, oninput: (e) => {
+      ob.nickname = e.target.value;
+      const err = ob.nickname.trim() ? nickError(ob.nickname) : null;
+      nickMsg.textContent = err || `한글·영어·숫자 ${NICK_MIN}~${NICK_MAX}자 · ⚠ 한 번 정하면 바꿀 수 없어요`;
+      nickMsg.className = `small ${err ? 'red' : 'muted'}`;
+    } });
     return h('div', { class: 'ob-step' },
       h('h2', {}, '직업 선택'),
       grid,
       h('label', {}, '성별'), genderBox,
       h('label', {}, '전직 루트'), path,
-      h('label', {}, '닉네임'), name,
+      h('label', {}, '닉네임'), name, nickMsg,
       h('button', {
         class: 'btn primary big', onclick: () => {
-          const nick = ob.nickname.trim();
-          if (!nick) return toast('닉네임을 적어주세요');
+          const nick = cleanNick(ob.nickname);
+          const err = nickError(nick);
+          if (err) return toast(err, 'bad');
           const t = Date.now();
           const goals = {};
           for (const [k, g] of Object.entries(ob.bodyGoals)) {

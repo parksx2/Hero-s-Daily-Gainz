@@ -83,7 +83,7 @@ export function createRaidUI(ctx) {
         try {
           const p = await findByCode(input.value);
           if (!p) return toast('그 코드의 용사를 찾지 못했어요', 'bad');
-          const ok = await modal({ title: '친구 추가', body: `<b>${p.nickname}</b> · Lv.${p.lv} 에게 친구 요청을 보낼까요?`, actions: [{ label: '취소', value: false }, { label: '요청', value: true, kind: 'primary' }] });
+          const ok = await modal({ title: '친구 추가', body: h('p', {}, h('b', {}, p.nickname), ` · Lv.${p.lv} 에게 친구 요청을 보낼까요?`), actions: [{ label: '취소', value: false }, { label: '요청', value: true, kind: 'primary' }] });
           if (!ok) return;
           const r = await requestFriend(p.user_id);
           toast(r === 'accepted' ? `${p.nickname}님과 친구가 됐어요!` : '친구 요청을 보냈어요', 'good');
@@ -97,7 +97,7 @@ export function createRaidUI(ctx) {
         h('button', { class: 'btn sm', onclick: async () => { await removeFriend(p.user_id); refreshTab(); } }, '취소')))) : null,
       fr.friends.length ? h('div', {}, h('label', {}, '친구 목록'), ...fr.friends.map((p) => h('div', { class: 'row space friend-row' }, h('span', { class: 'small' }, prof(p)),
         h('button', { class: 'btn sm ghost', onclick: async () => {
-          const ok = await modal({ title: '친구 삭제', body: `${p.nickname}님을 친구 목록에서 지울까요?`, actions: [{ label: '취소', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
+          const ok = await modal({ title: '친구 삭제', body: h('p', {}, `${p.nickname}님을 친구 목록에서 지울까요?`), actions: [{ label: '취소', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
           if (ok) { await removeFriend(p.user_id); refreshTab(); }
         } }, '✕')))) : h('p', { class: 'small muted' }, '아직 친구가 없어요.'));
   }
@@ -631,7 +631,7 @@ export function createRaidUI(ctx) {
       // 시작 알림은 초대받은 사람에게만 (방장은 시작 누르면서 바로 입장 창이 떠요)
       if (r.status === 'active' && r.myStatus === 'accepted' && r.host !== r.me && !s().raid && !entering && !seen[`a${r.id}`]) {
         seen[`a${r.id}`] = 1; store.save();
-        const go = await modal({ title: '⚔ 레이드가 시작됐어요!', body: `${nameOf(host)}님이 ${def.name} 토벌을 시작했어요. 입장할까요?`, actions: [{ label: '나중에', value: false }, { label: '입장', value: true, kind: 'primary' }] });
+        const go = await modal({ title: '⚔ 레이드가 시작됐어요!', body: h('p', {}, `${nameOf(host)}님이 ${def.name} 토벌을 시작했어요. 입장할까요?`), actions: [{ label: '나중에', value: false }, { label: '입장', value: true, kind: 'primary' }] });
         if (go) enterRaid(r);
       }
     }

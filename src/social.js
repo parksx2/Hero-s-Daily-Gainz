@@ -22,6 +22,8 @@ export async function ensureProfile() {
   } else if (p.nickname !== info.nickname || p.lv !== info.lv || p.tier !== info.tier || p.cls !== info.cls) {
     p = must(await sb.from('profiles').update(info).eq('user_id', u.id).select().single());
   }
+  // 닉네임은 서버가 한 번 정해지면 고정(supabase/nickname.sql) → 서버 쪽 이름을 따름
+  if (p?.nickname && p.nickname !== '용사' && store.s && p.nickname !== store.s.nickname) { store.s.nickname = p.nickname; store.save(); }
   myProfile = p;
   return p;
 }

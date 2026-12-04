@@ -2860,7 +2860,7 @@ export function runGame(root, onReset) {
       h('div', { class: 'tab-head' }, h('h3', {}, '설정')),
       accountCard(),
       h('label', {}, '닉네임'),
-      h('div', { class: 'row' }, h('input', { class: 'input', value: st.nickname, maxlength: 10, onchange: (e) => { const v = e.target.value.trim(); if (v) { st.nickname = v; store.save(); updateHud(); } } })),
+      h('div', { class: 'card px-box' }, h('b', {}, st.nickname), h('div', { class: 'small muted' }, '닉네임은 캐릭터를 만들 때 정하고 바꿀 수 없어요')),
       h('label', {}, '내 운동'),
       Object.entries(st.sports).map(([id, sp]) => h('div', { class: 'card px-box' },
         h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
