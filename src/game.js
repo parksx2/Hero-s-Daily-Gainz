@@ -1699,11 +1699,11 @@ export function runGame(root, onReset) {
   // ── 미션 탭 ─────────────────────────────────────────
   function streakCard() {
     const st = s(); const p = weekProgress(); const k = st.streak;
-    const wd = ['일', '월', '화', '수', '목', '금', '토'];
+    const wd = ['월', '화', '수', '목', '금', '토', '일']; // 주간 연속은 월~일 기준
     const today = dayKey();
     return h('div', { class: 'card px-box streak-card' },
       h('div', { class: 'row space' }, h('b', {}, `🔥 주간 연속 ${k.weeks}주`), h('span', { class: 'small' }, `🛡 보호막 ${k.shields}/${STREAK.maxShields}`)),
-      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${dowCls(i)} ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
+      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${dowCls((i + 1) % 7)} ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
       h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
       h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'

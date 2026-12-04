@@ -7,11 +7,11 @@ import {
 import { ACH } from './achievements.js';
 
 const S = () => store.s;
-// 일요일 시작 주 번호 (한국 달력). 월~토는 예전(월요일 시작) 번호와 같고 일요일만 다음 주로 넘어감
-export const weekOf = (k) => Math.floor((_dayIndex(k) + 4) / 7);
-export function weekDays(wk) { // 그 주 일~토 날짜 키
+// 주간 연속·주간 목표·주간 리포트·개근상은 월요일 시작 주 (달력 화면만 일요일 시작)
+export const weekOf = (k) => Math.floor((_dayIndex(k) + 3) / 7);
+export function weekDays(wk) { // 그 주 월~일 날짜 키
   const out = [];
-  for (let i = 0; i < 7; i++) { const d = new Date((wk * 7 - 4 + i) * 86400000); out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`); }
+  for (let i = 0; i < 7; i++) { const d = new Date((wk * 7 - 3 + i) * 86400000); out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`); }
   return out;
 }
 
