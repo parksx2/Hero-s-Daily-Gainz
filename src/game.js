@@ -2920,8 +2920,6 @@ export function runGame(root, onReset) {
     const st = s();
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '설정')),
-      h('label', {}, '닉네임'),
-      h('div', { class: 'card px-box' }, h('b', {}, st.nickname), h('div', { class: 'small muted' }, '닉네임은 상점(💎 보석)의 닉네임 변경권으로만 바꿀 수 있어요')),
       healthCard(),
       noticeCard(),
       DEBUG_TOOLS && h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
