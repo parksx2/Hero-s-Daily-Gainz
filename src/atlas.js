@@ -219,6 +219,14 @@ export function icon(name, scale = 2, cls = '') {
   return c;
 }
 
+// 운동 종목 아이콘: 망치(세로로 김)·물약(작음)처럼 크기가 달라도 같은 칸(40×40)에 맞춰서 카드 머리 높이가 같게
+export function sportIcon(name) {
+  const box = document.createElement('span');
+  box.className = 'sp-ico';
+  box.append(icon(name, 2));
+  return box;
+}
+
 // 히어로 이미지(몸 + 무기 + 전직 오라) — 캐릭터 선택/프로필/전직 화면용
 // tier: 전직 단계(오라 모양), auraKey: 상점 오라 색, t: 오라 애니메이션 시각
 export function heroCanvas({ body, weapon, tier = 0, auraKey = null, cls = 'warrior', scale = 3, frame = 0, spread = 1, t = 0.6, pet = null, wscale = 1 }) {

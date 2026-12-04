@@ -1,6 +1,6 @@
 // 메인 화면: 필드 + HUD + 보스 도전 + 하단 메뉴(미션/목표/캐릭터/설정)
 import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js';
-import { icon, heroCanvas, anim, draw } from './atlas.js';
+import { icon, heroCanvas, anim, draw, sportIcon } from './atlas.js';
 import { AURA_PALETTES, AURA_THEME, auraPalette, drawAuraBack, drawAuraFront, drawParticle, makeTrail, auraParticles } from './aura.js';
 const AURA_DESC = {
   warrior: ['', '발밑에 마법진이 생기고 불씨가 튀어 올라요.', '몸 뒤로 투기의 불꽃이 타올라요.', '빛기둥과 광륜, 주위를 도는 불덩이가 생겼어요.'],
@@ -1783,7 +1783,7 @@ export function runGame(root, onReset) {
         const done = isDone(`${id}.workout`);
         if (id === 'gym') rows.push(gymRoutineRow(done));
         else rows.push(sportTodayRow(id, done));
-        return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon(S.icon, 2), h('b', {}, S.name),
+        return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, sportIcon(S.icon), h('b', {}, S.name),
           h('button', { class: 'chip sport-set', onclick: () => sportSettings(id) }, `주 ${sp.freq}회 ⚙`)), rows);
       }),
       addSportButton(),
@@ -2033,7 +2033,7 @@ export function runGame(root, onReset) {
   function sportGoalCard(id) {
     const list = goalsOf(id).sort((a, b) => !!a.clearedAt - !!b.clearedAt);
     return h('div', { class: 'card px-box secs' },
-      h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name), h('button', { class: 'btn sm', onclick: () => addGoalModal(id) }, '+ 목표')),
+      h('div', { class: 'card-head' }, sportIcon(SPORTS[id].icon), h('b', {}, SPORTS[id].name), h('button', { class: 'btn sm', onclick: () => addGoalModal(id) }, '+ 목표')),
       !list.length && h('p', { class: 'small muted' }, id === 'gym' ? '운동 하나를 골라 무게·횟수 목표를 정해요. 세트 기록으로 자동 확인돼요.' : id === 'run' ? '거리·5km 기록·이번 달 시간 중에 골라요. GPS·헬스 커넥트로 자동 확인돼요.' : '이번 달 운동 시간을 목표로 해요. 장소 출석·헬스 커넥트로 자동 확인돼요.'),
       list.map((g) => {
         const ev = evalGoal(g);

@@ -667,3 +667,7 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .chip.sun:not(.on) { color: #ff6b6b; } .chip.sat:not(.on) { color: #6bb8ff; }
 .chip.on.sun { color: #a01818; } .chip.on.sat { color: #1a4aa0; }
 .cal-d.sun { color: #ff6b6b; } .cal-d.sat { color: #6bb8ff; }
+
+/* 운동 종목 아이콘 칸: 모양이 달라도 40×40 안에 맞춤 → 카드 머리 높이 통일 */
+.sp-ico { width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.sp-ico canvas { max-width: 40px; max-height: 40px; width: auto; height: auto; image-rendering: pixelated; }

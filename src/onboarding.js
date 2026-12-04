@@ -1,7 +1,7 @@
 import { nickError, cleanNick, NICK_MIN, NICK_MAX } from './nickname.js';
 // 최초 실행: 운동 선택 → 개인 설정 → 목표 → 장소 → 캐릭터
 import { h, clear, modal, stepper, toast } from './ui.js';
-import { icon, heroCanvas, anim } from './atlas.js';
+import { icon, heroCanvas, anim, sportIcon } from './atlas.js';
 import { SPORTS, CLASSES, TIER_AURA, JOB_LEVELS, GOAL_LOCK_DAYS, GOAL_XP, REWARD } from './data.js';
 import { createSave } from './store.js';
 import { pickPlace } from './placePicker.js';
@@ -80,16 +80,39 @@ export function runOnboarding(root, onDone) {
 
   // 2. 개인 설정: 주 몇 회 + 현재 운동량
   function setupSports() {
+    ob.restDays ||= [];
+    const restBox = h('div', { class: 'card px-box' });
+    // 휴식일: 아무 운동도 안 하는 요일. 최대 (7 - 가장 자주 하는 운동의 주 횟수)일
+    const paintRest = () => {
+      const maxF = Math.max(1, ...ob.picked.map((id) => ob.sports[id].freq || 0));
+      const max = Math.max(0, Math.min(6, 7 - maxF));
+      if (ob.restDays.length > max) ob.restDays = ob.restDays.slice(0, max);
+      clear(restBox);
+      const WD = ['일', '월', '화', '수', '목', '금', '토'];
+      restBox.append(
+        h('div', { class: 'card-head' }, h('b', {}, '💤 휴식일 (선택)')),
+        h('p', { class: 'small muted' }, max ? `아무 운동도 안 하는 날을 골라주세요. 이날은 쉬어도 체력이 줄지 않아요. (최대 ${max}일 · 나중에 미션 탭에서 바꿀 수 있어요)` : '주 7회 하는 운동이 있어서 휴식일을 정할 수 없어요.'),
+        max ? h('div', { class: 'chips' }, [1, 2, 3, 4, 5, 6, 0].map((i) => h('button', {
+          class: `chip ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''} ${ob.restDays.includes(i) ? 'on' : ''}`, onclick: () => {
+            if (ob.restDays.includes(i)) ob.restDays = ob.restDays.filter((x) => x !== i);
+            else if (ob.restDays.length >= max) return toast(`휴식일은 최대 ${max}일이에요`, 'bad');
+            else ob.restDays = [...ob.restDays, i].sort();
+            paintRest();
+          },
+        }, WD[i]))) : null);
+    };
+    paintRest();
     return h('div', { class: 'ob-step' },
       h('h2', {}, '일주일에 몇 번 하나요?'),
       h('p', { class: 'muted' }, '운동마다 주 몇 회 하는지만 골라주세요. 목표(무게·거리 등)는 운동 기록이 쌓이면 추천해 드려요.'),
       ob.picked.map((id) => {
         const s = SPORTS[id], cfg = ob.sports[id];
         return h('div', { class: 'card px-box' },
-          h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, s.name)),
-          freqChips(cfg),
+          h('div', { class: 'card-head' }, sportIcon(s.icon), h('b', {}, s.name)),
+          freqChips(cfg, () => paintRest()),
         );
       }),
+      restBox,
       h('button', {
         class: 'btn primary big', onclick: () => {
           // 목표가 현재보다 작으면 자동 보정
@@ -103,12 +126,12 @@ export function runOnboarding(root, onDone) {
     );
   }
 
-  function freqChips(cfg) {
+  function freqChips(cfg, onChange) {
     const box = h('div', { class: 'chips' });
     const paint = () => {
       clear(box);
       for (let n = 1; n <= 7; n++) {
-        box.append(h('button', { class: `chip ${cfg.freq === n ? 'on' : ''}`, onclick: () => { cfg.freq = n; paint(); } }, `${n}회`));
+        box.append(h('button', { class: `chip ${cfg.freq === n ? 'on' : ''}`, onclick: () => { cfg.freq = n; paint(); onChange?.(); } }, `${n}회`));
       }
     };
     paint();
@@ -168,7 +191,7 @@ export function runOnboarding(root, onDone) {
       for (const id of ob.picked.filter((x) => SPORTS[x].place)) {
         const s = SPORTS[id], cfg = ob.sports[id];
         box.append(h('div', { class: 'card px-box' },
-          h('div', { class: 'card-head' }, icon(s.icon, 2), h('b', {}, `${s.name} · ${s.placeLabel}`)),
+          h('div', { class: 'card-head' }, sportIcon(s.icon), h('b', {}, `${s.name} · ${s.placeLabel}`)),
           cfg.place ? h('p', {}, '📍 ', h('b', {}, cfg.place.name)) : h('p', { class: 'muted' }, '아직 등록 안 함'),
           h('button', { class: 'btn', onclick: async () => { const p = await pickPlace(id, cfg.place); if (p) { cfg.place = p; paint(); } } },
             cfg.place ? '장소 바꾸기' : `${s.placeLabel} 등록`),
@@ -233,7 +256,7 @@ export function runOnboarding(root, onDone) {
             goals[k] = { target: g.target, unit: g.unit, dueDay: g.dueDay, dir: g.target > cur ? 'up' : 'down', goalSetAt: t, clearedAt: null, start: cur };
           }
           const diet = { ...ob.diet, since: t, until: goals.weight?.dueDay || null };
-          createSave({ nickname: nick, cls: ob.cls, gender: ob.gender, sports: ob.sports, body: ob.body, bodyGoals: goals, diet });
+          createSave({ nickname: nick, cls: ob.cls, gender: ob.gender, sports: ob.sports, body: ob.body, bodyGoals: goals, diet, restDays: ob.restDays || [] });
           onDone();
         },
       }, '캐릭터 생성'),

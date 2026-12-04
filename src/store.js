@@ -85,7 +85,7 @@ export function dayIndex(key) {
 }
 
 // ── 새 캐릭터 생성 ─────────────────────────────────────────────
-export function createSave({ nickname, cls, gender, sports, body, bodyGoals, diet }) {
+export function createSave({ nickname, cls, gender, sports, body, bodyGoals, diet, restDays = [] }) {
   const today = dayKey(Date.now());
   const t = Date.now();
   const sp = {};
@@ -97,7 +97,7 @@ export function createSave({ nickname, cls, gender, sports, body, bodyGoals, die
     sp[id] = { freq: cfg.freq, metrics, place: cfg.place || null };
   }
   store.s = {
-    version: 1, createdAt: t, nickname, cls, gender,
+    version: 1, createdAt: t, nickname, cls, gender, restDays: [...restDays],
     lv: 1, xp: 0, tier: 0, hp: HP_MAX, gold: START_GOLD, dead: false,
     sports: sp,
     daily: { date: today, done: {}, huntKills: 0 },
