@@ -27,10 +27,20 @@ function plugin() {
   if (!Capacitor.isNativePlatform()) return null;
   return Health;
 }
+// 플러그인은 앱을 켤 때마다 isHealthAvailable()을 먼저 불러야 내부 클라이언트가 만들어짐
+// (안 부르면 'lateinit property healthConnectClient has not been initialized' 오류) → 읽기 전에 항상 한 번 보장
+let readyP = null;
+async function ensureReady() {
+  const H = plugin(); if (!H) return false;
+  if (!readyP) readyP = H.isHealthAvailable().then((r) => !!r?.available).catch(() => false);
+  const ok = await readyP;
+  if (!ok) readyP = null; // 실패하면 다음에 다시 시도
+  return ok;
+}
 export async function healthAvailable() {
   const H = plugin();
   if (!H) return { ok: false, why: '안드로이드 앱에서만 쓸 수 있어요' };
-  try { const r = await H.isHealthAvailable(); return r.available ? { ok: true } : { ok: false, why: '헬스 커넥트 앱이 없어요', install: true }; }
+  try { readyP = null; const ok = await ensureReady(); return ok ? { ok: true } : { ok: false, why: '헬스 커넥트 앱이 없어요', install: true }; }
   catch (e) { return { ok: false, why: e.message }; }
 }
 export async function connectHealth() {
@@ -54,7 +64,7 @@ export async function connectHealth() {
     return { ok: true };
   } catch (e) { return { ok: false, msg: e.message }; }
 }
-export async function openHealthSettings() { const H = plugin(); try { await H?.openHealthConnectSettings(); } catch {} }
+export async function openHealthSettings() { const H = plugin(); try { await ensureReady(); await H?.openHealthConnectSettings(); } catch {} }
 export function healthStatus() { const hc = store.s.hc || {}; return { on: !!hc.on, lastSync: hc.lastSync || 0 }; }
 
 // 동기화: 마지막 동기화 이후 새 유산소 기록 → 하트, 걸음 수 → 하트(하루 최대치)
@@ -63,6 +73,7 @@ export async function syncHealth() {
   if (!s?.hc?.on) return null;
   const H = plugin();
   if (!H) return null;
+  if (!(await ensureReady())) return { error: '헬스 커넥트를 사용할 수 없어요' };
   const from = new Date(Math.max(s.hc.since || 0, (s.hc.lastSync || Date.now()) - 2 * 86400000)); // 늦게 올라오는 기록 대비 2일 겹쳐 읽기
   const to = new Date();
   const res = { workouts: [], hearts: 0, steps: 0 };
@@ -115,6 +126,7 @@ export async function syncHealth() {
 export async function diagnoseHealth(days = 7) {
   const H = plugin();
   if (!H) return ['안드로이드 앱에서만 쓸 수 있어요'];
+  if (!(await ensureReady())) return ['헬스 커넥트를 사용할 수 없어요'];
   const out = [];
   const to = new Date(), from = new Date(Date.now() - days * 86400000);
   from.setHours(0, 0, 0, 0);
@@ -145,6 +157,7 @@ export async function diagnoseHealth(days = 7) {
 export async function hcRunBetween(startMs, endMs) {
   const H = plugin();
   if (!H || !store.s?.hc?.on) return null;
+  if (!(await ensureReady())) return null;
   try {
     const { workouts } = await H.queryWorkouts({ startDate: new Date(startMs - 5 * 60000).toISOString(), endDate: new Date(endMs + 5 * 60000).toISOString(), includeHeartRate: false, includeRoute: false, includeSteps: false });
     const runs = (workouts || []).filter((w) => w.workoutType === 'RUNNING' || w.workoutType === 'RUNNING_TREADMILL');
@@ -159,6 +172,7 @@ const SPORT_TYPES = { swim: ['SWIMMING_POOL', 'SWIMMING_OPEN_WATER'], tennis: ['
 export async function hcSessionBetween(sport, startMs, endMs) {
   const H = plugin();
   if (!H || !store.s?.hc?.on) return null;
+  if (!(await ensureReady())) return null;
   try {
     const { workouts } = await H.queryWorkouts({ startDate: new Date(startMs - 10 * 60000).toISOString(), endDate: new Date(endMs + 10 * 60000).toISOString(), includeHeartRate: false, includeRoute: false, includeSteps: false });
     const types = SPORT_TYPES[sport] || [];
