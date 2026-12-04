@@ -176,7 +176,7 @@ export function isRestDay(idx) { return restDays().includes(new Date(idx * DAY).
 // 유예일은 '휴식일을 뺀 날' 기준. 휴식일 없으면 예전과 같음 (7일 / 주간 횟수 + 1)
 export function grace() {
   const work = 7 - restDays().length;
-  const f = Math.max(1, Math.min(work, totalFreq()));
+  const f = Math.max(1, Math.min(work, maxFreq())); // 여러 종목은 같은 날 해도 되니 '가장 자주 하는 종목' 기준
   return Math.ceil(work / f) + 1;
 }
 // last 다음 날부터 d까지, 휴식일을 뺀 날 수

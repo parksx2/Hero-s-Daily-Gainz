@@ -1790,7 +1790,7 @@ export function runGame(root, onReset) {
     const st = s();
     modal({ title: '❤ 체력 규칙', cls: 'sec-modal', body: h('div', {},
       h('label', {}, '줄어들 때'),
-      h('p', { class: 'small' }, `주 ${Math.min(7, Object.values(st.sports).reduce((a, x) => a + x.freq, 0))}회 운동 기준, ${grace()}일${restDays().length ? '(휴식일 제외)' : ''} 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}.`),
+      h('p', { class: 'small' }, `가장 자주 하는 운동(주 ${maxFreq()}회) 기준, ${grace()}일${restDays().length ? '(휴식일 제외)' : ''} 넘게 운동 기록이 없으면 하루마다 체력 -${HP_DECAY_PER_DAY}.`),
       h('label', {}, '쓰러지면'),
       h('p', { class: 'small' }, `체력이 0이 되면 쓰러져요. ${REVIVE_COST}G로 부활하거나, 골드가 모자라면 광고를 보고 부활할 수 있어요.`),
       h('label', {}, '회복'),
