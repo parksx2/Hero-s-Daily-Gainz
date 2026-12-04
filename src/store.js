@@ -1,3 +1,4 @@
+import { grantGems } from './wallet.js';
 // 저장/불러오기 + 게임 규칙(경험치, 체력, 사망, 일일 초기화)
 import {
   SPORTS, REWARD, GOAL_XP, GOAL_LOCK_DAYS, HP_MAX, HP_DECAY_PER_DAY,
@@ -138,12 +139,13 @@ export function canAdvance() {
   return tierForLevel(s.lv) > s.tier;
 }
 export function advanceCost() { const s = store.s; return jobCost(s.cls, s.tier + 1); }
-export function advance() {
+// gemsPaid: 💎는 서버에서 먼저 빠진 상태 (wallet.spendGems)
+export function advance({ gemsPaid = false } = {}) {
   const s = store.s;
   if (!canAdvance()) return false;
   const c = jobCost(s.cls, s.tier + 1);
-  if (c && ((s.gold || 0) < c.gold || (s.hearts || 0) < c.hearts || (s.gems || 0) < c.gems)) return false;
-  if (c) { s.gold -= c.gold; s.hearts -= c.hearts; s.gems = (s.gems || 0) - c.gems; }
+  if (c && ((s.gold || 0) < c.gold || (s.hearts || 0) < c.hearts || (!gemsPaid && (s.gems || 0) < c.gems))) return false;
+  if (c) { s.gold -= c.gold; s.hearts -= c.hearts; if (!gemsPaid) s.gems = (s.gems || 0) - c.gems; }
   s.tier += 1;
   pushLog(`전직 완료! ${s.tier}차 전직`);
   store.save();
@@ -629,7 +631,7 @@ export function rebirth(cls) {
   const gems = rebirthGems(s.rebirths);
   const from = CLASSES[s.cls].titles[3];
   s.rebirths += 1;
-  s.gold += gold; s.gems = (s.gems || 0) + gems;
+  s.gold += gold; grantGems('rebirth', `rb${s.rebirths}`, gems); // 💎는 서버 지갑으로
   s.cls = cls; s.lv = 1; s.xp = 0; s.tier = 0; s.hp = HP_MAX;
   pushLog(`${from} → 환생 ${s.rebirths}회차 ${CLASSES[cls].name} (+${gold}G · 💎${gems})`);
   store.save();
@@ -638,7 +640,7 @@ export function rebirth(cls) {
 
 // ── 상점 · 인벤토리 ──────────────────────────────────────────
 export const owns = (id) => store.s.inv.owned.includes(id);
-export function buyItem(id) {
+export function buyItem(id, opt = {}) {
   const s = store.s; const it = shopItem(id);
   if (!it) return { ok: false, msg: '없는 물건이에요' };
   if (it.kind !== 'potion' && owns(id)) return { ok: false, msg: '이미 가지고 있어요' };
@@ -646,8 +648,10 @@ export function buyItem(id) {
   const lock = SHOP_UNLOCK[id];
   if (lock && s.lv < lock && !s.rebirths) return { ok: false, msg: `Lv.${lock}에 열려요` };
   if (it.gems) {
-    if ((s.gems || 0) < it.gems) return { ok: false, msg: `💎가 ${it.gems - (s.gems || 0)}개 부족해요 (챌린지 성공·상자로 모아요)` };
-    s.gems -= it.gems;
+    if (!opt.gemsPaid) { // 💎는 서버에서 먼저 빠져야 함 (game.js에서 spendGems 후 gemsPaid로 다시 부름)
+      if ((s.gems || 0) < it.gems) return { ok: false, msg: `💎가 ${it.gems - (s.gems || 0)}개 부족해요 (챌린지 성공·상자로 모아요)` };
+      s.gems -= it.gems;
+    }
   } else if (it.hearts) {
     if ((s.hearts || 0) < it.hearts) return { ok: false, msg: `💗가 ${it.hearts - (s.hearts || 0)}개 부족해요 (헬스 커넥트 유산소로 모아요)` };
     s.hearts -= it.hearts;

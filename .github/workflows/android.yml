@@ -27,7 +27,10 @@ jobs:
 
       - name: 웹 빌드 + 안드로이드 동기화
         env:
-          VITE_KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          # 카카오 REST 키는 앱에 넣지 않음 → Supabase 'places' 함수 Secret으로만 (장소 검색은 서버 경유)
+          VITE_PLACES_PROXY: '1'
+          # 테스트 빌드라 디버그 탭 보임. 출시 빌드에서는 '0'으로 (RELEASE_CHECKLIST.md)
+          VITE_DEBUG_TOOLS: '1'
           VITE_KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}

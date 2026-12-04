@@ -1,6 +1,7 @@
 // 득근 챌린지: 기간(1주~3개월)과 주간 운동 횟수를 정하고, 한 주라도 못 채우면 실패
 // 실패한 주가 생기면 한 번만 '광고 보고 다시 기회'로 그 주를 살릴 수 있음
 import { store, dayKey, pushLog, _dayIndex } from './store.js';
+import { grantGems } from './wallet.js';
 
 export const CH_WEEKS = [1, 2, 4, 8, 12];
 export const CH_TARGETS = [2, 3, 4, 5, 6, 7];
@@ -77,7 +78,7 @@ export function failPending() {
 export function claimChallenge() {
   const st = S(); const c = st.challenge; if (!c || c.state !== 'success') return null;
   const r = chReward(c.weeks, c.target);
-  st.gems = (st.gems || 0) + r.gems; st.gold += r.gold;
+  grantGems('challenge', `${c.start}_${c.weeks}_${c.target}`, r.gems); st.gold += r.gold; // 💎는 서버 지갑으로
   st.chests ||= [];
   r.chests.forEach((t, i) => st.chests.push({ id: `${Date.now()}_${i}`, grade: 'verified', why: `${c.weeks}주 챌린지 성공`, streak: 0, at: Date.now(), fixedTier: t }));
   archive(c, 'success');

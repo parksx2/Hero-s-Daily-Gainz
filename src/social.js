@@ -28,7 +28,12 @@ export async function ensureProfile() {
 export async function findByCode(code) {
   const c = String(code || '').trim().toUpperCase().replace(/\s/g, '');
   if (!c) return null;
-  return must(await sb.from('profiles').select('user_id, code, nickname, lv, cls, tier').eq('code', c.startsWith('HDG') ? c : `HDG${c}`).maybeSingle());
+  const code2 = c.startsWith('HDG') ? c : `HDG${c}`;
+  // 프로필 목록은 친구·파티원만 보이므로 코드 검색은 서버 함수로 (security.sql)
+  const { data, error } = await sb.rpc('find_profile_by_code', { p_code: code2 });
+  if (!error) return data?.[0] || null;
+  if (!/find_profile_by_code/.test(error.message || '')) throw error;
+  return must(await sb.from('profiles').select('user_id, code, nickname, lv, cls, tier').eq('code', code2).maybeSingle()); // SQL 실행 전
 }
 async function profilesOf(ids) {
   if (!ids.length) return {};

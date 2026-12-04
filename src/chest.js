@@ -5,6 +5,7 @@
 import { store, dayKey, pushLog, _dayIndex } from './store.js';
 import { SHOP, DROP_POOL, shopItem } from './data.js';
 import { addHearts } from './progress.js';
+import { grantGems } from './wallet.js';
 
 export const CHEST_TIERS = [
   { id: 'wood', name: '나무 상자', color: '#a0714f', glow: '#d8b48a', filter: 'sepia(0.6) saturate(0.8) brightness(0.9)' },
@@ -95,7 +96,7 @@ export function openChest(chestId) {
   }
   if (tier === 2) out.gems = 2;
   if (tier === 3) out.gems = 8;
-  st.gold += out.gold; st.gems = (st.gems || 0) + out.gems;
+  st.gold += out.gold; if (out.gems) grantGems('chest', c.id, out.gems); // 💎는 서버 지갑으로
   if (out.item) { st.inv.owned.push(out.item.id); st.stats.drops = (st.stats.drops || 0) + 1; }
   if (out.hearts) addHearts(out.hearts, `${CHEST_TIERS[tier].name}`);
   st.stats.chests = (st.stats.chests || 0) + 1;

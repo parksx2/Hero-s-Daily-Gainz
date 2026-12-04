@@ -5,6 +5,13 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SA = JSON.parse(Deno.env.get('FCM_SERVICE_ACCOUNT') ?? '{}');
 const HOOK = Deno.env.get('HOOK_SECRET') ?? '';
+// 길이·내용 비교에 걸리는 시간이 같게 (추측 공격 방지)
+function safeEq(a: string, b: string) {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0;
+}
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const RAID_NAMES: Record<string, string> = { raid30: '거대 해골', raid60: '폭군 티라노', raid90: '외눈 거인 키클롭스', raid120: '고대 황룡' };
 
@@ -46,7 +53,8 @@ async function sendTo(userIds: string[], title: string, body: string, data: Reco
 const nick = async (id: string) => (await sb.from('profiles').select('nickname').eq('user_id', id).maybeSingle()).data?.nickname || '친구';
 
 Deno.serve(async (req) => {
-  if (HOOK && req.headers.get('x-hook-secret') !== HOOK) return new Response('forbidden', { status: 401 });
+  // 웹훅 비밀값이 없거나 틀리면 거절 (비밀값 미설정 상태로 열려 있지 않게)
+  if (!HOOK || !safeEq(req.headers.get('x-hook-secret') ?? '', HOOK)) return new Response('forbidden', { status: 401 });
   const { table, type, record, old_record } = await req.json();
   let sent = 0;
   try {

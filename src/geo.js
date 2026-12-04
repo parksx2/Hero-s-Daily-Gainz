@@ -97,7 +97,25 @@ async function getJson(url, headers = {}) {
   return r.json();
 }
 
-export function placeProvider() { return getKeys().kakaoRestKey ? 'kakao' : 'osm'; }
+// 카카오 장소 검색은 서버 함수(places)를 거쳐서 → REST 키가 앱 안에 없음.
+// (디버그 화면에 직접 넣은 키가 있으면 그걸로 바로 부름. 서버 함수가 없으면 OpenStreetMap으로)
+let proxyOk = import.meta.env.VITE_PLACES_PROXY === '1';
+export function placeProvider() { return getKeys().kakaoRestKey || proxyOk ? 'kakao' : 'osm'; }
+async function kakaoSearch(params) {
+  const { kakaoRestKey } = getKeys();
+  if (kakaoRestKey) {
+    const p = new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])));
+    p.set('size', '15');
+    return (await getJson(`https://dapi.kakao.com/v2/local/search/keyword.json?${p}`, { Authorization: `KakaoAK ${kakaoRestKey}` })).documents;
+  }
+  if (!proxyOk) return null;
+  try {
+    const { sb } = await import('./cloud.js');
+    const { data, error } = await sb.functions.invoke('places', { body: params });
+    if (error || !data?.documents) throw error || new Error('no data');
+    return data.documents;
+  } catch (e) { dbg('geo', `장소 서버 함수 실패 → OpenStreetMap: ${e?.message || e}`); return null; }
+}
 
 function kakaoMap(d, center) {
   return {
@@ -108,13 +126,8 @@ function kakaoMap(d, center) {
 
 // 이름으로 검색
 export async function searchPlaces(q, near) {
-  const { kakaoRestKey } = getKeys();
-  if (kakaoRestKey) {
-    const p = new URLSearchParams({ query: q, size: '15' });
-    if (near) { p.set('x', near.lng); p.set('y', near.lat); p.set('sort', 'accuracy'); }
-    const js = await getJson(`https://dapi.kakao.com/v2/local/search/keyword.json?${p}`, { Authorization: `KakaoAK ${kakaoRestKey}` });
-    return js.documents.map((d) => kakaoMap(d, near));
-  }
+  const docs = await kakaoSearch(near ? { query: q, x: near.lng, y: near.lat, sort: 'accuracy' } : { query: q });
+  if (docs) return docs.map((d) => kakaoMap(d, near));
   const params = new URLSearchParams({ q, format: 'json', limit: '10', countrycodes: 'kr', 'accept-language': 'ko' });
   if (near) { const d = 0.15; params.set('viewbox', `${near.lng - d},${near.lat + d},${near.lng + d},${near.lat - d}`); }
   const js = await getJson(`https://nominatim.openstreetmap.org/search?${params}`);
@@ -123,12 +136,8 @@ export async function searchPlaces(q, near) {
 
 // 주변 운동 장소
 export async function nearbyPlaces(center, sport, radius = 2000) {
-  const { kakaoRestKey } = getKeys();
-  if (kakaoRestKey) {
-    const p = new URLSearchParams({ query: sport.kakaoQuery || sport.placeLabel, x: center.lng, y: center.lat, radius: String(radius), sort: 'distance', size: '15' });
-    const js = await getJson(`https://dapi.kakao.com/v2/local/search/keyword.json?${p}`, { Authorization: `KakaoAK ${kakaoRestKey}` });
-    return js.documents.map((d) => kakaoMap(d, center));
-  }
+  const docs = await kakaoSearch({ query: sport.kakaoQuery || sport.placeLabel, x: center.lng, y: center.lat, radius, sort: 'distance' });
+  if (docs) return docs.map((d) => kakaoMap(d, center));
   const parts = sport.osm.map((t) => { const [k, v] = t.split('='); return `nwr["${k}"="${v}"](around:${radius},${center.lat},${center.lng});`; }).join('');
   const q = `[out:json][timeout:20];(${parts});out center 40;`;
   const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });

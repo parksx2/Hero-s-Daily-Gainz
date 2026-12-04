@@ -50,6 +50,9 @@ import { ACH, ACH_CATS, achById, TOTAL_EX } from './achievements.js';
 import { GYM_PARTS, GYM_PART_LIST, gymPartOf, isCardioEx, exGroups, allExOf, groupOf, groupList, addCustomEx, isCustomEx, removeCustomEx, HEART, MATCH_SPORTS, RAIDS, raidItemFor } from './data.js';
 import { BOSS_DEX, bossInfo, bossFor, bossTierFor, BOSS_TIER_NAMES, MOB_NAMES, STREAK, streakGold, SHOP_UNLOCK, PR, BOSS_FIRST_GOLD } from './data.js';
 import { healthAvailable, connectHealth, syncHealth, healthStatus, openHealthSettings, diagnoseHealth, hcRunBetween, hcSessionBetween } from './health.js';
+import { spendGems, refreshGems, onGemsChange, flushGems } from './wallet.js';
+// 디버그 탭(치트 버튼 포함)은 테스트 빌드에서만. 출시 빌드는 VITE_DEBUG_TOOLS 없이 → 안 보임
+const DEBUG_TOOLS = import.meta.env.VITE_DEBUG_TOOLS === '1' || import.meta.env.DEV;
 
 
 // ── 상점 미리보기: 움직이는 작은 캔버스 ─────────────────────
@@ -1513,7 +1516,7 @@ export function runGame(root, onReset) {
     if (tab === 'char') sheet.append(charTab());
     if (tab === 'log') sheet.append(logTab());
     if (tab === 'settings') sheet.append(settingsTab());
-    if (tab === 'debug') sheet.append(debugTab());
+    if (tab === 'debug' && DEBUG_TOOLS) sheet.append(debugTab());
     if (tab === 'shop') sheet.append(shopTab());
     if (tab === 'equip') sheet.append(equipTab());
     if (tab === 'ach') sheet.append(achTab());
@@ -1814,7 +1817,10 @@ export function runGame(root, onReset) {
       const to = c.titles[st.tier + 1];
       const cost = advanceCost();
       const yes = await modal({ title: `★ ${to}(으)로 전직`, body: h('p', {}, '재료 ', h('b', { class: 'gold' }, `${cost.gold.toLocaleString()}G · 💗${cost.hearts} · 💎${cost.gems}`), '를 써서 전직할까요?'), actions: [{ label: '전직', value: true, kind: 'primary' }, { label: '취소', value: false }] });
-      if (!yes || !advance()) return;
+      if (!yes) return;
+      if (st.gold < cost.gold || (st.hearts || 0) < cost.hearts) return toast('전직 재료가 모자라요', 'bad');
+      if (cost.gems) { const pay = await spendGems('advance', `${st.rebirths || 0}_${st.cls}_${st.tier + 1}`, cost.gems); if (!pay.ok) return toast(pay.msg, 'bad'); }
+      if (!advance({ gemsPaid: !!cost.gems })) return;
       lastPortraitKey = ''; updateHud();
       closeSheet(); vibCombo();
       field.celebrate(`★ 전직: ${to} ★`, st.tier);
@@ -2535,7 +2541,8 @@ export function runGame(root, onReset) {
         return h('button', { class: `btn sm ${can ? 'primary' : ''}`, onclick: async () => {
           const ok = await modal({ title: '구매할까요?', body: h('p', {}, `${it.name} — `, h('b', { class: 'gold' }, price(it))), actions: [{ label: '취소', value: false }, { label: '구매', value: true, kind: 'primary' }] });
           if (!ok) return;
-          const r = buyItem(it.id); if (r.ok && !it.hearts && !it.gems) onSpend(it.price);
+          if (it.gems) { const pay = await spendGems('shop', it.id, it.gems); if (!pay.ok) { toast(pay.msg, 'bad'); updateHud(); return; } }
+          const r = buyItem(it.id, { gemsPaid: !!it.gems }); if (r.ok && !it.hearts && !it.gems) onSpend(it.price);
           toast(r.ok ? `${it.name} 구매·장착 완료! (캐릭터 → 장비 설정에서 바꿀 수 있어요)` : r.msg, r.ok ? 'good' : 'bad'); updateHud(); refreshTab();
         } }, price(it));
       }
@@ -2587,7 +2594,7 @@ export function runGame(root, onReset) {
       themeCard(),
       soundCard(),
       pushCard(),
-      h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
+      DEBUG_TOOLS && h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
       h('div', { class: 'card px-box small muted' },
         h('b', {}, '크레딧'),
         h('p', {}, '그래픽: 16x16 DungeonTileset II by 0x72 (CC0)'),
@@ -3058,6 +3065,7 @@ export function runGame(root, onReset) {
     cancelNotify([NOTI.REST, NOTI.WORK_END]);
     tick();
     syncHealth().then((r) => { if (r?.hearts) { toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); } });
+    refreshGems().catch(() => {});
     const b = s().boss;
     if (b && !b.lastInside && !b.autoEnding) setTimeout(() => modal({ title: '⚠ 보스 사냥 중이에요', body: h('div', {}, h('p', {}, h('b', {}, '보스 사냥 중이에요')), h('p', { class: 'small muted' }, b.mode === 'move' ? `한동안 움직임이 없어요. ${BOSS.autoIdleMin}분 넘게 멈춰 있으면 자동으로 정산돼요.` : `장소를 벗어난 상태예요. ${BOSS.autoLeaveMin}분 넘게 밖에 있으면 자동으로 정산돼요.`)) }), 300);
   };
@@ -3112,5 +3120,8 @@ export function runGame(root, onReset) {
     setTimeout(() => modal({ title: '📊 지난주 리포트', wide: true, body: reportView(wkNow - 1) }), first.length ? 1200 : 600);
   }
   syncHealth().then((r) => { if (r?.hearts) toast(`💗 +${r.hearts} (헬스 커넥트 유산소)`, 'good'); updateHud(); });
+  // 💎 잔액은 서버 기준으로 맞춤 (밀린 지급도 이때 보냄)
+  onGemsChange(() => updateHud());
+  refreshGems().then(() => updateHud()).catch(() => {});
   return { destroy };
 }
