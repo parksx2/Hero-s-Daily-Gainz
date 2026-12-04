@@ -649,3 +649,12 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .chest-chips { margin-bottom: 2px; }
 .chest-item { margin-top: 6px; }
 .nick-thumb { font-size: 28px; display: flex; align-items: center; justify-content: center; }
+
+/* 미션 탭 구역 제목 */
+.sec-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 16px 2px 4px; padding-top: 10px; border-top: 2px dashed #3a2a33; color: var(--gold); font-weight: bold; font-size: 14px; }
+.sec-title .small { font-weight: normal; }
+.sport-set { margin-left: auto; padding: 3px 8px; }
+.wdot.rest:not(.on) { color: #8fb3ff; }
+.wdot.rest:not(.on)::after { content: 'z'; font-size: 9px; vertical-align: super; }
+.rest-row { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #3a2a33; }
+.secs .card-head + label { margin-top: 4px; padding-top: 0; border-top: 0; }

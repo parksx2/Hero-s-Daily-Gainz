@@ -1702,11 +1702,42 @@ export function runGame(root, onReset) {
     const today = dayKey();
     return h('div', { class: 'card px-box streak-card' },
       h('div', { class: 'row space' }, h('b', {}, `🔥 주간 연속 ${k.weeks}주`), h('span', { class: 'small' }, `🛡 보호막 ${k.shields}/${STREAK.maxShields}`)),
-      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''}` }, wd[i]))),
+      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
       h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
       h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
-        : [`종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G.`, h('br'), '4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).']));
+        : [`종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G.`, h('br'), '4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).']),
+      h('div', { class: 'row space rest-row' },
+        h('span', { class: 'small' }, `💤 휴식일: ${restDays().length ? restDays().map((i) => '일월화수목금토'[i]).join(' · ') : '없음'}`),
+        h('button', { class: 'btn sm', onclick: () => restDayModal() }, '휴식일 설정')));
+  }
+  function secTitle(t, sub) {
+    return h('div', { class: 'sec-title' }, h('span', {}, t), sub && h('span', { class: 'small muted' }, sub));
+  }
+  async function restDayModal() {
+    const body = h('div', {});
+    const paint = () => { clear(body); body.append(restDayBody()); };
+    restPaint = paint; paint();
+    await modal({ title: '💤 휴식일', body, actions: [{ label: '확인', value: true, kind: 'primary' }] });
+    restPaint = null; refreshTab();
+  }
+  let restPaint = null;
+  // 종목 설정: 주간 횟수 + 장소
+  async function sportSettings(id) {
+    const st = s(); const sp = st.sports[id]; const S = SPORTS[id];
+    const body = h('div', { class: 'secs' });
+    const paint = () => {
+      clear(body);
+      body.append(h('label', {}, '주 몇 회 할까요?'),
+        h('div', { class: 'chips' }, [1, 2, 3, 4, 5, 6, 7].map((n) => h('button', { class: `chip ${sp.freq === n ? 'on' : ''}`, onclick: () => { sp.freq = n; store.save(); paint(); } }, `${n}회`))),
+        h('p', { class: 'small muted' }, '주간 연속·휴식일 개수·체력 감소 기준에 쓰여요.'));
+      if (S.place) body.append(h('label', {}, `${S.placeLabel} 장소`),
+        h('div', { class: 'row space' }, h('span', { class: 'small' }, sp.place ? `📍 ${sp.place.name}` : '장소 미등록'),
+          h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; resetArrival(id); store.save(); startArrivalWatch(); paint(); } } }, sp.place ? '장소 변경' : '장소 등록')));
+    };
+    paint();
+    await modal({ title: `${S.name} 설정`, body, actions: [{ label: '확인', value: true, kind: 'primary' }] });
+    refreshTab(); updateHud();
   }
 
   function missionTab() {
@@ -1719,9 +1750,12 @@ export function runGame(root, onReset) {
         d > 0 ? `💡 ${d}일${restDays().length ? '(휴식일 제외)' : ''} 안에 운동하지 않으면 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄어요.` : `⚠ 운동 공백 중! 매일 체력이 ${HP_DECAY_PER_DAY}씩 줄고 있어요.`, h('span', { class: 'hp-more' }, ' ⓘ')),
       st.dead && h('p', { class: 'small red' }, '쓰러진 상태에선 경험치 대신 골드만 받아요. 골드로 부활하세요!'),
       chestCard(),
+      secTitle('📅 이번 주'),
       streakCard(),
+      secTitle('🎯 오늘의 미션'),
       huntMissionCard(),
       bodyMissionCard(),
+      secTitle('🏋 운동별 미션', '종목마다 주 몇 회 할지는 ⚙에서 바꿔요'),
       Object.entries(st.sports).map(([id, sp]) => {
         const S = SPORTS[id];
         const rows = [];
@@ -1743,8 +1777,10 @@ export function runGame(root, onReset) {
         const done = isDone(`${id}.workout`);
         if (id === 'gym') rows.push(gymRoutineRow(done));
         else rows.push(sportTodayRow(id, done));
-        return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon(S.icon, 2), h('b', {}, S.name), h('span', { class: 'muted small' }, `주 ${sp.freq}회`)), rows);
+        return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon(S.icon, 2), h('b', {}, S.name),
+          h('button', { class: 'chip sport-set', onclick: () => sportSettings(id) }, `주 ${sp.freq}회 ⚙`)), rows);
       }),
+      addSportButton(),
       h('p', { class: 'muted small center' }, '미션은 매일 자정에 초기화돼요.'),
     );
   }
@@ -2884,25 +2920,10 @@ export function runGame(root, onReset) {
     const st = s();
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '설정')),
-      accountCard(),
       h('label', {}, '닉네임'),
       h('div', { class: 'card px-box' }, h('b', {}, st.nickname), h('div', { class: 'small muted' }, '닉네임은 상점(💎 보석)의 닉네임 변경권으로만 바꿀 수 있어요')),
-      h('label', {}, '내 운동'),
-      Object.entries(st.sports).map(([id, sp]) => h('div', { class: 'card px-box' },
-        h('div', { class: 'card-head' }, icon(SPORTS[id].icon, 2), h('b', {}, SPORTS[id].name)),
-        h('div', { class: 'small' }, '주간 횟수'),
-        freqEdit(sp),
-        SPORTS[id].place && h('div', { class: 'row space' },
-          h('span', { class: 'small' }, sp.place ? `📍 ${sp.place.name}` : '장소 미등록'),
-          h('button', { class: 'btn sm', onclick: async () => { const p = await pickPlace(id, sp.place); if (p) { sp.place = p; resetArrival(id); store.save(); startArrivalWatch(); refreshTab(); } } }, sp.place ? '장소 변경' : '장소 등록')),
-      )),
-      addSportButton(),
-      restDayCard(),
-      arriveCard(),
       healthCard(),
-      themeCard(),
-      soundCard(),
-      pushCard(),
+      noticeCard(),
       DEBUG_TOOLS && h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
       h('div', { class: 'card px-box small muted' },
         h('b', {}, '크레딧'),
@@ -2913,6 +2934,8 @@ export function runGame(root, onReset) {
         h('p', {}, '글꼴: Galmuri by Lee Minseo (SIL OFL 1.1)'),
         h('p', {}, '지도: © OpenStreetMap contributors · Leaflet / 카카오맵(키 설정 시)'),
       ),
+      themeCard(),
+      accountCard(),
     );
   }
   async function hcConnectFlow() {
@@ -2964,8 +2987,7 @@ export function runGame(root, onReset) {
         refreshTab();
       } }, l);
     }));
-    return h('div', { class: 'card px-box' },
-      h('div', { class: 'card-head' }, icon('wall_fountain_top_1', 2), h('b', {}, '소리')),
+    return h('div', {},
       h('div', { class: 'small' }, '배경음악 (맵마다 달라요)'), level('bgm', 'bgmVol'),
       h('div', { class: 'small' }, '효과음 (공격·스킬·타이머)'), level('sfx', 'sfxVol'),
       h('div', { class: 'small' }, '진동 (세트 완료·강한 몬스터·레벨 업)'),
@@ -2978,7 +3000,6 @@ export function runGame(root, onReset) {
           if (v !== 'silent') { await ensureNotifyPermission(); await notifyNow(NOTI.TEST, '알림음 미리듣기', v === 'pixel' ? '도트 알림음으로 울려요' : '폰 기본 알림음으로 울려요'); }
         } }, l))),
       h('div', { class: 'small muted' }, '고르면 실제 알림이 한 번 와요. 그 소리가 휴식 타이머 종료·식단·보스 알림에 쓰여요.'),
-      h('div', { class: 'row wrap' }, ['warrior', 'archer', 'mage', 'rogue'].map((c) => h('button', { class: 'btn sm', onclick: () => { sfx(`${c}_atk`, { force: true }); setTimeout(() => sfx(`${c}_skill`, { force: true }), 350); } }, `${CLASSES[c].name} 소리`))),
     );
   }
 
@@ -2994,15 +3015,23 @@ export function runGame(root, onReset) {
   }
   function pushCard() {
     const on = pushPref();
-    return h('div', { class: 'card px-box' },
-      h('div', { class: 'card-head' }, h('b', {}, '🔔 알림')),
+    return h('div', {},
       h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${on === v ? 'on' : ''}`, onclick: async () => {
         if (on === v) return;
         await setPushPref(v);
         if (v) { await ensureNotifyPermission(); syncDietNotice(); if (s().boss) scheduleEndNotice(); }
         else await cancelAllLocal();
-        toast(v ? '알림을 켰어요' : '알림을 껐어요'); refreshTab();
-      } }, l))));
+        toast(v ? '푸시 알림을 켰어요' : '푸시 알림을 껐어요'); refreshTab();
+      } }, l))),
+      h('p', { class: 'small muted' }, '휴식 타이머·보스 사냥·식단·친구 레이드 등 폰 알림 전체를 켜고 꺼요.'));
+  }
+  // 알림 · 소리 (푸시 알림 · 장소 도착 알림 · 소리를 한 카드로)
+  function noticeCard() {
+    return h('div', { class: 'card px-box secs' },
+      h('div', { class: 'card-head' }, h('b', {}, '🔔 알림 · 소리')),
+      h('label', {}, '푸시 알림'), pushCard(),
+      h('label', {}, '장소 도착 알림 · 자동 정산'), arriveCard(),
+      h('label', {}, '소리 · 진동'), soundCard());
   }
   // ── 계정 (클라우드 백업) ──
   function accountCard() {
@@ -3046,8 +3075,7 @@ export function runGame(root, onReset) {
   function arriveCard() {
     const st = s(); const on = st.autoArrive !== false;
     const places = Object.entries(st.sports).filter(([, sp]) => sp.place);
-    return h('div', { class: 'card px-box' },
-      h('div', { class: 'card-head' }, h('b', {}, '📍 장소 도착 알림 · 자동 정산')),
+    return h('div', {},
       h('div', { class: 'chips' }, [[true, '켜기'], [false, '끄기']].map(([v, l]) => h('button', { class: `chip ${on === v ? 'on' : ''}`, onclick: () => {
         st.autoArrive = v; store.save();
         if (v) startArrivalWatch(); else stopArrivalWatch();
@@ -3058,20 +3086,19 @@ export function runGame(root, onReset) {
         : '꺼져 있어요. 보스 사냥은 직접 시작해야 해요.'),
       h('p', { class: 'small muted' }, `보스 사냥은 켜기/끄기와 상관없이 장소를 ${BOSS.autoLeaveMin}분 넘게 떠나거나 시간이 다 되면 알아서 정산돼요. 러닝은 목표를 채우거나 ${BOSS.autoIdleMin}분 넘게 멈추면 정산돼요.`));
   }
-  function restDayCard() {
+  function restDayBody() {
     const st = s();
     const max = maxRestDays();
     const cur = restDays();
     const WD = ['일', '월', '화', '수', '목', '금', '토'];
-    return h('div', { class: 'card px-box' },
-      h('div', { class: 'card-head' }, h('b', {}, '💤 휴식일')),
+    return h('div', {},
       h('div', { class: 'small' }, `주 ${Math.min(7, totalFreq())}회 운동이라 최대 ${max}일까지 정할 수 있어요 (${cur.length}/${max})`),
       h('div', { class: 'chips' }, WD.map((w, i) => h('button', { class: `chip ${cur.includes(i) ? 'on' : ''}`, onclick: () => {
         let r = restDays();
         if (r.includes(i)) r = r.filter((x) => x !== i);
         else if (r.length >= max) return toast(max ? `휴식일은 최대 ${max}일이에요. 다른 요일을 먼저 빼주세요` : '주 7회 운동이라 휴식일을 정할 수 없어요', 'bad');
         else r = [...r, i].sort();
-        st.restDays = r; store.save(); refreshTab();
+        st.restDays = r; store.save(); restPaint?.();
       } }, w))),
       h('p', { class: 'small muted' }, '휴식일엔 운동을 안 해도 체력이 줄지 않고, 공백 일수에서도 빠져요. 주간 목표(주 N회)는 그대로예요.'));
   }
