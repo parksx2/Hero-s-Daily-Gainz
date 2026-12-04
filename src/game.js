@@ -17,7 +17,7 @@ import {
 } from './data.js';
 import {
   store, dailyTick, completeAttend, completeWorkout, clearGoal, setNewGoal, goalLocked,
-  goalLockLeftMs, revive, advance, advanceCost, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, isRestDay, totalFreq,
+  goalLockLeftMs, revive, advance, advanceCost, addXp, canAdvance, isDone, onKill, daysUntilDecay, grace, restDays, maxRestDays, maxFreq, isRestDay, totalFreq,
   dayKey, now, pushLog, huntKills, huntReady, claimHunt, _dayIndex, keyOf, logSet, deleteSet, setsToday, lastSession, exKey,
   canRebirth, rebirth, buyItem, equipItem, usePotion, cosmetics, owns,
   statuses, isObese, answerDiet, dietToday, dietActive, logBody, setBodyGoal, clearBodyGoal, bodyGoalReached, currentBodyValue, bossStart, bossStartMove, bossStartCardio, bossProgress, bossFinish, bossCancel, bossCreditedMs, bossPreview,
@@ -3081,15 +3081,15 @@ export function runGame(root, onReset) {
     const cur = restDays();
     const WD = ['일', '월', '화', '수', '목', '금', '토'];
     return h('div', {},
-      h('div', { class: 'small' }, `주 ${Math.min(7, totalFreq())}회 운동이라 최대 ${max}일까지 정할 수 있어요 (${cur.length}/${max})`),
+      h('div', { class: 'small' }, `가장 자주 하는 운동이 주 ${maxFreq()}회라 최대 ${max}일까지 정할 수 있어요 (${cur.length}/${max})`),
       h('div', { class: 'chips' }, WD.map((w, i) => h('button', { class: `chip ${cur.includes(i) ? 'on' : ''}`, onclick: () => {
         let r = restDays();
         if (r.includes(i)) r = r.filter((x) => x !== i);
-        else if (r.length >= max) return toast(max ? `휴식일은 최대 ${max}일이에요. 다른 요일을 먼저 빼주세요` : '주 7회 운동이라 휴식일을 정할 수 없어요', 'bad');
+        else if (r.length >= max) return toast(max ? `휴식일은 최대 ${max}일이에요. 다른 요일을 먼저 빼주세요` : '주 7회 하는 운동이 있어서 휴식일을 정할 수 없어요', 'bad');
         else r = [...r, i].sort();
         st.restDays = r; store.save(); restPaint?.();
       } }, w))),
-      h('p', { class: 'small muted' }, '휴식일엔 운동을 안 해도 체력이 줄지 않고, 공백 일수에서도 빠져요. 주간 목표(주 N회)는 그대로예요.'));
+      h('p', { class: 'small muted' }, '휴식일은 아무 운동도 안 해도 되는 날이에요. 이날은 체력이 줄지 않고 공백 일수에서도 빠져요. 종목별 주 N회는 요일이 정해져 있지 않아서, 휴식일이 아닌 날 중에 아무 날이나 채우면 돼요.'));
   }
   function freqEdit(sp) {
     const box = h('div', { class: 'chips' });

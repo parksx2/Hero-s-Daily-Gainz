@@ -166,8 +166,11 @@ export function pushLog(text) {
 export function totalFreq() {
   return Object.values(store.s.sports).reduce((a, x) => a + (x.freq || 0), 0);
 }
-// 휴식일: 요일 번호(0=일~6=토) 목록. 최대 (7 - 주간 횟수)일, 최대 6일
-export function maxRestDays() { return Math.max(0, Math.min(6, 7 - totalFreq())); }
+// 가장 자주 하는 종목의 주간 횟수 (여러 종목은 같은 날 해도 되니까, 운동하는 날은 최소 이만큼만 있으면 됨)
+export function maxFreq() { return Math.max(0, ...Object.values(store.s.sports).map((x) => x.freq || 0)); }
+// 휴식일: 아무 운동도 안 하는 요일(0=일~6=토). 종목별 '주 N회'는 요일이 정해져 있지 않아서 휴식일과 안 꼬임
+// 최대 (7 - 가장 많은 종목의 주간 횟수)일, 최대 6일
+export function maxRestDays() { return Math.max(0, Math.min(6, 7 - maxFreq())); }
 export function restDays() { return (store.s.restDays || []).slice(0, maxRestDays()); }
 export function isRestDay(idx) { return restDays().includes(new Date(idx * DAY).getUTCDay()); }
 // 유예일은 '휴식일을 뺀 날' 기준. 휴식일 없으면 예전과 같음 (7일 / 주간 횟수 + 1)
