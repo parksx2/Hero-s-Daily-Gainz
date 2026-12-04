@@ -620,3 +620,4 @@ body.wide .game { left: 50%; right: auto; width: var(--colw); transform: transla
 /* 한글 줄바꿈은 낱말 단위로 ('요!'만 다음 줄로 넘어가는 것 방지), 아주 긴 낱말만 쪼갬 */
 body { word-break: keep-all; overflow-wrap: anywhere; }
 .time-steps { display: flex; flex-direction: column; gap: 6px; }
+.goal-ex-box { max-height: 150px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; margin-top: 4px; background: rgba(0,0,0,.18); box-shadow: inset 0 0 0 2px var(--line); }

@@ -1963,6 +1963,7 @@ export function runGame(root, onReset) {
     const kinds = kindsFor(id);
     let kind = kinds.includes(kind0) ? kind0 : kinds[0];
     const sug = suggest(id);
+    const st0 = s(); let goalPart = null;
     let g = null;
     const lifts = id === 'gym' ? liftCandidates(60) : [];
     const pick = (k) => ({ ...((k === 'runTime' && sug.find((x) => x.kind === k && x.dist === 5)) || sug.find((x) => x.kind === k) || (k === 'lift' ? lifts[0] : null) || { kind: k, sport: id, ...(k === 'lift' ? { ex: '벤치프레스', w: 40, r: 10 } : k === 'runDist' ? { km: 3 } : k === 'runTime' ? { dist: 5, sec: 1800 } : k === 'swimDist' ? { m: 500 } : k === 'hours' ? { hours: 8, month: dayKey().slice(0, 7) } : { text: '' }) }) });
@@ -1973,9 +1974,19 @@ export function runGame(root, onReset) {
       body.append(h('div', { class: 'chips' }, kinds.map((k) => h('button', { class: `chip ${kind === k ? 'on' : ''}`, onclick: () => { kind = k; g = pick(k); paint(); } }, KIND_LABEL[k]))));
       if (g.base) body.append(h('p', { class: 'small gold' }, `📈 ${g.base} → 추천값을 채워뒀어요`));
       if (kind === 'lift') {
-        const exs = [...new Set([...lifts.map((x) => x.ex), ...allExOf('gym')])];
-        const sel = h('select', { class: 'input', onchange: (e) => { const c = lifts.find((x) => x.ex === e.target.value); g = c ? { ...c } : { kind, sport: id, ex: e.target.value, w: g.w, r: g.r }; paint(); } }, exs.map((x) => h('option', { value: x, selected: x === g.ex }, x)));
-        body.append(h('label', {}, '운동'), sel,
+        // 운동 고르기: ① 최근 기록한 운동(추천값 있음) ② 부위 탭 → 그 부위 운동만 (긴 드롭다운 대신)
+        const choose = (ex) => { const c = lifts.find((x) => x.ex === ex); g = c ? { ...c } : { kind, sport: id, ex, w: g.w, r: g.r }; paint(); };
+        const exChipG = (ex) => h('button', { class: `chip ${g.ex === ex ? 'on' : ''}`, onclick: () => choose(ex) }, ex);
+        const recent = lifts.slice(0, 8);
+        goalPart ||= gymPartOf(g.ex) || st0.ui?.gymPart || '가슴';
+        const partList = GYM_PART_LIST.filter((p) => p !== '유산소');
+        const box = h('div', { class: 'ex-chipbox goal-ex-box' }, h('div', { class: 'chips' }, (exGroups('gym')[goalPart] || []).map(exChipG)));
+        body.append(h('label', {}, '운동 ', h('span', { class: 'gold' }, `· ${g.ex}`)),
+          recent.length && h('div', { class: 'small muted', style: { margin: '2px 0' } }, '최근 기록한 운동'),
+          recent.length && h('div', { class: 'chips' }, recent.map((c) => exChipG(c.ex))),
+          h('div', { class: 'small muted', style: { margin: '6px 0 2px' } }, '부위에서 찾기'),
+          h('div', { class: 'chips part-tabs' }, partList.map((p) => h('button', { class: `chip ${goalPart === p ? 'on' : ''}`, onclick: () => { goalPart = p; paint(); } }, p))),
+          box,
           h('label', {}, '무게'), stepper({ value: g.w, step: g.w >= 20 ? 2.5 : 1, min: 0, unit: 'kg', onchange: (v) => { g.w = v; } }),
           h('label', {}, '횟수'), stepper({ value: g.r, step: 1, min: 1, unit: '회', onchange: (v) => { g.r = v; } }),
           h('p', { class: 'small muted' }, '이 무게·횟수 이상으로 세트를 기록하면 달성이에요 (목표를 정한 뒤 기록부터).'));
