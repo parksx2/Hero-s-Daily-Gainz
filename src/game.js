@@ -1714,7 +1714,7 @@ export function runGame(root, onReset) {
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
         : [`종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G.`, h('br'), '4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).']),
       h('div', { class: 'row space rest-row' },
-        h('span', { class: 'small' }, '💤 휴식일: ', restDays().length ? restDays().flatMap((i, k) => [k ? ' · ' : '', h('span', { class: dowCls(i) }, '일월화수목금토'[i])]) : '없음'),
+        h('span', { class: 'small' }, '💤 휴식일: ', restDays().length ? [...restDays()].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).flatMap((i, k) => [k ? ' · ' : '', h('span', { class: dowCls(i) }, '일월화수목금토'[i])]) : '없음'),
         h('button', { class: 'btn sm', onclick: () => restDayModal() }, '휴식일 설정')));
   }
   function secTitle(t, sub) {
@@ -3087,7 +3087,7 @@ export function runGame(root, onReset) {
     const WD = ['일', '월', '화', '수', '목', '금', '토'];
     return h('div', {},
       h('div', { class: 'small' }, `가장 자주 하는 운동이 주 ${maxFreq()}회라 최대 ${max}일까지 정할 수 있어요 (${cur.length}/${max})`),
-      h('div', { class: 'chips' }, WD.map((w, i) => h('button', { class: `chip ${dowCls(i)} ${cur.includes(i) ? 'on' : ''}`, onclick: () => {
+      h('div', { class: 'chips' }, [1, 2, 3, 4, 5, 6, 0].map((i) => [WD[i], i]).map(([w, i]) => h('button', { class: `chip ${dowCls(i)} ${cur.includes(i) ? 'on' : ''}`, onclick: () => { // 월요일부터
         let r = restDays();
         if (r.includes(i)) r = r.filter((x) => x !== i);
         else if (r.length >= max) return toast(max ? `휴식일은 최대 ${max}일이에요. 다른 요일을 먼저 빼주세요` : '주 7회 하는 운동이 있어서 휴식일을 정할 수 없어요', 'bad');
