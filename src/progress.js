@@ -64,7 +64,13 @@ export function markBy(day, key, add = {}, field = 'by') {
 export function weekProgress(wk = weekOf(dayKey())) {
   const s = S();
   const ds = weekDays(wk);
-  const list = Object.entries(s.sports).filter(([, x]) => x.freq > 0).map(([id, x]) => ({
+  // 입문 주간: 캐릭터를 만든 주는 무슨 요일에 시작했든 '아무 운동이나 1번'이면 달성
+  if (s.createdAt && wk === weekOf(dayKey(s.createdAt))) {
+    const done = ds.filter((k) => Object.keys(s.days[k]?.sp || {}).length).length;
+    return { wk, days: ds, intro: true, list: [{ id: 'any', name: '아무 운동', need: 1, done }], complete: done >= 1 };
+  }
+  // 주 중간에 추가한 종목은 그 주 목표에서 빼고 다음 주부터 셈
+  const list = Object.entries(s.sports).filter(([, x]) => x.freq > 0 && !(x.sinceWeek >= wk)).map(([id, x]) => ({
     id, name: SPORTS[id].name, need: x.freq, done: ds.filter((k) => s.days[k]?.sp?.[id]).length,
   }));
   return { wk, days: ds, list, complete: list.length > 0 && list.every((x) => x.done >= x.need) };
@@ -79,9 +85,14 @@ function checkWeek() {
   s.gold += gold;
   let shield = false;
   if (st.weeks % STREAK.shieldEvery === 0 && st.shields < STREAK.maxShields) { st.shields += 1; shield = true; }
-  pushLog(`주간 목표 달성! ${st.weeks}주 연속 +${gold}G${shield ? ' · 보호막 +1' : ''}`);
+  pushLog(`${p.intro ? '입문 주간' : '주간 목표'} 달성! ${st.weeks}주 연속 +${gold}G${shield ? ' · 보호막 +1' : ''}`);
+  let chest = null;
+  if (p.intro) { // 입문 주간 보너스: 강철 상자 확정 (하루 상자 한도와 별개)
+    chest = { id: `${Date.now()}i`, grade: 'verified', why: '입문 주간 달성', streak: 0, at: Date.now(), fixedTier: 1 };
+    (s.chests ||= []).push(chest);
+  }
   if (p.days.every((k) => Object.keys(s.days[k]?.sp || {}).length) ) setFlag('weekall');
-  return { type: 'week', gold, weeks: st.weeks, shield };
+  return { type: 'week', gold, weeks: st.weeks, shield, intro: !!p.intro, chest };
 }
 // 지난 주들 정산 (날짜가 바뀔 때). 못 채운 주는 보호막이 막아주거나 연속 기록이 끊김
 export function evalWeeks() {

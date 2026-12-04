@@ -1641,10 +1641,13 @@ export function runGame(root, onReset) {
         field.notice('★ NEW RECORD! ★', '#ffd23d'); sfx('levelup'); vib('heavy'); setTimeout(() => heroSay('pr'), 1200);
         toast(`최고 기록 경신! ${e.ex}${e.gold ? ` +${e.gold}G` : ''}`, 'good');
       } else if (e.type === 'week') {
-        field.notice(`주간 목표 달성! ${e.weeks}주 연속`, '#7cf0a0'); sfx('levelup');
-        modal({ title: '🔥 주간 목표 달성!', body: h('div', { class: 'center' },
-          h('p', {}, `이번 주 종목별 목표 횟수를 모두 채웠어요. `, h('b', { class: 'gold' }, `${e.weeks}주 연속!`)),
+        field.notice(e.intro ? '입문 주간 달성!' : `주간 목표 달성! ${e.weeks}주 연속`, '#7cf0a0'); sfx('levelup');
+        modal({ title: e.intro ? '🌱 입문 주간 달성!' : '🔥 주간 목표 달성!', body: h('div', { class: 'center' },
+          e.intro ? h('p', {}, '첫 주 목표를 채웠어요! ', h('b', { class: 'gold' }, '주간 연속 1주'), ' 시작!')
+            : h('p', {}, `이번 주 종목별 목표 횟수를 모두 채웠어요. `, h('b', { class: 'gold' }, `${e.weeks}주 연속!`)),
           h('p', { class: 'gold' }, `+${e.gold}G`),
+          e.chest ? h('p', {}, '🎁 입문 보너스: ', h('b', {}, '강철 상자 확정'), ' (미션 탭 맨 위)') : null,
+          e.intro ? h('p', { class: 'small muted' }, '다음 주 월요일부터는 종목별 주 N회를 채우면 돼요.') : null,
           e.shield ? h('p', {}, '🛡 4주 연속 보상으로 ', h('b', {}, '보호막 1개'), '를 받았어요. 못 채운 주가 생기면 대신 막아줘요.') : null) });
       } else if (e.type === 'shield') toast(`🛡 보호막이 지난주를 막아줬어요 (${e.weeks}주 연속 유지)`, 'good');
       else if (e.type === 'break') toast(`주간 연속 기록이 끊겼어요 (${e.weeks}주). 이번 주부터 다시!`, 'bad');
@@ -1705,7 +1708,9 @@ export function runGame(root, onReset) {
       h('div', { class: 'row space' }, h('b', {}, `🔥 주간 연속 ${k.weeks}주`), h('span', { class: 'small' }, `🛡 보호막 ${k.shields}/${STREAK.maxShields}`)),
       h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${dowCls((i + 1) % 7)} ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
       h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
-      h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
+      h('p', { class: 'small muted' }, p.intro && !(p.complete && k.rewardedWeek === p.wk)
+        ? ['🌱 ', h('b', { class: 'gold' }, '입문 주간'), ': 이번 주는 아무 운동이나 1번만 해도 달성! (보너스 강철 상자)', h('br'), '다음 주 월요일부터 종목별 주 N회로 바뀌어요.']
+        : p.complete && k.rewardedWeek === p.wk
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
         : [`종목별 '주 N회'를 모두 채우면 +${streakGold(k.weeks + 1)}G.`, h('br'), '4주 연속마다 보호막 1개 (못 채운 주를 한 번 막아줘요).']),
       h('div', { class: 'row space rest-row' },
@@ -3121,9 +3126,10 @@ export function runGame(root, onReset) {
     const t = now();
     const metrics = {};
     for (const [mid, x] of Object.entries(cfg.metrics)) metrics[mid] = { cur: x.cur, goal: x.goal, goalSetAt: t, clearedAt: null };
-    s().sports[id] = { freq: cfg.freq, metrics, place: null };
+    s().sports[id] = { freq: cfg.freq, metrics, place: null, sinceWeek: weekOf(dayKey()) }; // 이번 주 목표엔 안 넣고 다음 주부터
     pushLog(`${S.name} 추가`);
     store.save();
+    toast(`${S.name} 추가! 주간 목표(주 ${cfg.freq}회)에는 다음 주 월요일부터 들어가요`, 'good');
     refreshTab();
   }
 
@@ -3260,7 +3266,7 @@ export function runGame(root, onReset) {
           act('골드 +100', () => { st.gold += 100; }),
           act('골드 +1000', () => { st.gold += 1000; }),
           act('💗 +100', () => { st.hearts = (st.hearts || 0) + 100; }),
-          act('이번 주 목표 채우기', () => { const p = weekProgress(); const evs = []; for (const x of p.list) { let n = x.done; for (const d of p.days) { if (n >= x.need) break; if (!st.days[d]?.sp?.[x.id]) { evs.push(markDay(x.id, {}, d)); n++; } } } handleEvents(evs); }),
+          act('이번 주 목표 채우기', () => { const p = weekProgress(); const evs = []; for (const x0 of p.list) { const x = x0.id === 'any' ? { ...x0, id: Object.keys(st.sports)[0] } : x0; let n = x.done; for (const d of p.days) { if (n >= x.need) break; if (!st.days[d]?.sp?.[x.id]) { evs.push(markDay(x.id, {}, d)); n++; } } } handleEvents(evs); }),
           act('챌린지 1주 앞당기기', () => { const c = s().challenge; if (!c) return toast('챌린지가 없어요'); const d = new Date(c.start); d.setDate(d.getDate() - 7); c.start = d.toISOString().slice(0, 10); store.save(); runChallengeCheck(); }),
           act('오늘 보스·상자 초기화', () => { const st = s(); for (const k of Object.keys(st.daily.done)) if (k.endsWith('.boss') || k === 'gym.cardio') delete st.daily.done[k]; if (st.chestLog) delete st.chestLog[dayKey()]; toast('오늘 잡은 보스와 받은 상자 수를 초기화했어요'); }),
           act('보물상자 받기 (인증)', () => { const st = s(); st.chestLog = {}; const c = grantChest('verified', '디버그'); if (c) chestGot(c); }),
