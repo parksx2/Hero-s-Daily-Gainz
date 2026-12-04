@@ -1526,6 +1526,8 @@ export function runGame(root, onReset) {
   }
   function openTab(id) { tab = (tab === id && id !== 'field') ? 'field' : id; refreshTab(); }
   function closeSheet() { tab = 'field'; refreshTab(); }
+  // 아래 탭 창이 열려 있을 때 위쪽 사냥 화면(배경)을 누르면 창 닫기
+  canvas.addEventListener('click', () => { if (tab !== 'field') closeSheet(); });
   let shownTab = null;
   function refreshTab() {
     // 다른 탭에 갔다가 기록 탭으로 돌아오면 첫 화면(달력)부터
