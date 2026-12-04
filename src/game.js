@@ -1659,10 +1659,10 @@ export function runGame(root, onReset) {
           }));
         }
         const done = isDone(`${id}.workout`);
-        const lvTxt = S.metrics.map((m) => `${m.name.split('(')[0].trim()} ${sp.metrics[m.id].cur}${m.unit}`).join(' · ');
-        rows.push(missionRow({
-          title: S.workoutText, sub: lvTxt, reward: `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`, done,
-          btn: done ? '완료' : '완료하기', onclick: () => doWorkout(id, lvTxt),
+        if (id === 'gym') rows.push(gymRoutineRow(done));
+        else rows.push(missionRow({
+          title: S.workoutText, sub: '운동을 마치면 눌러주세요', reward: `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`, done,
+          btn: done ? '완료' : '완료하기', onclick: () => doWorkout(id),
         }));
         return h('div', { class: 'card px-box' }, h('div', { class: 'card-head' }, icon(S.icon, 2), h('b', {}, S.name), h('span', { class: 'muted small' }, `주 ${sp.freq}회`)), rows);
       }),
@@ -1800,8 +1800,51 @@ export function runGame(root, onReset) {
     if (res) { toast(`출석 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); handleEvents([markDay(id)]); store.save(); }
     refreshTab(); updateHud();
   }
-  async function doWorkout(id, lvTxt) {
-    const ok = await honorConfirm(`${SPORTS[id].workoutText} (${lvTxt})`, `보상: +${REWARD.workout.xp}XP · +${REWARD.workout.gold}G · 체력 +${REWARD.workout.hp}`);
+  // 헬스: 오늘 고른 부위 루틴(지금 하는 운동)의 세트를 다 기록하면 완료
+  function gymPlan() {
+    const st = s(); const part = st.ui?.gymPart;
+    const items = part && part !== '유산소' ? (st.routines?.[part] || []) : [];
+    if (!items.length) return null;
+    const planned = items.reduce((a, it) => a + (it.per?.length || it.sets || 0), 0);
+    const done = items.reduce((a, it) => a + Math.min(setsToday('gym', it.name).length, it.per?.length || it.sets || 0), 0);
+    return { part, items, planned, done };
+  }
+  function gymRoutineRow(done) {
+    const plan = gymPlan();
+    const reward = `+${REWARD.workout.xp}XP · +${REWARD.workout.gold}G`;
+    if (!plan) {
+      return missionRow({
+        title: '오늘의 헬스 루틴 완료',
+        sub: h('span', { class: 'red' }, '오늘 할 운동을 먼저 정해주세요'),
+        reward, done, btn: done ? '완료' : '운동 정하기',
+        onclick: async () => { await openExercisePicker(); refreshTab(); },
+      });
+    }
+    const full = plan.done >= plan.planned;
+    const row = missionRow({
+      title: `오늘의 ${plan.part} 루틴 완료`,
+      sub: `${plan.items.map((x) => x.name).join(' · ')} · ${plan.done}/${plan.planned}세트`,
+      reward, done, btn: done ? '완료' : full ? '완료하기' : '진행 중',
+      onclick: async () => {
+        if (!full) {
+          const go = await modal({ title: '아직 루틴이 남았어요', body: h('div', {},
+            h('p', {}, `${plan.part} 루틴 `, h('b', { class: 'gold' }, `${plan.done}/${plan.planned}세트`), ' 했어요.'),
+            h('p', { class: 'small muted' }, '루틴의 세트를 모두 기록하면 완료할 수 있어요. 오늘 루틴을 바꾸려면 「지금 하는 운동」에서 고쳐주세요.')),
+            actions: [{ label: '닫기', value: false }, { label: '루틴 보기', value: true, kind: 'primary' }] });
+          if (go) { await openExercisePicker(); refreshTab(); }
+          return;
+        }
+        const res = completeWorkout('gym'); // 세트 기록으로 확인됐으니 '정말 했나요?' 확인 없이 바로
+        if (res) { toast(`${plan.part} 루틴 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); handleEvents([markDay('gym')]); store.save(); }
+        refreshTab(); updateHud();
+      },
+    });
+    if (!done && !full) row.querySelector('button')?.classList.remove('primary');
+    if (!done) row.querySelector('.mtext')?.append(h('div', { class: 'hunt-prog' }, h('i', { style: { width: `${(plan.done / plan.planned) * 100}%` } })));
+    return row;
+  }
+  async function doWorkout(id) {
+    const ok = await honorConfirm(SPORTS[id].workoutText, `보상: +${REWARD.workout.xp}XP · +${REWARD.workout.gold}G · 체력 +${REWARD.workout.hp}`);
     if (!ok) return;
     const res = completeWorkout(id);
     if (res) { toast(`운동 완료! +${res.gained}XP +${res.gold}G`, 'good'); afterXp(res); handleEvents([markDay(id)]); store.save(); }
