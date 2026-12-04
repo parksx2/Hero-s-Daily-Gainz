@@ -57,16 +57,19 @@ export function stopSessTimer() {
 
 // ── 목표 ────────────────────────────────────────────────
 // kind: lift(헬스: 운동·무게·횟수) · runDist(한 번에 km) · run5k(5km 기록 초) · swimDist(한 번에 m) · hours(이번 달 시간) · memo(나만의 목표, 보상 없음)
-export const KIND_LABEL = { lift: '무게', runDist: '한 번에 달리기', run5k: '5km 기록', swimDist: '한 번에 수영', hours: '이번 달 운동 시간', memo: '나만의 목표' };
+export const KIND_LABEL = { lift: '무게', runDist: '한 번에 달리기', runTime: '거리별 기록', run5k: '5km 기록', swimDist: '한 번에 수영', hours: '이번 달 운동 시간', memo: '나만의 목표' };
+// 러닝 기록 목표 거리 (그 거리 이상 달린 기록의 페이스로 계산)
+export const RUN_DISTS = [[1, '1km'], [3, '3km'], [5, '5km'], [10, '10km'], [21.0975, '하프'], [42.195, '풀코스']];
+export const distName = (d) => (RUN_DISTS.find((x) => x[0] === d) || [d, `${d}km`])[1];
 export function kindsFor(sport) {
   if (sport === 'gym') return ['lift', 'hours', 'memo'];
-  if (sport === 'run') return ['runDist', 'run5k', 'hours', 'memo'];
+  if (sport === 'run') return ['runDist', 'runTime', 'hours', 'memo'];
   if (sport === 'swim') return ['swimDist', 'hours', 'memo'];
   return ['hours', 'memo'];
 }
 export const goalsOf = (sport) => (S().goalsV2 || []).filter((g) => g.sport === sport);
 const monthKey = (t = now()) => dayKey(t).slice(0, 7);
-export const fmtSec = (sec) => `${Math.floor(sec / 60)}분 ${String(Math.round(sec % 60)).padStart(2, '0')}초`;
+export const fmtSec = (sec) => { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return `${h ? `${h}시간 ` : ''}${m}분 ${String(s).padStart(2, '0')}초`; };
 
 const sessOf = (sport, since = 0, verifiedOnly = true) => (S().sess || []).filter((x) => x.sport === sport && x.t >= since && (!verifiedOnly || x.src !== 'timer'));
 function bestLift(ex, reps, since = 0) {
@@ -78,8 +81,8 @@ function bestLift(ex, reps, since = 0) {
   }
   return best;
 }
-const best5k = (since = 0) => {
-  const xs = sessOf('run', since).filter((x) => x.km >= 5 && x.min > 0).map((x) => (x.min * 60 * 5) / x.km);
+const bestTime = (dist, since = 0) => {
+  const xs = sessOf('run', since).filter((x) => x.km >= dist - 0.05 && x.min > 0).map((x) => (x.min * 60 * dist) / x.km);
   return xs.length ? Math.min(...xs) : null;
 };
 const bestKm = (sport, since = 0) => { const xs = sessOf(sport, since).map((x) => x.km || 0); return xs.length ? Math.max(...xs) : 0; };
@@ -105,9 +108,9 @@ export function evalGoal(g) {
     const fmt = (km) => (g.kind === 'runDist' ? `${Math.round(km * 10) / 10}km` : `${Math.round(km * 1000)}m`);
     return { pct: Math.min(1, cur / tgt), reached: cur >= tgt, factor: 1, curText: `목표 후 최고 ${fmt(cur)}`, targetText: `한 번에 ${fmt(tgt)}` };
   }
-  if (g.kind === 'run5k') {
-    const cur = best5k(g.setAt);
-    return { pct: cur ? Math.min(1, g.sec / cur) : 0, reached: cur != null && cur <= g.sec, factor: 1, curText: cur ? `목표 후 최고 ${fmtSec(cur)}` : '5km 이상 달린 기록이 아직 없어요', targetText: `5km ${fmtSec(g.sec)} 안에` };
+  if (g.kind === 'runTime' || g.kind === 'run5k') {
+    const dist = g.dist || 5; const cur = bestTime(dist, g.setAt);
+    return { pct: cur ? Math.min(1, g.sec / cur) : 0, reached: cur != null && cur <= g.sec, factor: 1, curText: cur ? `목표 후 최고 ${fmtSec(cur)}` : `${distName(dist)} 이상 달린 기록이 아직 없어요`, targetText: `${distName(dist)} ${fmtSec(g.sec)} 안에` };
   }
   if (g.kind === 'hours') {
     const { ver, tm } = monthMinutes(g.sport, g.month);
@@ -162,7 +165,7 @@ export function suggest(sport) {
   if (sport === 'gym') out.push(...liftCandidates().slice(0, 4));
   if (sport === 'run') {
     const km = bestKm('run'); out.push({ kind: 'runDist', sport, km: km ? Math.ceil(km * 1.1 * 2) / 2 : 3, base: km ? `최고 ${Math.round(km * 10) / 10}km` : '' });
-    const p = best5k(); if (p) out.push({ kind: 'run5k', sport, sec: Math.round(p - 30), base: `최고 ${fmtSec(p)}` });
+    for (const [d] of RUN_DISTS) { const p = bestTime(d); if (p) out.push({ kind: 'runTime', sport, dist: d, sec: Math.round((p * 0.98) / 5) * 5, base: `${distName(d)} 최고 ${fmtSec(p)}` }); }
   }
   if (sport === 'swim') { const km = bestKm('swim'); out.push({ kind: 'swimDist', sport, m: km ? Math.ceil(km * 1000 * 1.1 / 50) * 50 : 500, base: km ? `최고 ${Math.round(km * 1000)}m` : '' }); }
   if (sport !== 'gym') {
