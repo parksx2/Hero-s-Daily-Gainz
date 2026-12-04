@@ -179,6 +179,20 @@ export function runGame(root, onReset) {
   const underHud = h('div', { class: 'under-hud' }, bossPanel, raidSlot, center, exBox);
   const gameEl = h('div', { class: 'game' }, canvas, hud, topRight, underHud, restWrap, bossBtn, timerBtn, sheet, nav);
   root.append(gameEl);
+  // ── 태블릿·큰 화면: 게임을 세로 화면 비율의 가운데 기둥으로 + 글자·버튼을 화면에 맞게 키움 ──
+  // (폰은 그대로. 폰 가로 회전은 매니페스트에서 세로 고정)
+  const fitScreen = () => {
+    const w = window.innerWidth, h = Math.max(window.innerHeight, 1);
+    const wide = w >= 600;
+    const colW = wide ? Math.min(w, Math.max(400, Math.round(h * 0.62))) : w;
+    const z = wide ? Math.max(1, Math.min(1.7, colW / 420)) : 1;
+    document.body.classList.toggle('wide', wide && colW < w);
+    document.documentElement.style.setProperty('--colw', `${colW}px`);
+    document.documentElement.style.setProperty('--uiz', String(Math.round(z * 100) / 100));
+  };
+  fitScreen();
+  let fitW = window.innerWidth;
+  window.addEventListener('resize', () => { if (window.innerWidth !== fitW) { fitW = window.innerWidth; fitScreen(); } }); // 키보드(높이만 바뀜)엔 반응 안 함
   // 프로필(전직·환생·상태 표시)이나 오른쪽 칸이 길어지면 그 아래부터 쌓이게 위치를 맞춤
   const placeUnderHud = () => {
     const bottom = Math.max(hud.offsetTop + hud.offsetHeight, topRight.offsetTop + topRight.offsetHeight);
@@ -193,7 +207,8 @@ export function runGame(root, onReset) {
   try { restPos = { x: 0, y: 0, ...JSON.parse(localStorage.getItem(POS_KEY) || '{}') }; } catch {}
   function applyRestPos() {
     // 화면 밖으로 나가지 않게 제한
-    const gr = gameEl.getBoundingClientRect();
+    const zr = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--uiz')) || 1; // 큰 화면 UI 배율
+    const gr0 = gameEl.getBoundingClientRect(); const gr = { width: gr0.width / zr, height: gr0.height / zr };
     const base = restWrap.offsetTop; // transform 전 위치
     const hgt = restWrap.offsetHeight || 120;
     const maxX = Math.max(0, gr.width / 2 - 60);

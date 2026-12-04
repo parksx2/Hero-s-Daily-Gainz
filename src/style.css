@@ -603,3 +603,10 @@ body.theme-light .hud .portrait.px-box { background: #2b1b24; }
 .ex-scroll > .r-head label, .ex-scroll > label { color: var(--gold); }
 .hp-hint { cursor: pointer; }
 .hp-more { color: var(--gold); }
+/* ── 태블릿·큰 화면 ── 게임은 가운데 세로 기둥, 바깥은 어두운 여백. UI는 --uiz 배율로 키움 */
+body.wide { background: #0b0507; }
+body.wide .game { left: 50%; right: auto; width: var(--colw); transform: translateX(-50%); box-shadow: 0 0 0 2px #1a0f14, 0 0 40px rgba(0,0,0,.6); }
+.game > :not(canvas) { zoom: var(--uiz, 1); }
+.modal-wrap > .modal, .toasts { zoom: var(--uiz, 1); }
+/* 아주 좁은 화면(폴드 접은 화면·구형 소형폰): 이름이 오른쪽 재화와 겹치지 않게 */
+@media (max-width: 340px) { .hud-info { min-width: 0; max-width: calc(100vw - 150px); } }
