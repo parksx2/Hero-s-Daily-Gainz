@@ -447,6 +447,8 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .chest-fx-front { position: fixed; inset: 0; pointer-events: none; z-index: 99999; }
 .chest-modal .modal-body { overflow: visible; }
 .chest-modal .chest-stage { margin: 26px auto 10px; -webkit-tap-highlight-color: transparent; user-select: none; }
+
+.chest-skip { margin: 2px auto 4px; opacity: 0.75; font-size: 12px; }
 .chest-hint { min-height: 1.4em; transition: color 0.2s; }
 .modal.mshake { animation: mShake 0.5s; }
 .modal.mshake.big { animation: mShake 0.9s; }

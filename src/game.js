@@ -1363,18 +1363,19 @@ export function runGame(root, onReset) {
   }
   async function chestGot(c) {
     vib('success'); sfx('coin');
-    await openChestModal(c.id, c);
+    if (await openChestModal(c.id, c) === 'next') await openChestsMenu();
   }
   // 상자를 직접 두드려서 연다. 좋은 상자일수록 여러 번 두드려야 하고(2번마다 색이 한 단계 오름), 여는 연출도 화려해짐
   const CHEST_TAPS = [1, 3, 5, 7];
   async function openChestModal(id, got = null) {
     const c = (s().chests || []).find((x) => x.id === id); if (!c) return;
-    let res = null, shown = 0, opened = false, taps = 0, fx = null, btn = null, box = null;
+    let res = null, shown = 0, opened = false, taps = 0, fx = null, btn = null, box = null, nextBtn = null;
     const sprite = h('span', { class: 'chest-sprite' });
     const stage = h('div', { class: 'chest-stage' }, sprite);
     const label = h('p', { class: 'chest-name' });
     const hint = h('p', { class: 'small muted chest-hint' }, '상자를 터치해서 열어요!');
     const reward = h('div', {});
+    const skipBtn = h('button', { class: 'btn sm chest-skip', onclick: () => skip() }, '연출 건너뛰기 ⏩');
     const paint = () => {
       clear(sprite); sprite.append(chestIcon(shown, 6, opened ? 2 : 0));
       stage.style.setProperty('--glow', CHEST_TIERS[shown].glow);
@@ -1382,16 +1383,27 @@ export function runGame(root, onReset) {
       label.textContent = CHEST_TIERS[shown].name; label.style.color = CHEST_TIERS[shown].color;
     };
     const jolt = (amp) => { stage.style.setProperty('--amp', `${amp}deg`); stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); };
-    const doOpen = () => {
-      opened = true; paint();
+    const doOpen = (quick = false) => {
+      opened = true; shown = res.tier; paint(); skipBtn.remove();
       const T = CHEST_TIERS[res.tier];
+      const left = (s().chests || []).length;
+      if (nextBtn && left) { nextBtn.style.display = ''; nextBtn.textContent = `다음 상자 열기 (${left}개 남음)`; }
+      if (btn) btn.textContent = '확인';
+      if (quick) { // 건너뛰기: 연출 없이 결과만
+        sfx('coin'); vib('light');
+        hint.textContent = ''; showReward(0); return;
+      }
       fx?.open(res.tier, T.color, T.glow);
       if (res.tier >= 2 && box) { box.classList.remove('mshake', 'big'); void box.offsetWidth; box.classList.add('mshake'); if (res.tier >= 3) box.classList.add('big'); }
       vib(res.tier >= 2 ? 'level' : 'medium'); sfx(res.tier >= 1 ? 'levelup' : 'coin');
       if (res.tier >= 3) setTimeout(() => sfx('levelup', {}), 650);
       hint.textContent = ['', '반짝반짝!', '황금빛이 쏟아진다!', '★ 전설 등장 ★'][res.tier];
       hint.className = `small chest-hint ${res.tier >= 2 ? 'gold' : ''}`;
-      if (btn) btn.textContent = '확인';
+      showReward([150, 300, 500, 900][res.tier]);
+      if (res.tier === 3) field.celebrate?.('전설 상자!', 3);
+      heroSay(res.tier >= 2 ? 'pr' : 'set');
+    };
+    const showReward = (delay) => {
       setTimeout(() => {
         reward.append(h('div', { class: 'chest-rewards pop-in' },
           h('p', { class: 'gold' }, `+${res.gold}G`),
@@ -1399,13 +1411,13 @@ export function runGame(root, onReset) {
           res.gems ? h('p', {}, `💎 +${res.gems}`) : null,
           ...res.potions.map((p) => h('p', { class: 'small' }, `${p.name} +1`)),
           res.item ? h('div', { class: 'drop-box px-box' }, shopPreview(res.item), h('p', {}, h('b', { class: 'gold' }, res.item.name), ' 획득! (상점에서 장착)')) : null));
-      }, [150, 300, 500, 900][res.tier]);
-      if (res.tier === 3) field.celebrate?.('전설 상자!', 3);
-      heroSay(res.tier >= 2 ? 'pr' : 'set');
+      }, delay);
     };
+    const roll = () => { if (!res) { res = openChest(id); if (res) { updateHud(); paintNav(); } } return res; };
+    const skip = () => { if (opened || !roll()) return; doOpen(true); };
     const tap = () => {
       if (opened) return;
-      if (!res) { res = openChest(id); if (!res) return; updateHud(); paintNav(); }
+      if (!roll()) return;
       taps++;
       const need = CHEST_TAPS[res.tier];
       if (taps >= need) { jolt(14); return doOpen(); }
@@ -1426,12 +1438,16 @@ export function runGame(root, onReset) {
     const head = got ? h('div', {},
       h('p', {}, `${got.why} 보상이에요.`),
       h('p', { class: 'small muted' }, `${GRADE_NAME[got.grade]}${got.streak > 1 ? ` · 🔥 ${got.streak}일 연속` : ''} · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개`)) : null;
-    const p = modal({ title: got ? '🎁 보물상자 획득!' : '🎁 보물상자', wide: true, cls: 'chest-modal', body: h('div', { class: 'center' }, head, stage, label, hint, reward),
-      actions: [{ label: '나중에 열기', value: true }] });
-    box = stage.closest('.modal'); btn = box?.querySelector('.modal-actions button');
+    const p = modal({ title: got ? '🎁 보물상자 획득!' : '🎁 보물상자', wide: true, cls: 'chest-modal', body: h('div', { class: 'center' }, head, stage, label, hint, skipBtn, reward),
+      actions: [{ label: '나중에 열기', value: true }, { label: '다음 상자', value: 'next', kind: 'primary' }] });
+    box = stage.closest('.modal');
+    const bs = [...(box?.querySelectorAll('.modal-actions button') || [])];
+    btn = bs.find((b) => b.textContent === '나중에 열기'); nextBtn = bs.find((b) => b.textContent === '다음 상자');
+    if (nextBtn) nextBtn.style.display = 'none';
     fx = chestFx(stage);
-    await p;
+    const v = await p;
     fx.destroy();
+    if (v === 'next' && opened) { updateHud(); refreshTab(); paintNav(); return 'next'; }
     if (!res) { if (got) toast('상자는 미션 탭 맨 위에서 열 수 있어요'); updateHud(); paintNav(); return; }
     if (!opened) toast(`${CHEST_TIERS[res.tier].name}: +${res.gold}G${res.item ? ` · ${res.item.name}` : ''}`, 'good'); // 두드리다 닫아도 보상은 이미 들어감
     updateHud(); refreshTab(); paintNav();
@@ -1439,7 +1455,10 @@ export function runGame(root, onReset) {
   async function openChestsMenu() {
     const list = s().chests || [];
     if (!list.length) return toast('열 상자가 없어요. 운동을 끝내면 상자를 얻어요!');
-    await openChestModal(list[0].id);
+    // 연속 열기: 상자를 연 뒤 '다음 상자'를 누르면 받은 순서대로 이어서 연다
+    while ((s().chests || []).length) {
+      if (await openChestModal(s().chests[0].id) !== 'next') break;
+    }
   }
 
   // ── 운동 후 기록: 오늘 한 것 + (라켓 종목) 경기 결과 + 워치 기록 ──
