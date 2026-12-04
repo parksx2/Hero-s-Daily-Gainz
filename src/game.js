@@ -1374,7 +1374,12 @@ export function runGame(root, onReset) {
     const stage = h('div', { class: 'chest-stage' }, sprite);
     const label = h('p', { class: 'chest-name' });
     const hint = h('p', { class: 'small muted chest-hint' }, '상자를 터치해서 열어요!');
-    const reward = h('div', {});
+    const info = (x) => h('div', { class: 'chest-info small muted' },
+      h('p', {}, `${x.why} 보상`),
+      h('p', {}, `${GRADE_NAME[x.grade]}${x.streak > 1 ? ` · 🔥 ${x.streak}일 연속` : ''}${got ? ` · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개` : ''}`),
+      (s().chests || []).length > 1 ? h('p', {}, `쌓인 상자 ${(s().chests || []).length}개`) : null);
+    // 보상 칸은 높이 고정: 열기 전엔 상자 정보, 연 뒤엔 보상 → 등급과 상관없이 창 크기가 같음
+    const reward = h('div', { class: 'chest-slot' }, info(c));
     const skipBtn = h('button', { class: 'btn sm chest-skip', onclick: () => skip() }, '연출 건너뛰기 ⏩');
     const paint = () => {
       clear(sprite); sprite.append(chestIcon(shown, 6, opened ? 2 : 0));
@@ -1384,7 +1389,7 @@ export function runGame(root, onReset) {
     };
     const jolt = (amp) => { stage.style.setProperty('--amp', `${amp}deg`); stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); };
     const doOpen = (quick = false) => {
-      opened = true; shown = res.tier; paint(); skipBtn.remove();
+      opened = true; shown = res.tier; paint(); skipBtn.style.visibility = 'hidden';
       const T = CHEST_TIERS[res.tier];
       const left = (s().chests || []).length;
       if (nextBtn && left) { nextBtn.style.display = ''; nextBtn.textContent = `다음 상자 열기 (${left}개 남음)`; }
@@ -1405,12 +1410,14 @@ export function runGame(root, onReset) {
     };
     const showReward = (delay) => {
       setTimeout(() => {
+        clear(reward);
         reward.append(h('div', { class: 'chest-rewards pop-in' },
-          h('p', { class: 'gold' }, `+${res.gold}G`),
-          res.hearts ? h('p', {}, `💗 +${res.hearts}`) : null,
-          res.gems ? h('p', {}, `💎 +${res.gems}`) : null,
-          ...res.potions.map((p) => h('p', { class: 'small' }, `${p.name} +1`)),
-          res.item ? h('div', { class: 'drop-box px-box' }, shopPreview(res.item), h('p', {}, h('b', { class: 'gold' }, res.item.name), ' 획득! (상점에서 장착)')) : null));
+          h('div', { class: 'chest-chips' },
+            h('span', { class: 'chip gold' }, `🪙 +${res.gold}G`),
+            res.hearts ? h('span', { class: 'chip' }, `💗 +${res.hearts}`) : null,
+            res.gems ? h('span', { class: 'chip' }, `💎 +${res.gems}`) : null,
+            ...res.potions.map((p) => h('span', { class: 'chip' }, `🧪 ${p.name}`))),
+          res.item ? h('div', { class: 'chest-item px-box' }, h('span', { class: 'ci-pic' }, shopPreview(res.item)), h('div', {}, h('b', { class: 'gold' }, res.item.name), h('div', { class: 'small muted' }, '획득! 상점에서 장착하세요'))) : null));
       }, delay);
     };
     const roll = () => { if (!res) { res = openChest(id); if (res) { updateHud(); paintNav(); } } return res; };
@@ -1435,10 +1442,7 @@ export function runGame(root, onReset) {
     };
     stage.addEventListener('click', tap);
     paint();
-    const head = got ? h('div', {},
-      h('p', {}, `${got.why} 보상이에요.`),
-      h('p', { class: 'small muted' }, `${GRADE_NAME[got.grade]}${got.streak > 1 ? ` · 🔥 ${got.streak}일 연속` : ''} · 오늘 ${chestsToday()}/${CHEST_DAILY_MAX}개`)) : null;
-    const p = modal({ title: got ? '🎁 보물상자 획득!' : '🎁 보물상자', wide: true, cls: 'chest-modal', body: h('div', { class: 'center' }, head, stage, label, hint, skipBtn, reward),
+    const p = modal({ title: got ? '🎁 보물상자 획득!' : '🎁 보물상자', wide: true, cls: 'chest-modal', body: h('div', { class: 'center' }, stage, label, hint, skipBtn, reward),
       actions: [{ label: '나중에 열기', value: true }, { label: '다음 상자', value: 'next', kind: 'primary' }] });
     box = stage.closest('.modal');
     const bs = [...(box?.querySelectorAll('.modal-actions button') || [])];
