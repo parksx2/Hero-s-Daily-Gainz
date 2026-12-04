@@ -3339,8 +3339,10 @@ export function runGame(root, onReset) {
         }))),
       h('button', {
         class: 'btn danger', onclick: async () => {
-          const ok = await modal({ title: '데이터 초기화', body: '캐릭터와 모든 기록이 지워져요. 정말 초기화할까요?', actions: [{ label: '취소', value: false }, { label: '초기화', value: true, kind: 'danger' }] });
-          if (ok) { await stopTracking(); cancelBossNotices(); destroy(); store.reset(); onReset(); }
+          const ok = await modal({ title: '데이터 초기화', body: h('div', {}, h('p', {}, '이 폰의 캐릭터와 모든 기록이 지워지고, 로그인도 풀려요. 정말 초기화할까요?'),
+            h('p', { class: 'small muted' }, '서버에 있는 계정·친구·클라우드 백업은 남아 있어요. 같은 계정으로 다시 로그인하면 그대로 보여요. 서버까지 지우려면 설정 > 계정 삭제를 쓰세요.')),
+            actions: [{ label: '취소', value: false }, { label: '초기화', value: true, kind: 'danger' }] });
+          if (ok) { await stopTracking(); cancelBossNotices(); try { await signOut(); } catch {} destroy(); store.reset(); onReset(); }
         },
       }, '데이터 초기화'),
     );
