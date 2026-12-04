@@ -24,6 +24,7 @@ export function createField(canvas, hooks) {
   let W = 130, H = 280, scale = 3;
   let raf = 0, last = 0, running = true;
   let cam = 0;                 // 카메라 x (월드 좌표)
+  let VX = 0, VW = 0;          // 실제로 UI가 있는 '보이는 기둥' (태블릿에선 캔버스보다 좁음, 폰에선 캔버스 전체)
   let shake = 0, shakeAmp = 1.5;
   let hitStop = 0; // 타격 순간 아주 잠깐 멈춤 (손맛)
   let fade = 0, fadeDir = 0, banner = null;
@@ -47,6 +48,9 @@ export function createField(canvas, hooks) {
     H = Math.ceil(r.height / scale);
     canvas.width = W * scale;
     canvas.height = H * scale;
+    // 태블릿: 캔버스는 화면 전체, 용사·보스는 가운데 기둥 기준으로 배치
+    const vr = hooks.viewRect?.();
+    if (vr && vr.width > 0 && vr.width < r.width - 2) { VX = (vr.left - r.left) / scale; VW = vr.width / scale; } else { VX = 0; VW = W; }
     ctx.imageSmoothingEnabled = false;
     const navPx = hooks.bottomInset?.() ?? 70;
     wallBottom = Math.round(Math.max(48, 110 / scale + 22));
@@ -85,7 +89,7 @@ export function createField(canvas, hooks) {
     const elite = spawnCount % 12 === 0;
     const name = elite ? band.elite : pick(band.mobs);
     const hp = monsterHp(st.lv, elite);
-    const x = ahead ? cam + W + rng(8, 50) : cam + rng(W * 0.55, W - 8);
+    const x = ahead ? cam + W + rng(8, 50) : cam + rng(VX + VW * 0.55, VX + VW - 8);
     mobs.push({
       name, elite, x, y: rng(playTop + 6, playBottom), hp, maxHp: hp,
       t: Math.random() * 10, flash: 0, dying: 0, vx: 0, vy: 0, wanderT: 0, face: -1, lunge: 0,
@@ -304,8 +308,8 @@ export function createField(canvas, hooks) {
     const bm = st.bossMode;
     if (bm && !boss) {
       mobs = []; shots = [];
-      boss = { isBoss: true, name: bm.name, scale: bm.scale || 2, x: cam + W * 0.68, y: (playTop + playBottom) / 2 + 10, t: 0, flash: 0, hp: 1, maxHp: 1, face: -1, defeated: false, deathT: 0 };
-      hero.x = cam + W * 0.3; hero.y = boss.y;
+      boss = { isBoss: true, name: bm.name, scale: bm.scale || 2, x: cam + VX + VW * 0.68, y: (playTop + playBottom) / 2 + 10, t: 0, flash: 0, hp: 1, maxHp: 1, face: -1, defeated: false, deathT: 0 };
+      hero.x = cam + VX + VW * 0.3; hero.y = boss.y;
     } else if (bm && boss && boss.name !== bm.name) { boss.name = bm.name; boss.scale = bm.scale || 2;
     } else if (!bm && boss) {
       boss = null;
@@ -355,7 +359,7 @@ export function createField(canvas, hooks) {
     syncBoss(st);
 
     // 카메라: 히어로가 화면 35% 지점에 오도록 부드럽게
-    const camTarget = hero.x - W * 0.35;
+    const camTarget = hero.x - VX - VW * 0.35;
     cam += (camTarget - cam) * Math.min(1, dt * 3);
 
     if (pillar) { pillar.life -= dt; if (pillar.life <= 0) pillar = null; }
@@ -425,7 +429,7 @@ export function createField(canvas, hooks) {
 
     // 히어로: 가장 가까운 몬스터를 찾아가서 공격, 없으면 오른쪽으로 탐험
     const target = alive.sort((a, b) => dist(a, hero) - dist(b, hero))[0];
-    if (target && dist(target, hero) < W * 0.9) {
+    if (target && dist(target, hero) < VW * 0.9) {
       const d = dist(target, hero);
       if (d > cls.range) {
         hero.state = 'run';
@@ -936,7 +940,7 @@ export function createField(canvas, hooks) {
   }
 
   resize();
-  hero.x = 40; cam = hero.x - W * 0.35;
+  hero.x = 40; cam = hero.x - VX - VW * 0.35;
   for (let i = 0; i < 3; i++) spawn(false);
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);

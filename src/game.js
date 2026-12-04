@@ -188,6 +188,7 @@ export function runGame(root, onReset) {
     const z = wide ? Math.max(1, Math.min(1.7, colW / 420)) : 1;
     document.body.classList.toggle('wide', wide && colW < w);
     document.documentElement.style.setProperty('--colw', `${colW}px`);
+    requestAnimationFrame(() => field?.resize?.());
     document.documentElement.style.setProperty('--uiz', String(Math.round(z * 100) / 100));
   };
   fitScreen();
@@ -282,6 +283,7 @@ export function runGame(root, onReset) {
       setTimeout(() => checkBrightness(), 50);
     },
     bottomInset: () => nav.getBoundingClientRect().height || 70,
+    viewRect: () => (document.body.classList.contains('wide') ? gameEl.getBoundingClientRect() : null), // 태블릿: UI 기둥 위치
     sfx: (n) => sfx(n),
   });
   const saveTimer = setInterval(() => { if (dirty) { dirty = false; store.save(); } }, 3000);
