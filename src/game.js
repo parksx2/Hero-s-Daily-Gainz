@@ -1699,11 +1699,11 @@ export function runGame(root, onReset) {
   // ── 미션 탭 ─────────────────────────────────────────
   function streakCard() {
     const st = s(); const p = weekProgress(); const k = st.streak;
-    const wd = ['일', '월', '화', '수', '목', '금', '토']; // 주간 연속은 일~토 기준
+    const wd = ['월', '화', '수', '목', '금', '토', '일']; // 주간 연속은 월~일 기준
     const today = dayKey();
     return h('div', { class: 'card px-box streak-card' },
       h('div', { class: 'row space' }, h('b', {}, `🔥 주간 연속 ${k.weeks}주`), h('span', { class: 'small' }, `🛡 보호막 ${k.shields}/${STREAK.maxShields}`)),
-      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${dowCls(i)} ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
+      h('div', { class: 'week-dots' }, p.days.map((d, i) => h('span', { class: `wdot ${dowCls((i + 1) % 7)} ${Object.keys(st.days[d]?.sp || {}).length ? 'on' : ''} ${d === today ? 'today' : ''} ${isRestDay(_dayIndex(d)) ? 'rest' : ''}` }, wd[i]))),
       h('div', { class: 'small' }, p.list.map((x) => h('span', { class: x.done >= x.need ? 'gold' : 'muted' }, `${x.name} ${Math.min(x.done, x.need)}/${x.need}  `))),
       h('p', { class: 'small muted' }, p.complete && k.rewardedWeek === p.wk
         ? '이번 주 목표 달성 완료! 다음 주도 이어가요.'
@@ -2466,7 +2466,7 @@ export function runGame(root, onReset) {
     const off = fixedWk != null ? cur - fixedWk : repOff;
     const wk = cur - off;
     const a = weekStats(wk), b = weekStats(wk - 1);
-    const p = weekProgress(wk, true); // 리포트는 월~일
+    const p = weekProgress(wk);
     const diff = (x, y, unit = '') => { const d = Math.round((x - y) * 10) / 10; return d === 0 ? h('span', { class: 'muted' }, ' (=)') : h('span', { class: d > 0 ? 'gold' : 'red' }, ` (${d > 0 ? '+' : ''}${d.toLocaleString()}${unit})`); };
     const row = (label, x, y, unit = '') => h('div', { class: 'rep-row' }, h('span', {}, label), h('b', {}, `${x.toLocaleString()}${unit}`, diff(x, y, unit)));
     const top = (m, n = 3, fmt = (k, v) => `${k} ${v}`) => Object.entries(m).sort((x, y) => y[1] - x[1]).slice(0, n).map(([k, v]) => fmt(k, v)).join(' · ');

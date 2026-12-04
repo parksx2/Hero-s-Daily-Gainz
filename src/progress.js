@@ -7,15 +7,13 @@ import {
 import { ACH } from './achievements.js';
 
 const S = () => store.s;
-// 주간 리포트·개근상: 월요일 시작 주
+// 주간 연속·주간 목표·주간 리포트·개근상은 월요일 시작 주 (달력 화면만 일요일 시작)
 export const weekOf = (k) => Math.floor((_dayIndex(k) + 3) / 7);
-const keyOf = (i) => { const d = new Date(i * 86400000); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; };
 export function weekDays(wk) { // 그 주 월~일 날짜 키
-  return Array.from({ length: 7 }, (_, i) => keyOf(wk * 7 - 3 + i));
+  const out = [];
+  for (let i = 0; i < 7; i++) { const d = new Date((wk * 7 - 3 + i) * 86400000); out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`); }
+  return out;
 }
-// 주간 연속·주 N회(미션 탭): 일요일 시작 주 (월~토는 월요일 시작 번호와 같고 일요일만 다음 주)
-export const sWeekOf = (k) => Math.floor((_dayIndex(k) + 4) / 7);
-export function sWeekDays(wk) { return Array.from({ length: 7 }, (_, i) => keyOf(wk * 7 - 4 + i)); } // 일~토
 
 // ── 저장 데이터 준비 (예전 기록으로 달력·최고 기록 채우기) ──
 export function initProgress() {
@@ -43,7 +41,7 @@ export function initProgress() {
     }
     if (s.lastWorkoutDay && s.lastWorkoutDay !== dayKey(s.createdAt || now())) (s.days[s.lastWorkoutDay] ||= { sp: {} });
   }
-  if (!s.streak) { const wk = sWeekOf(dayKey()); s.streak = { weeks: 0, best: 0, shields: 0, rewardedWeek: -1, evalWeek: wk - 1 }; }
+  if (!s.streak) { const wk = weekOf(dayKey()); s.streak = { weeks: 0, best: 0, shields: 0, rewardedWeek: -1, evalWeek: wk - 1 }; }
 }
 
 // ── 운동한 날 기록 ──
@@ -63,9 +61,9 @@ export function markBy(day, key, add = {}, field = 'by') {
 }
 
 // ── 주간 연속 기록 ──
-export function weekProgress(wk = sWeekOf(dayKey()), mon = false) { // mon: 주간 리포트용 월~일
+export function weekProgress(wk = weekOf(dayKey())) {
   const s = S();
-  const ds = mon ? weekDays(wk) : sWeekDays(wk);
+  const ds = weekDays(wk);
   const list = Object.entries(s.sports).filter(([, x]) => x.freq > 0).map(([id, x]) => ({
     id, name: SPORTS[id].name, need: x.freq, done: ds.filter((k) => s.days[k]?.sp?.[id]).length,
   }));
@@ -82,13 +80,13 @@ function checkWeek() {
   let shield = false;
   if (st.weeks % STREAK.shieldEvery === 0 && st.shields < STREAK.maxShields) { st.shields += 1; shield = true; }
   pushLog(`주간 목표 달성! ${st.weeks}주 연속 +${gold}G${shield ? ' · 보호막 +1' : ''}`);
-  if (weekDays(weekOf(dayKey())).every((k) => Object.keys(s.days[k]?.sp || {}).length)) setFlag('weekall');
+  if (p.days.every((k) => Object.keys(s.days[k]?.sp || {}).length) ) setFlag('weekall');
   return { type: 'week', gold, weeks: st.weeks, shield };
 }
 // 지난 주들 정산 (날짜가 바뀔 때). 못 채운 주는 보호막이 막아주거나 연속 기록이 끊김
 export function evalWeeks() {
   const s = S(); const st = s.streak; const out = [];
-  const cur = sWeekOf(dayKey());
+  const cur = weekOf(dayKey());
   for (let w = st.evalWeek + 1; w < cur; w++) {
     // 개근상은 주가 끝난 뒤에도 확인
     if (weekDays(w).every((k) => Object.keys(s.days[k]?.sp || {}).length)) setFlag('weekall');
