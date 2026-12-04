@@ -1,5 +1,5 @@
 // 메인 화면: 필드 + HUD + 보스 도전 + 하단 메뉴(미션/목표/캐릭터/설정)
-import { h, clear, modal, toast, honorConfirm, stepper, fmtDays } from './ui.js';
+import { h, clear, modal, toast, honorConfirm, stepper, fmtDays, busy } from './ui.js';
 import { icon, heroCanvas, anim, draw, sportIcon } from './atlas.js';
 import { AURA_PALETTES, AURA_THEME, auraPalette, drawAuraBack, drawAuraFront, drawParticle, makeTrail, auraParticles } from './aura.js';
 const AURA_DESC = {
@@ -3066,7 +3066,8 @@ export function runGame(root, onReset) {
             const ok = await modal({ title: '계정 삭제', body: h('div', {}, h('p', {}, '계정과 클라우드에 백업된 기록이 모두 삭제되고 되돌릴 수 없어요.'), h('p', { class: 'small muted' }, '이 폰에 저장된 기록은 남아요. 앱을 지우면 함께 지워져요.')),
               actions: [{ label: '취소', value: false }, { label: '삭제', value: true, kind: 'danger' }] });
             if (!ok) return;
-            try { await deleteAccount(); toast('계정을 삭제했어요'); } catch (e) { toast(`삭제 실패: ${e.message || e}`, 'bad'); }
+            const done = busy('계정 삭제 중… 잠시만 기다려 주세요'); // 끝날 때까지 다른 버튼을 못 누르게
+            try { await deleteAccount(); toast('계정을 삭제했어요'); } catch (e) { toast(`삭제 실패: ${e.message || e}`, 'bad'); } finally { done(); }
             refreshTab();
           } }, '계정 삭제')));
     }).catch(() => { box.lastChild.textContent = '계정 정보를 불러오지 못했어요'; });

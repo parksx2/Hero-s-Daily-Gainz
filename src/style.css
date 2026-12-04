@@ -671,3 +671,10 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 /* 운동 종목 아이콘 칸: 모양이 달라도 40×40 안에 맞춤 → 카드 머리 높이 통일 */
 .sp-ico { width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .sp-ico canvas { max-width: 40px; max-height: 40px; width: auto; height: auto; image-rendering: pixelated; }
+
+/* 처리 중 (계정 삭제 등) */
+.busy-wrap { position: fixed; inset: 0; background: rgba(10, 5, 8, 0.7); display: flex; align-items: center; justify-content: center; }
+.busy-box { padding: 18px 22px; text-align: center; min-width: 200px; }
+.busy-bar { height: 10px; background: #1a1016; overflow: hidden; position: relative; margin-bottom: 10px; }
+.busy-bar i { position: absolute; top: 0; bottom: 0; width: 40%; background: var(--gold); animation: busyRun 1s linear infinite; }
+@keyframes busyRun { from { left: -40%; } to { left: 100%; } }

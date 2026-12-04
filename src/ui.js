@@ -76,6 +76,13 @@ export function modal({ title, body, actions = [{ label: '확인', value: true, 
 }
 
 let toastBox;
+// 화면 전체를 덮는 '처리 중' 표시: 그동안 다른 버튼을 못 누름. 반환 함수로 닫음
+export function busy(text = '처리 중…') {
+  const root = h('div', { class: 'busy-wrap' }, h('div', { class: 'busy-box px-box' }, h('div', { class: 'busy-bar' }, h('i')), h('p', {}, text)));
+  root.style.zIndex = nextZ();
+  document.body.append(root);
+  return () => root.remove();
+}
 export function toast(text, kind = '') {
   if (!toastBox) { toastBox = h('div', { class: 'toasts' }); document.body.append(toastBox); }
   const t = h('div', { class: `toast px-box ${kind}` }, text);

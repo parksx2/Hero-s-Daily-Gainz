@@ -41,14 +41,14 @@ export function createRaidUI(ctx) {
       if (!u) {
         clear(box);
         box.append(h('div', { class: 'card px-box' },
-          h('p', {}, '친구·레이드는 친구 코드가 있어야 해요. 로그인 없이 게스트로 바로 시작할 수 있어요.'),
+          h('p', {}, '친구·레이드는 친구 코드가 있어야 해요. 카카오·구글로 로그인하거나, 게스트로 바로 시작할 수 있어요.'),
           h('p', { class: 'small muted' }, '게스트는 앱을 지우면 친구 목록이 사라져요. 오래 쓸 거면 카카오·구글 로그인을 추천해요 (기록 백업도 돼요).'),
           h('div', { class: 'row wrap' },
-            h('button', { class: 'btn primary', onclick: async (e) => {
+            h('button', { class: 'btn primary', onclick: () => chooseLogin() }, '카카오·구글 로그인'),
+            h('button', { class: 'btn', onclick: async (e) => {
               e.currentTarget.disabled = true;
               try { await signInGuest(); root.replaceWith(partyTab()); } catch (er) { e.currentTarget.disabled = false; toast(/anonymous|disabled/i.test(er.message) ? '게스트 로그인이 아직 꺼져 있어요 (Supabase 설정)' : `게스트로 시작하지 못했어요: ${er.message}`, 'bad'); }
-            } }, '게스트로 바로 시작'),
-            h('button', { class: 'btn', onclick: () => chooseLogin() }, '카카오·구글 로그인'))));
+            } }, '게스트로 바로 시작'))));
         return;
       }
       try {
