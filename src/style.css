@@ -655,7 +655,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .sec-title .small { font-weight: normal; }
 .sport-set { margin-left: auto; padding: 3px 8px; }
 .wdot.rest:not(.on) { opacity: 0.8; }
-.wdot.rest:not(.on)::after { content: 'z'; font-size: 9px; vertical-align: super; }
+.wdot { position: relative; }
+.wdot.rest:not(.on)::after { content: 'z'; position: absolute; top: 2px; right: 3px; font-size: 9px; line-height: 1; } /* 글자 줄에 안 끼어서 정렬 안 틀어짐 */
 .rest-row { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #3a2a33; }
 .secs .card-head + label { margin-top: 4px; padding-top: 0; border-top: 0; }
 
