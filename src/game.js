@@ -2920,8 +2920,8 @@ export function runGame(root, onReset) {
     const st = s();
     return h('div', { class: 'tab' },
       h('div', { class: 'tab-head' }, h('h3', {}, '설정')),
-      healthCard(),
       noticeCard(),
+      healthCard(),
       DEBUG_TOOLS && h('button', { class: 'btn', onclick: () => { tab = 'debug'; refreshTab(); } }, '🛠 디버그'),
       themeCard(),
       accountCard(),
