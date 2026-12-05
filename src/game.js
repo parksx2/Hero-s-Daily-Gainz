@@ -2372,7 +2372,7 @@ export function runGame(root, onReset) {
     return h('div', {},
       h('div', { class: 'row space cal-head' }, h('button', { class: 'btn sm', onclick: () => move(-1) }, '◀'), h('b', {}, `${y}년 ${m}월 · 운동 ${monthDays}일`), h('button', { class: 'btn sm', onclick: () => move(1) }, '▶')),
       h('div', { class: 'cal-grid' }, ['일', '월', '화', '수', '목', '금', '토'].map((w, i) => h('div', { class: `cal-wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}` }, w)), cells),
-      h('p', { class: 'small muted' }, Object.keys(st.sports).map((id) => h('span', {}, h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] } }), ` ${SPORTS[id].name}  `)), '☠ 보스 처치 · ★ 최고 기록 · z 휴식일. 날짜를 누르면 그날 기록이 아래에 나와요.'),
+      h('p', { class: 'small muted' }, Object.keys(st.sports).map((id) => h('span', {}, h('i', { class: 'cal-dot', style: { background: SPORT_COLOR[id] } }), ` ${SPORTS[id].name}  `)), '☠ 보스 처치 · ★ 최고 기록 · z 휴식일.'),
       dayTimeline(calSel));
   }
   // 하루 타임라인: 세트·출석·보스·헬스 커넥트
@@ -2600,10 +2600,10 @@ export function runGame(root, onReset) {
     let ex = st.current?.sport === sport ? st.current.name : null;
     let back = prev.back || 0; let count = 1;
     let vals = {}; let rows = null; // rows: 헬스 세트별 [{w, r}, …]
-    let cat = null;
-    const body = h('div', { class: 'rec-add' });
+    let cat = null; let resetScroll = false;
+    const body = h('div', { class: 'rec-add secs' }); // secs: 종목·운동·날짜·세트 칸 사이 구분선
     const multi = () => sport === 'gym' && !isCardioEx('gym', ex);
-    const recentOf = (sp) => [...new Set(st.workLog.filter((e) => e.sport === sp).map((e) => e.ex))].slice(0, 8);
+    const recentOf = (sp) => [...new Set(st.workLog.filter((e) => e.sport === sp).map((e) => e.ex))].slice(0, 5); // 최근 5개만
     const initVals = () => {
       const fs = fieldsFor(sport, ex); const last = lastSession(sport, ex);
       vals = {}; for (const f of fs) vals[f.k] = st.setInput[exKey(sport, ex)]?.[f.k] ?? (last ? last.sets[last.sets.length - 1].v[f.k] : f.def);
@@ -2612,6 +2612,7 @@ export function runGame(root, onReset) {
     };
     const pickEx = (n) => { ex = n; initVals(); paint(); };
     const paint = () => {
+      const keep = resetScroll ? 0 : body.querySelector('.goal-ex-box')?.scrollTop || 0; resetScroll = false; // 다시 그려도 운동 목록 스크롤 위치 그대로
       clear(body);
       const groups = exGroups(sport);
       const all = allExOf(sport);
@@ -2625,11 +2626,11 @@ export function runGame(root, onReset) {
       const d = dayKey(now() - back * 86400000);
       body.append(
         h('label', {}, '종목'),
-        h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; ex = null; cat = null; rows = null; vals = {}; paint(); } }, SPORTS[id].name))),
+        h('div', { class: 'chips' }, ids.map((id) => h('button', { class: `chip ${sport === id ? 'on' : ''}`, onclick: () => { sport = id; ex = null; cat = null; rows = null; vals = {}; resetScroll = true; paint(); } }, SPORTS[id].name))),
         h('label', {}, '운동 ', h('span', { class: 'gold' }, `· ${ex}`)),
         recent.length ? h('div', { class: 'small muted' }, '최근 한 운동') : null,
         recent.length ? h('div', { class: 'chips' }, recent.map(chip)) : null,
-        cats.length > 1 ? h('div', { class: 'chips part-tabs' }, cats.map((g) => h('button', { class: `chip ${cat === g ? 'on' : ''}`, onclick: () => { cat = g; paint(); } }, g))) : null,
+        cats.length > 1 ? h('div', { class: 'chips part-tabs' }, cats.map((g) => h('button', { class: `chip ${cat === g ? 'on' : ''}`, onclick: () => { cat = g; resetScroll = true; paint(); } }, g))) : null,
         h('div', { class: 'ex-chipbox goal-ex-box' }, h('div', { class: 'chips' }, (groups[cat] || all).map(chip))),
         customAdder(sport, { group: cat, onAdded: (v) => pickEx(v), asButton: true }),
         h('label', {}, '날짜'),
@@ -2652,8 +2653,7 @@ export function runGame(root, onReset) {
           h('label', {}, '세트 수'),
           stepper({ value: count, step: 1, min: 1, unit: '세트', onchange: (v) => { count = v; } }));
       }
-      // 고른 운동이 스크롤 칸 안에서 보이게
-      requestAnimationFrame(() => { const box = body.querySelector('.goal-ex-box'); const on = box?.querySelector('.chip.on'); if (box && on) box.scrollTop = Math.max(0, on.offsetTop - box.offsetTop - 30); });
+      const box = body.querySelector('.goal-ex-box'); if (box) box.scrollTop = keep;
     };
     paint();
     const res = await modal({ title: '기록 추가', body, wide: true, actions: [{ label: '취소', value: false }, { label: '추가', value: true, kind: 'primary' }] });
