@@ -2645,7 +2645,7 @@ export function runGame(root, onReset) {
           ...fs.flatMap((f, j) => [j ? h('span', { class: 'muted' }, '×') : null, num(r, f), h('span', { class: 'small' }, f.unit)]),
           h('button', { class: 'btn sm rs-del', disabled: rows.length <= 1, onclick: () => { rows.splice(i, 1); paint(); } }, '✕'))));
         body.append(h('label', {}, '세트별 기록'), list,
-          h('button', { class: 'btn sm', onclick: () => { rows.push({ ...rows[rows.length - 1] }); paint(); setTimeout(() => body.querySelector('.rs-row:last-child input')?.focus(), 30); } }, '+ 세트 추가 (위 세트 복사)'),
+          h('button', { class: 'btn sm', onclick: () => { rows.push({ ...rows[rows.length - 1] }); paint(); } }, '+ 세트 추가 (위 세트 복사)'),
           h('p', { class: 'small muted' }, lastSession(sport, ex) ? '지난번 기록을 채워뒀어요. 숫자만 고치면 돼요.' : ''));
       } else {
         body.append(...fs.map((f) => h('div', { class: 'metric' }, h('label', {}, f.unit), stepper({ value: vals[f.k], step: f.step, unit: f.unit, onchange: (v) => { vals[f.k] = v; } }))),
@@ -2656,7 +2656,7 @@ export function runGame(root, onReset) {
       requestAnimationFrame(() => { const box = body.querySelector('.goal-ex-box'); const on = box?.querySelector('.chip.on'); if (box && on) box.scrollTop = Math.max(0, on.offsetTop - box.offsetTop - 30); });
     };
     paint();
-    const res = await modal({ title: '기록 추가', body, wide: true, actions: [{ label: '취소', value: false }, { label: '추가하고 다른 운동도', value: 'more' }, { label: '추가', value: true, kind: 'primary' }] });
+    const res = await modal({ title: '기록 추가', body, wide: true, actions: [{ label: '취소', value: false }, { label: '추가', value: true, kind: 'primary' }] });
     if (!res) return;
     const list = multi() ? rows.map((r) => ({ ...r })) : Array.from({ length: count }, () => ({ ...vals }));
     const n = list.length;
@@ -2678,7 +2678,6 @@ export function runGame(root, onReset) {
     store.save();
     toast(`${ex} ${n}세트 추가`);
     refreshTab();
-    if (res === 'more') setTimeout(() => addRecordManually({ sport, back }), 250);
   }
 
 
