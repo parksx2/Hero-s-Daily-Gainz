@@ -694,3 +694,6 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .day-log:last-child { border-bottom: 0; }
 .tl-day2 { font-weight: bold; margin-bottom: 2px; }
 .link-btn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+/* 숫자 입력칸의 위아래 화살표(스피너) 숨김: 직접 입력만 */
+input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }
